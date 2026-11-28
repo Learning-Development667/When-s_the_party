@@ -2,6 +2,8 @@
 
 Mark, this is everything you need to do yourself to put the app live. It is written so you never need a command line: everything is clicking and pasting in a web browser.
 
+**Easier to follow:** the same steps as an interactive checklist, with your own Project ID filled into every address and a tick for each step: https://claude.ai/artifact/PzFhHeA7QVBmCSHrxrcQ2v (open it while signed in to Claude).
+
 - **Time:** about an hour, start to finish.
 - **Cost:** nothing. Everything here is on free plans. If any screen offers to "Upgrade" or asks for a card, say no.
 - **Do the parts in order.** Each part builds on the one before.
@@ -113,7 +115,7 @@ You need your Apple Developer account for this. It has four small jobs: an App I
 4. Choose **App**. Click **Continue**.
 5. Description: `The Get Together`
 6. Bundle ID: choose **Explicit** and type: `uk.co.mark1apps.gettogether`
-7. Scroll down the list of capabilities and tick **Sign In with Apple**.
+7. Scroll down the list of capabilities and tick **Sign In with Apple**. Also tick **Push Notifications** (the iPhone app will need it later).
 8. Click **Continue**, then **Register**.
 
 **5c. Create a Services ID**

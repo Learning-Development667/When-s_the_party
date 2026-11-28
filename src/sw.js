@@ -6,11 +6,24 @@ const SHELL = 'gt-shell-' + VERSION + '-' + BUILD;
 const RUNTIME = 'gt-runtime';
 const PRECACHE = "__PRECACHE__";
 
+// Safari refuses to show a page that reached it through a forward (redirect),
+// so anything saved or served is rebuilt as a plain, direct response.
+function direct(res) {
+  if (!res || !res.redirected) return res;
+  return res.blob().then((body) => new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers }));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL)
-      // Files in /assets/ have their fingerprint in the name, so the browser's own copy is safe to reuse.
-      .then((cache) => cache.addAll(PRECACHE.map((url) => (url.startsWith('/assets/') ? url : new Request(url, { cache: 'reload' })))))
+      .then((cache) => Promise.all(PRECACHE.map(async (url) => {
+        // The hosting forwards /index.html to /, so fetch the page at / directly.
+        const from = url === '/index.html' ? '/' : url;
+        // Files in /assets/ have their fingerprint in the name, so the browser's own copy is safe to reuse.
+        const res = await fetch(url.startsWith('/assets/') ? from : new Request(from, { cache: 'reload' }));
+        if (!res.ok) throw new Error('Could not save ' + url);
+        await cache.put(url, await direct(res));
+      })))
       .then(() => self.skipWaiting())
   );
 });
@@ -31,20 +44,20 @@ async function staleWhileRevalidate(request, { allowPage = false } = {}) {
   const cached = await cache.match(request);
   const network = fetch(request).then((res) => {
     if (res && res.ok && (allowPage || !isPage(res))) cache.put(request, res.clone());
-    return res;
+    return direct(res);
   }).catch(() => null);
-  return cached || (await network) || Response.error();
+  return (await direct(cached)) || (await network) || Response.error();
 }
 
 async function cacheFirst(request) {
   const cached = await caches.match(request);
-  if (cached) return cached;
+  if (cached) return direct(cached);
   const res = await fetch(request);
   if (res && res.ok && res.type === 'basic' && !isPage(res)) {
     const cache = await caches.open(RUNTIME);
     cache.put(request, res.clone());
   }
-  return res;
+  return direct(res);
 }
 
 self.addEventListener('fetch', (event) => {
@@ -64,11 +77,13 @@ self.addEventListener('fetch', (event) => {
   // Page loads: serve the saved app shell straight away so it opens offline.
   if (request.mode === 'navigate') {
     event.respondWith(
-      caches.match('/index.html', { cacheName: SHELL }).then((hit) => hit || fetch(request).catch(() => caches.match('/index.html')))
+      caches.match('/index.html', { cacheName: SHELL })
+        .then((hit) => hit || fetch(request).catch(() => caches.match('/index.html')))
+        .then(direct)
     );
     return;
   }
-  event.respondWith(cacheFirst(request).catch(() => caches.match(request).then((hit) => hit || Response.error())));
+  event.respondWith(cacheFirst(request).catch(() => caches.match(request).then((hit) => direct(hit) || Response.error())));
 });
 
 /* ---------- Push notifications ---------- */

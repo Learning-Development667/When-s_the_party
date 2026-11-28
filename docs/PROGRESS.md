@@ -41,6 +41,9 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## v1.11.12
+- Fixed Safari showing "Response served by service worker has redirections" instead of the app.
+
 ## v1.11.11
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 

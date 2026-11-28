@@ -202,3 +202,6 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Wordmark colours (v1.11.11)
 - "TOGETHER" is now all pink. With "HER" alone in pink, the logo could read "GET HER", which Mark rightly said looked creepy. All pink keeps the party feel, keeps it one word, and still contrasts with the purple "THE" and white (or night) "GET".
 - Changed everywhere it appears: the animated loading screen, sign in, the home page header, the logo files (SVG and PNG) and the iPhone startup pictures.
+
+## Safari "Response served by service worker has redirections" (v1.11.12)
+- Firebase Hosting forwards /index.html to / (clean addresses), so the offline copy of the app page was saved as a forwarded response. Chrome accepts that; Safari refuses to open the page. The offline cache now fetches the page from / and rebuilds anything forwarded as a plain response before saving or serving it. Tested behind a server that forwards exactly like Firebase, online and offline.

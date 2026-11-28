@@ -20,7 +20,15 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
   const others = members.filter((m) => m.uid !== me);
   const bg = cal.background || {};
 
-  const saveName = () => run(async () => { await renameCalendar(calId, name); toast('Calendar renamed'); });
+  const [savedName, setSavedName] = useState(false);
+  // The confirmation is on the button itself: a message at the bottom of the screen hides behind the phone's keyboard.
+  const saveName = () => run(async () => {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    await renameCalendar(calId, name);
+    haptic(10);
+    setSavedName(true);
+    setTimeout(() => setSavedName(false), 2500);
+  });
   const choose = (background) => run(async () => { haptic(8); await setBackground(calId, background); });
   const [camera, setCamera] = useState(false);
   const save = (source) => {
@@ -69,7 +77,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
             <label for="cs-name">Name</label>
             <div class="row">
               <input id="cs-name" class="input" value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} />
-              <button class="btn primary" disabled={busy || !name.trim() || name.trim() === cal.name} onClick={saveName}>Save</button>
+              <button class={`btn primary${savedName ? ' saved' : ''}`} disabled={!savedName && (busy || !name.trim() || name.trim() === cal.name)} onClick={saveName} aria-live="polite">{savedName ? <><Icon name="check" size={16} /> Saved</> : 'Save'}</button>
             </div>
           </div>
         ) : (

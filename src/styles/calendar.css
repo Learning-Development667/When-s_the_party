@@ -210,3 +210,6 @@ input[type="date"].input { min-width: 0; }
 .who-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .who-chips li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 3px; border-radius: 999px; background: var(--surface-2); font-size: 14px; font-weight: 500; }
 .who-chips.quiet li { opacity: .75; }
+
+/* Birthdays stand out in the month view: a little cake in the corner. */
+.yg-cell .bday-badge { position: absolute; top: 1px; left: 2px; font-size: 12px; line-height: 1; filter: drop-shadow(0 1px 1px rgba(30, 11, 58, .4)); pointer-events: none; }

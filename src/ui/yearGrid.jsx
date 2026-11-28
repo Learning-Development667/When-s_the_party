@@ -222,6 +222,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         <span class="n">{day}</span>
         {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
         {zoomed && !past && label && <span class="pct">{label}</span>}
+        {zoomed && marks && marks.some((m) => m.type === 'birthday') && <span class="bday-badge" aria-hidden="true">🎂</span>}
         {marks && marks.length > 0 && (
           <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => <i key={k} class={`mk mk-${m.type}`} />)}</span>
         )}

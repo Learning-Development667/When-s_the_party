@@ -273,3 +273,5 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .update-bar .update-go { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; background: #fff; color: #1E0B3A; font-weight: 700; font-size: 14px; }
 .update-bar .update-x { flex: none; width: 36px; height: 40px; border-radius: 999px; color: #fff; font-size: 22px; line-height: 1; }
 @keyframes updateIn { from { opacity: 0; transform: translate(-50%, -16px); } }
+
+.btn.primary.saved { background: var(--mint); color: var(--night); }

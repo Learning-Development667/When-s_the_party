@@ -259,3 +259,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Profile photos start on the selfie camera with a round guide; calendar backgrounds start on the back camera at 4:3. A selfie is saved the way the preview showed it (mirrored). The picture is cropped to what the preview showed, then shrunk as before, so nothing large is ever kept.
 - If the phone can't use the camera (no camera, or camera access turned off), the app says so and offers the photo library instead.
 - Tested with Chrome's pretend webcam: preview, flip, shutter, and the photo landing on the profile.
+
+## Birthdays easier to spot, rename confirmation (v1.11.29)
+- Mark thought his birthday hadn't reached the calendar. It had (checked: the day is marked and named "Skidz's birthday"), but only as a tiny pink dot among the green days. In the month view a birthday now also gets a small cake in the corner.
+- Renaming a calendar worked, but the "Calendar renamed" message sits at the bottom of the screen, behind the phone's keyboard. The Save button now turns into a mint "Saved" tick for a moment and the keyboard closes.

@@ -9,6 +9,8 @@ import {
   terminate, clearIndexedDbPersistence,
 } from 'firebase/firestore';
 
+import { isNative } from './native.js';
+
 const env = import.meta.env;
 export const useEmulators = env.VITE_USE_EMULATORS === '1' || (env.DEV && !env.VITE_FIREBASE_CONFIG);
 export const VAPID_KEY = env.VITE_FCM_VAPID_KEY || '';
@@ -48,13 +50,13 @@ export async function initFirebase() {
   // Use this site's own address for sign in, so it keeps working on iPhone
   // (Safari blocks sign in that hops through a different website).
   const host = location.hostname;
-  if (!useEmulators && host !== 'localhost' && host !== '127.0.0.1') cfg.authDomain = location.host;
+  if (!useEmulators && !isNative && host !== 'localhost' && host !== '127.0.0.1') cfg.authDomain = location.host;
   firebaseConfig = cfg;
   app = initializeApp(cfg);
-  auth = initializeAuth(app, {
-    persistence: [indexedDBLocalPersistence, browserLocalPersistence],
-    popupRedirectResolver: browserPopupRedirectResolver,
-  });
+  // The store app signs in with the phone's own Google and Apple sheets, so it needs no pop-up helper.
+  auth = initializeAuth(app, isNative
+    ? { persistence: [indexedDBLocalPersistence, browserLocalPersistence] }
+    : { persistence: [indexedDBLocalPersistence, browserLocalPersistence], popupRedirectResolver: browserPopupRedirectResolver });
   auth.languageCode = 'en-GB';
   try {
     db = initializeFirestore(app, {

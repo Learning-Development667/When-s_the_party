@@ -1,0 +1,52 @@
+{
+  "appId": "uk.co.mark1apps.gettogether",
+  "appName": "Get Together",
+  "webDir": "dist",
+  "backgroundColor": "#1E0B3A",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1E0B3A"
+  },
+  "android": {
+    "backgroundColor": "#1E0B3A"
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchAutoHide": true,
+      "launchShowDuration": 400,
+      "backgroundColor": "#1E0B3A",
+      "showSpinner": false
+    },
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": [
+        "google.com",
+        "apple.com"
+      ]
+    },
+    "FirebaseMessaging": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
+  },
+  "experimental": {
+    "ios": {
+      "spm": {
+        "swiftToolsVersion": "6.1",
+        "packageTraits": {
+          "@capacitor-firebase/authentication": [
+            "Google"
+          ]
+        },
+        "packageOptions": {
+          "@capacitor-firebase/messaging": {
+            "symlink": true
+          }
+        }
+      }
+    }
+  }
+}

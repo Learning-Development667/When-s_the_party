@@ -1,0 +1,12 @@
+{
+  "name": "busy-calendar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Reads only busy times from the phone's own calendar. Never titles, places, people or notes.",
+  "type": "module",
+  "main": "index.js",
+  "module": "index.js",
+  "files": ["index.js", "android/src/main/", "android/build.gradle", "ios/Sources", "Package.swift", "BusyCalendar.podspec"],
+  "capacitor": { "ios": { "src": "ios" }, "android": { "src": "android" } },
+  "peerDependencies": { "@capacitor/core": ">=8.0.0" }
+}

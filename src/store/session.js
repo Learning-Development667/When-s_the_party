@@ -3,11 +3,12 @@ import { signal } from '@preact/signals';
 import {
   onAuthStateChanged, GoogleAuthProvider, OAuthProvider, OAuthCredential, signInWithPopup, signInWithRedirect,
   getRedirectResult, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail,
-  sendEmailVerification, linkWithCredential, linkWithPopup, linkWithRedirect, signOut as fbSignOut,
+  sendEmailVerification, linkWithCredential, linkWithPopup, linkWithRedirect, signInWithCredential, signOut as fbSignOut,
 } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, wipeLocalData } from '../firebase.js';
 import { platform } from '../lib/util.js';
+import { isNative, nativeCredential, nativeSignOut } from '../native.js';
 import { toast } from '../ui/kit.jsx';
 
 export const authReady = signal(false);
@@ -78,11 +79,17 @@ function providerFor(name) {
 
 const REDIRECT_CODES = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'];
 
-function handleAuthError(err) {
+/** Builds a Firebase credential from what the phone's own sign in sheet returned. */
+export function credentialFrom(native) {
+  if (native.providerId === 'google.com') return GoogleAuthProvider.credential(native.idToken, native.accessToken || undefined);
+  return new OAuthProvider('apple.com').credential({ idToken: native.idToken, rawNonce: native.rawNonce || undefined });
+}
+
+function handleAuthError(err, known = null) {
   if (err && err.code === 'auth/account-exists-with-different-credential') {
     // One person, one account: remember this sign in and attach it once they
     // have signed in the way they did before.
-    const cred = OAuthProvider.credentialFromError(err);
+    const cred = known || OAuthProvider.credentialFromError(err);
     const email = (err.customData && err.customData.email) || '';
     const info = { email, provider: cred ? cred.providerId : '' };
     if (cred) { try { sessionStorage.setItem(LINK_KEY, JSON.stringify({ ...info, cred: cred.toJSON() })); } catch { /* ignore */ } }
@@ -119,6 +126,11 @@ export function clearPendingLink() {
 }
 
 export async function signInWith(name) {
+  if (isNative) {
+    const cred = credentialFrom(await nativeCredential(name));
+    try { await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
+    return;
+  }
   const provider = providerFor(name);
   const { iOS, standalone } = platform();
   try {
@@ -139,6 +151,11 @@ export const signInWithEmail = (email, password) => signInWithEmailAndPassword(a
 export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim());
 
 export async function linkProvider(name) {
+  if (isNative) {
+    await linkWithCredential(auth.currentUser, credentialFrom(await nativeCredential(name)));
+    userTick.value += 1;
+    return;
+  }
   const provider = providerFor(name);
   const { iOS, standalone } = platform();
   try {
@@ -154,6 +171,7 @@ export async function linkProvider(name) {
 export async function signOut() {
   for (const hook of signOutHooks) { try { await hook(); } catch { /* ignore */ } }
   await fbSignOut(auth);
+  if (isNative) await nativeSignOut();
   await leaveNoTrace();
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "the-get-together",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "private": true,
   "description": "The Get Together: a shared availability calendar PWA by Mark 1 Apps Ltd.",
   "type": "module",
@@ -12,15 +12,28 @@
     "preview": "vite preview",
     "test": "vitest run tests/unit",
     "test:rules": "firebase emulators:exec --only firestore --project demo-get-together \"vitest run tests/rules\"",
-    "test:all": "npm test && npm run test:rules"
+    "test:all": "npm test && npm run test:rules",
+    "native:assets": "node scripts/native-assets.mjs",
+    "native:config": "node scripts/native-config.mjs",
+    "build:native": "npm run brand && vite build --mode native && cap sync"
   },
   "dependencies": {
+    "@capacitor-firebase/authentication": "^8.6.0",
+    "@capacitor-firebase/messaging": "^8.6.0",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@capacitor/status-bar": "^8.0.4",
     "@preact/signals": "^2.11.4",
+    "busy-calendar": "file:native/busy-calendar",
     "firebase": "^13.4.0",
     "preact": "^11.2.0",
     "qrcode-generator": "^2.0.4"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/cli": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
     "@firebase/rules-unit-testing": "^6.0.0",
     "@preact/preset-vite": "^2.10.6",
     "firebase-tools": "^15.37.0",
@@ -28,5 +41,13 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "wawoff2": "^2.0.1"
+  },
+  "overrides": {
+    "@capacitor-firebase/authentication": {
+      "firebase": "$firebase"
+    },
+    "@capacitor-firebase/messaging": {
+      "firebase": "$firebase"
+    }
   }
 }

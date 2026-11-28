@@ -71,7 +71,15 @@ async function push(users, pref, exclude, note) {
   const dead = [];
   for (let i = 0; i < tokens.length; i += 500) {
     const chunk = tokens.slice(i, i + 500);
-    const res = await getMessaging().sendEachForMulticast({ tokens: chunk, data, webpush: { headers: { Urgency: 'high', TTL: '86400' } } });
+    const res = await getMessaging().sendEachForMulticast({
+      tokens: chunk,
+      // The store apps show this themselves. The web app's service worker reads the same fields.
+      notification: { title: data.title, body: data.body },
+      data,
+      android: { priority: 'high', notification: { tag: data.tag } },
+      apns: { payload: { aps: { sound: 'default', 'thread-id': data.tag } } },
+      webpush: { headers: { Urgency: 'high', TTL: '86400' } },
+    });
     res.responses.forEach((r, n) => {
       if (r.success) delivered += 1;
       else if (r.error && DEAD_TOKEN.has(r.error.code)) dead.push(chunk[n]);

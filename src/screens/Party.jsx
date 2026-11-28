@@ -11,6 +11,7 @@ import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
+import { publicOrigin } from '../native.js';
 
 const VOTES = [['going', 'Going', 'check'], ['maybe', 'Maybe', 'help'], ['cant', 'Can\'t', 'x']];
 const celebratedKey = (id) => `gt.celebrated.${id}`;
@@ -120,7 +121,7 @@ export function PartyScreen({ calId, partyId }) {
   const deadline = party.voteDeadline && party.voteDeadline.toDate ? party.voteDeadline.toDate() : null;
   const today = todayYmd();
   const past = party.date < today;
-  const url = `${location.origin}/c/${calId}/party/${partyId}`;
+  const url = `${publicOrigin()}/c/${calId}/party/${partyId}`;
 
   const vote = (value) => run(async () => {
     haptic(12);

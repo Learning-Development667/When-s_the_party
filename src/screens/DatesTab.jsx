@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
-import { Avatar, Sheet, Switch, toast } from '../ui/kit.jsx';
+import { Avatar, Sheet, Switch, toast, useAction } from '../ui/kit.jsx';
 import { YearGrid } from '../ui/yearGrid.jsx';
 import { user, profile } from '../store/session.js';
 import { f1Races, bankRows } from '../store/overlays.js';
@@ -12,6 +12,8 @@ import {
   activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
+import { statusesFromImport } from '../lib/icsImport.js';
+import { isNative, readPhoneCalendar } from '../native.js';
 import { navigate } from '../router.js';
 import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
@@ -254,7 +256,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
                 <span class="dock-tools">
                   <button class="btn sm" onClick={() => setSheet('repeat')} aria-label="Repeat weekly"><Icon name="repeat" size={16} /> Repeat</button>
                   <button class="btn sm" onClick={() => setSheet('range')} aria-label="Add a date range"><Icon name="calendar" size={16} /> Range</button>
-                  <button class="btn sm" onClick={() => setSheet('import')} aria-label="Import busy days from my calendar. Coming soon"><Icon name="download" size={16} /> Import <span class="tag sun soon">Soon</span></button>
+                  <button class="btn sm" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}><Icon name="download" size={16} /> Import {!isNative && <span class="tag sun soon">Soon</span>}</button>
                 </span>
                 <button class="btn sm primary" onClick={() => switchMode('group')}><Icon name="check" size={16} /> Done</button>
               </div>
@@ -275,7 +277,23 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
         <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
           minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
       )}
-      {sheet === 'import' && <ImportSheet onClose={() => setSheet(null)} />}
+      {sheet === 'import' && (
+        <ImportSheet today={today} last={allDays[allDays.length - 1]} draft={draft}
+          onApply={(statuses) => {
+            const before = draft;
+            let next = draft; let added = 0;
+            // Only fills days that are free: anything I've marked myself is left alone.
+            for (const [day, status] of Object.entries(statuses)) {
+              if (statusOn(next, day) !== 'f') continue;
+              next = applyBrush(next, day, status); added += 1;
+            }
+            if (!added) { toast('Nothing new to add: those days were already marked.'); return; }
+            setDraft(next);
+            haptic([10, 30, 10]);
+            toast(`${added} ${added === 1 ? 'day' : 'days'} marked from your calendar.`, { duration: 7000, action: { label: 'Undo', run: () => setDraft(before) } });
+          }}
+          onClose={() => setSheet(null)} />
+      )}
       {sheet === 'range' && (
         <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush}
           onApply={(days, status) => {
@@ -319,23 +337,78 @@ function LayersSheet({ toggles, onClose }) {
 }
 
 /**
- * Importing busy days from the phone's own calendar. A website isn't allowed
- * to read a phone's calendar, so this arrives with the App Store and Google
- * Play versions. Until then it is shown as coming soon.
+ * Importing busy days from the phone's own calendar.
+ *
+ * In the store apps this asks the phone (after the person taps Allow) for busy
+ * times only. A website isn't allowed to read a phone's calendar at all, so in
+ * a browser this is shown as coming soon.
  */
-function ImportSheet({ onClose }) {
+function ImportSheet({ today, last, draft, onApply, onClose }) {
+  const [found, setFound] = useState(null);
+  const [error, setError] = useState('');
+  const [use, setUse] = useState({ allDay: true, evening: true, daytime: true });
+  const [busy, run] = useAction();
+
+  if (!isNative) {
+    return (
+      <Sheet title="Import from your calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Got it</button>}>
+        <div class="empty" style={{ padding: '8px 0 0' }}>
+          <div class="art" aria-hidden="true"><Icon name="calendar" size={44} /></div>
+          <span class="tag sun">Coming soon</span>
+          <h3>Your busy days, in one tap</h3>
+          <p>When The Get Together arrives on the App Store and Google Play, you'll be able to bring in your busy days straight from your phone's calendar.</p>
+        </div>
+        <p class="notice" style={{ marginTop: '14px' }}>
+          <strong>Only "busy" will ever come across.</strong> Never what you're doing, where, or who with. It will be your choice, and it will happen on your own phone.
+        </p>
+        <p class="small muted" style={{ marginTop: '12px' }}>For now, tap days, drag across a range or use Repeat and Range to mark when you're busy.</p>
+      </Sheet>
+    );
+  }
+
+  const read = () => run(async () => {
+    setError(''); setFound(null);
+    // Only lists of dates come back. The app never asks the phone what the events are.
+    setFound(await readPhoneCalendar(today, last));
+  }, (err) => setError((err && err.userMessage) || 'We couldn\'t read your calendar. Please try again.'));
+  const statuses = found ? statusesFromImport(found, use) : {};
+  const fresh = Object.keys(statuses).filter((d) => statusOn(draft, d) === 'f').length;
+  const total = found ? found.allDay.length + found.evening.length + found.daytime.length : 0;
+  const row = (key, label, hint, n) => (
+    <label class="list-item">
+      <span class="grow"><span class="label">{label} <span class="muted">({n})</span></span><span class="sub" style={{ display: 'block' }}>{hint}</span></span>
+      <Switch checked={use[key]} disabled={!n} onChange={(v) => setUse({ ...use, [key]: v })} label={label} />
+    </label>
+  );
   return (
-    <Sheet title="Import from your calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Got it</button>}>
-      <div class="empty" style={{ padding: '8px 0 0' }}>
-        <div class="art" aria-hidden="true"><Icon name="calendar" size={44} /></div>
-        <span class="tag sun">Coming soon</span>
-        <h3>Your busy days, in one tap</h3>
-        <p>When The Get Together arrives on the App Store and Google Play, you'll be able to bring in your busy days straight from your phone's calendar.</p>
+    <Sheet title="Import from your calendar" onClose={onClose}
+      footer={found && total > 0 ? (close) => (
+        <button class="btn primary" disabled={!fresh} onClick={() => { onApply(statuses); close(); }}>
+          {fresh ? `Mark ${fresh} ${fresh === 1 ? 'day' : 'days'}` : 'Nothing new to add'}
+        </button>
+      ) : null}>
+      <div class="stack lg">
+        <p class="notice">
+          <strong>Only "busy" comes across.</strong> The app asks your phone when you're busy over the next 12 months, and nothing else. It never sees what your events are: no titles, places, people or notes. Nothing is uploaded from your calendar.
+        </p>
+        {!found && (
+          <button class="btn primary block" disabled={busy} onClick={read}><Icon name="calendar" size={18} /> {busy ? 'Reading…' : 'Read my calendar'}</button>
+        )}
+        {!found && <p class="small muted">Your phone will ask you to allow this the first time. It covers every calendar on this phone, such as iCloud, Google or Outlook.</p>}
+        {error && <p class="error-text" role="alert">{error}</p>}
+        {found && total === 0 && <p class="notice warn" role="status">Your calendar has nothing in the next 12 months.</p>}
+        {found && total > 0 && (
+          <div class="stack" role="status">
+            <p><strong>{total} {total === 1 ? 'day has' : 'days have'} something on</strong> in the next 12 months. Choose what to bring in:</p>
+            <div class="list">
+              {row('allDay', 'All-day events', 'Marked as Busy', found.allDay.length)}
+              {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', found.evening.length)}
+              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as Evening only free', found.daytime.length)}
+            </div>
+            <p class="small muted">Days you've already marked yourself are left as they are. You can import again whenever your calendar changes.</p>
+          </div>
+        )}
       </div>
-      <p class="notice" style={{ marginTop: '14px' }}>
-        <strong>Only "busy" will ever come across.</strong> Never what you're doing, where, or who with. It will be your choice, and it will happen on your own phone.
-      </p>
-      <p class="small muted" style={{ marginTop: '12px' }}>For now, tap days, drag across a range or use Repeat and Range to mark when you're busy.</p>
     </Sheet>
   );
 }

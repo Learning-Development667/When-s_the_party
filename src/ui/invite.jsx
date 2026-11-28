@@ -5,8 +5,9 @@ import { Icon } from './icons.jsx';
 import { Sheet, toast, confirmDialog, useAction } from './kit.jsx';
 import { resetInvite } from '../store/calendarOps.js';
 import { haptic } from '../lib/util.js';
+import { publicOrigin } from '../native.js';
 
-export const inviteUrl = (token) => `${location.origin}/join/${token}`;
+export const inviteUrl = (token) => `${publicOrigin()}/join/${token}`;
 
 export function QR({ text, size = 220 }) {
   const { d, n } = useMemo(() => {

@@ -109,3 +109,20 @@ describe('reading busy days from a calendar file', () => {
     expect(busyDaysFromIcs(cal(['DTSTART:garbage'], ['RRULE:FREQ=WEEKLY']), WINDOW).events).toBe(0);
   });
 });
+
+describe('sorting busy spans from the phone calendar', () => {
+  const at = (y, m, d, h = 0, mi = 0) => new Date(y, m - 1, d, h, mi);
+  it('uses the same rules as the file reader', async () => {
+    const { busyDaysFromSpans } = await import('../../src/lib/icsImport.js');
+    const r = busyDaysFromSpans([
+      { start: at(2027, 7, 10), end: at(2027, 7, 13), allDay: true },
+      { start: at(2027, 3, 2, 10), end: at(2027, 3, 2, 11), allDay: false },
+      { start: at(2027, 3, 3, 19, 30), end: at(2027, 3, 3, 22), allDay: false },
+      { start: at(2027, 4, 10, 20), end: at(2027, 4, 11, 1), allDay: false },
+      { start: at(2020, 1, 1), end: at(2020, 1, 2), allDay: true },
+      { start: 'not a date', end: at(2027, 1, 1), allDay: false },
+      { start: at(2027, 5, 2, 12), end: at(2027, 5, 2, 9), allDay: false },
+    ], WINDOW);
+    expect(r).toEqual({ allDay: ['2027-07-10', '2027-07-11', '2027-07-12'], evening: ['2027-03-03', '2027-04-10'], daytime: ['2027-03-02'], events: 4 });
+  });
+});

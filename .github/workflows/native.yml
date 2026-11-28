@@ -1,0 +1,109 @@
+# Builds the store apps (Android and iPhone) to check they compile.
+#
+# Without any secrets it uses stand-in settings, which is enough to prove the
+# code builds. Once FIREBASE_SERVICE_ACCOUNT is set (SETUP.md) it fetches the
+# real Firebase settings by itself, and the Android test build it produces can
+# be installed on a phone.
+#
+# Signing and sending to the App Store and Google Play is described in STORE.md.
+name: Store apps
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - 'ios/**'
+      - 'native/**'
+      - 'src/**'
+      - 'public/**'
+      - 'brand/**'
+      - 'index.html'
+      - 'capacitor.config.json'
+      - 'package.json'
+      - 'vite.config.js'
+      - 'scripts/native-*.mjs'
+      - 'scripts/sync-brand.mjs'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install
+        run: npm ci
+      - name: Firebase settings
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: npm run native:config
+      - name: Build the app and copy it into the Android project
+        run: npm run build:native
+      - name: Compile Android
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Keep the test build
+        uses: actions/upload-artifact@v4
+        with:
+          name: get-together-android-test-build
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  ios:
+    name: iPhone
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Firebase settings
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: npm run native:config
+      - name: Build the app and copy it into the iPhone project
+        run: npm run build:native
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Compile iPhone (simulator, unsigned)
+        run: |
+          set -o pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -skipPackagePluginValidation -skipMacroValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            | tee xcodebuild.log | grep -E "error|warning: unre|BUILD|Compiling BusyCalendar|Resolve Package|fatal" || true
+          grep -q "BUILD SUCCEEDED" xcodebuild.log
+      - name: Show the end of the build log if it failed
+        if: failure()
+        run: tail -n 120 xcodebuild.log || true

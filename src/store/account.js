@@ -8,6 +8,8 @@ import { user, profile, signOut, leaveNoTrace } from './session.js';
 import { calendars, myCalendarIds } from './calendars.js';
 import { leaveCalendar, deleteCalendar, userError } from './calendarOps.js';
 import { disablePush } from './push.js';
+import { credentialFrom } from './session.js';
+import { isNative, nativeCredential } from '../native.js';
 
 const RECENT_MS = 4 * 60 * 1000;
 
@@ -29,6 +31,11 @@ export async function confirmWithPassword(password) {
 }
 
 export async function confirmWithProvider(providerId) {
+  if (isNative) {
+    const cred = credentialFrom(await nativeCredential(providerId === 'google.com' ? 'google' : 'apple'));
+    await reauthenticateWithCredential(auth.currentUser, cred);
+    return;
+  }
   const provider = providerId === 'google.com' ? new GoogleAuthProvider() : new OAuthProvider('apple.com');
   try { await reauthenticateWithPopup(auth.currentUser, provider); }
   catch (err) {

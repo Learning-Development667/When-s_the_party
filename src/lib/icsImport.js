@@ -114,48 +114,62 @@ function expand(start, rule, windowEnd, skip) {
 }
 
 /**
- * Returns the days that have something on, between `from` and `to` (YYYY-MM-DD, inclusive):
- *   { allDay: [...], evening: [...], daytime: [...], events }
+ * Sorts busy spans into days. Used by the calendar file reader and by the
+ * store apps, which read spans straight from the phone's calendar.
+ *   spans: [{ start: Date, end: Date, allDay: boolean }]
+ * Returns { allDay: [...], evening: [...], daytime: [...], events }.
  * A day appears in one list only: all-day beats evening beats daytime.
  */
-export function busyDaysFromIcs(text, { from, to }) {
-  const lines = readLines(String(text || ''));
+export function busyDaysFromSpans(spans, { from, to }) {
   const windowStart = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8));
   const windowEnd = new Date(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8), 23, 59);
   const kind = {}; // ymd -> 'all' | 'evening' | 'daytime'
   const rank = { all: 3, evening: 2, daytime: 1 };
   const mark = (ymd, k) => { if (ymd >= from && ymd <= to && (!kind[ymd] || rank[k] > rank[kind[ymd]])) kind[ymd] = k; };
   let events = 0;
+  for (const span of spans || []) {
+    const s = span.start; const end = span.end;
+    if (!(s instanceof Date) || !(end instanceof Date) || isNaN(s) || isNaN(end) || end < s) continue;
+    if (end < windowStart || s > windowEnd) continue;
+    events += 1;
+    if (span.allDay) {
+      const days = Math.max(1, Math.round((end - s) / 86400000));
+      for (let i = 0; i < Math.min(days, 400); i++) mark(addDays(toYmd(s), i), 'all');
+      continue;
+    }
+    for (let day = toYmd(s), n = 0; n < 400; day = addDays(day, 1), n++) {
+      const dayStart = new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8));
+      if (dayStart >= end && n > 0) break;
+      const beginsH = s > dayStart ? s.getHours() + s.getMinutes() / 60 : 0;
+      const nextDay = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + 1);
+      const endsH = end < nextDay ? end.getHours() + end.getMinutes() / 60 : 24;
+      // Only the tail of a late night: doesn't take the day.
+      if (n > 0 && endsH <= NIGHT_ENDS) break;
+      if (beginsH === 0 && endsH === 24) mark(day, 'all');
+      else mark(day, endsH > EVENING_STARTS ? 'evening' : 'daytime');
+      if (end <= nextDay) break;
+    }
+  }
+  const list = (k) => Object.keys(kind).filter((d) => kind[d] === k).sort();
+  return { allDay: list('all'), evening: list('evening'), daytime: list('daytime'), events };
+}
+
+/**
+ * Reads a calendar file and returns the days that have something on, between
+ * `from` and `to` (YYYY-MM-DD, inclusive). See busyDaysFromSpans for the shape.
+ */
+export function busyDaysFromIcs(text, { from, to }) {
+  const lines = readLines(String(text || ''));
+  const windowEnd = new Date(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8), 23, 59);
+  const spans = [];
   let ev = null;
 
   const finish = (e) => {
     if (!e.start || e.cancelled || e.free) return;
     const length = e.end ? Math.max(0, e.end.date - e.start.date) : (e.duration || (e.start.allDay ? 86400000 : 3600000));
-    const skip = new Set(e.exdates);
-    const starts = e.rule ? expand(e.start.date, e.rule, windowEnd, skip) : [e.start.date];
-    let counted = false;
-    for (const s of starts) {
-      const end = new Date(s.getTime() + length);
-      if (end < windowStart || s > windowEnd) continue;
-      if (!counted) { events += 1; counted = true; }
-      if (e.start.allDay) {
-        const days = Math.max(1, Math.round(length / 86400000));
-        for (let i = 0; i < Math.min(days, 400); i++) mark(addDays(toYmd(s), i), 'all');
-        continue;
-      }
-      for (let day = toYmd(s), n = 0; n < 400; day = addDays(day, 1), n++) {
-        const dayStart = new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8));
-        if (dayStart >= end && n > 0) break;
-        const beginsH = s > dayStart ? s.getHours() + s.getMinutes() / 60 : 0;
-        const nextDay = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + 1);
-        const endsH = end < nextDay ? end.getHours() + end.getMinutes() / 60 : 24;
-        // Only the tail of a late night: doesn't take the day.
-        if (n > 0 && endsH <= NIGHT_ENDS) break;
-        if (beginsH === 0 && endsH === 24) mark(day, 'all');
-        else mark(day, endsH > EVENING_STARTS ? 'evening' : 'daytime');
-        if (end <= nextDay) break;
-      }
-    }
+    const starts = e.rule ? expand(e.start.date, e.rule, windowEnd, new Set(e.exdates)) : [e.start.date];
+    const id = spans.length;
+    for (const s of starts) spans.push({ start: s, end: new Date(s.getTime() + length), allDay: e.start.allDay, id });
   };
 
   for (const { name, params, value } of lines) {
@@ -171,8 +185,11 @@ export function busyDaysFromIcs(text, { from, to }) {
     else if (name === 'TRANSP') ev.free = value.toUpperCase() === 'TRANSPARENT';
   }
 
-  const list = (k) => Object.keys(kind).filter((d) => kind[d] === k).sort();
-  return { allDay: list('all'), evening: list('evening'), daytime: list('daytime'), events };
+  const found = busyDaysFromSpans(spans, { from, to });
+  // A repeating event counts once, however many times it falls in the window.
+  const windowStart = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8));
+  found.events = new Set(spans.filter((s) => !(s.end < windowStart || s.start > windowEnd)).map((s) => s.id)).size;
+  return found;
 }
 
 /** Turns the lists into statuses: all-day and evening events are Busy, daytime ones leave the evening free. */

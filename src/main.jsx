@@ -5,6 +5,7 @@ import './styles/screens.css';
 import './styles/calendar.css';
 import { initFirebase } from './firebase.js';
 import { VERSION } from './version.js';
+import { isNative, startNativeShell } from './native.js';
 
 const MIN_SPLASH_MS = 1800;
 const splash = document.getElementById('gt-splash');
@@ -43,6 +44,7 @@ async function start() {
   const [{ App }, session, cals] = await Promise.all([import('./app.jsx'), import('./store/session.js'), import('./store/calendars.js')]);
   session.startSession();
   cals.startCalendars();
+  if (isNative) import('./router.js').then((r) => startNativeShell(r.navigate));
   import('./store/calendarOps.js').then((m) => m.startPartyDays());
   import('./store/overlays.js').then((m) => m.startOverlays());
   render(<App />, root);
@@ -67,7 +69,8 @@ async function start() {
 start();
 
 /* ---------- Service worker: offline shell and push ---------- */
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// The store app carries its own files, so it needs no service worker.
+if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
   window.addEventListener('load', async () => {
     try {
       const hadController = !!navigator.serviceWorker.controller;

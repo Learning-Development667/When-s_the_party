@@ -58,7 +58,21 @@ export function startSession() {
   });
 
   // Finishes a sign in that used a full page redirect (iPhone home screen app).
-  getRedirectResult(auth).catch((err) => { try { handleAuthError(err); } catch (e) { authError.value = e; } });
+  // If a sign in left for Apple or Google but came back with no answer, say so,
+  // rather than quietly showing the sign in page again (which feels like a loop).
+  const pending = takeRedirect();
+  getRedirectResult(auth)
+    .then((res) => {
+      if (res || !pending || auth.currentUser) return;
+      const e = new Error('The sign in page came back without an answer.');
+      e.code = 'gt/redirect-lost';
+      e.gtProvider = pending;
+      authError.value = e;
+    })
+    .catch((err) => {
+      if (err && pending) err.gtProvider = pending;
+      try { handleAuthError(err); } catch (e) { authError.value = e; }
+    });
 }
 
 /** An error from a redirect sign in, shown on the login screen. */
@@ -75,6 +89,20 @@ function providerFor(name) {
   p.addScope('name');
   p.setCustomParameters({ locale: 'en_GB' });
   return p;
+}
+
+const REDIRECT_KEY = 'gt.redirect';
+async function redirectTo(name, provider) {
+  try { localStorage.setItem(REDIRECT_KEY, JSON.stringify({ name, at: Date.now() })); } catch { /* ignore */ }
+  await signInWithRedirect(auth, provider);
+}
+/** The provider of a full page sign in that has just come back (within 10 minutes), once. */
+function takeRedirect() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(REDIRECT_KEY) || 'null');
+    localStorage.removeItem(REDIRECT_KEY);
+    return saved && Date.now() - saved.at < 10 * 60 * 1000 ? saved.name : null;
+  } catch { return null; }
 }
 
 const REDIRECT_CODES = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'];
@@ -135,10 +163,10 @@ export async function signInWith(name) {
   const { iOS, standalone } = platform();
   try {
     // The iPhone home screen app can't use pop-ups, so it uses a full page hop.
-    if (iOS && standalone) { await signInWithRedirect(auth, provider); return; }
+    if (iOS && standalone) { await redirectTo(name, provider); return; }
     await signInWithPopup(auth, provider);
   } catch (err) {
-    if (err && REDIRECT_CODES.includes(err.code)) { await signInWithRedirect(auth, provider); return; }
+    if (err && REDIRECT_CODES.includes(err.code)) { await redirectTo(name, provider); return; }
     handleAuthError(err);
   }
 }

@@ -69,7 +69,25 @@ async function start() {
   });
 }
 
-start();
+// If the app's own files fail to load (for example just after an update), try once
+// more with a fresh page rather than leaving the loading screen running forever.
+start().catch((err) => {
+  console.error(err);
+  let tried = false;
+  try { tried = sessionStorage.getItem('gt.retry') === '1'; sessionStorage.setItem('gt.retry', '1'); } catch { tried = true; }
+  if (!tried) { location.reload(); return; }
+  root.innerHTML = `
+    <div class="screen"><main class="page" style="max-width:520px;padding-top:calc(48px + env(safe-area-inset-top))">
+      <div class="empty">
+        <h1>That didn't load</h1>
+        <p>Please check your connection, then try again.</p>
+        <p><button class="btn primary" onclick="location.reload()">Try again</button></p>
+        <p class="small muted">v${VERSION}</p>
+      </div>
+    </main></div>`;
+  hideSplash();
+});
+setTimeout(() => { try { sessionStorage.removeItem('gt.retry'); } catch { /* ignore */ } }, 15000);
 
 /* ---------- Service worker: offline shell and push ---------- */
 // The store app carries its own files, so it needs no service worker.

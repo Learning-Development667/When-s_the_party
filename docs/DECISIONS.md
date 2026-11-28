@@ -211,3 +211,8 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Spotted by eye, not by the automatic checks: in My dates, the Import button was half hidden behind Done on most phones (it scrolled sideways, which nobody would guess). On phones Repeat, Range and Import now share the width without icons, and "Soon" sits as a small badge on Import.
 - Settings at 320 wide: the Match phone / Light / Dark switch spilled off the side. Switches inside cards drop their icons on the smallest screens.
 - Rechecked: every screen clean on 320, 360 and 375 wide and both folding phone cover screens.
+
+## Apple sign in "looping" (v1.11.14)
+- When a full page sign in (used by the iPhone home screen app, and whenever a pop-up is blocked, as inside other apps' browsers) came back from Apple with no answer, the app quietly showed the sign in page again, which felt like a loop. It now says so, once, and suggests opening the site in Safari or Chrome if it was opened inside another app.
+- Errors from that full page route used to go through the email wording ("That email and password don't match"). They now get the same Apple or Google wording with Firebase's reason as the pop-up route.
+- If the app's own files fail to load (for example in the moment an update lands), it reloads once by itself, then shows "That didn't load" with a Try again button, instead of leaving the loading screen running.

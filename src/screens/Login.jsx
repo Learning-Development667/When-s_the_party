@@ -25,13 +25,7 @@ export function Login({ joining }) {
   // so a setup problem is easy to spot (it is never about an email or password).
   const failProvider = (name) => (err) => {
     if (err && err.code === 'gt/account-exists') { setError(''); return; }
-    const plain = friendlyError(err);
-    if (plain === '') { setError(''); return; } // they closed the window
-    const label = name === 'apple' ? 'Apple' : 'Google';
-    const known = err && ['auth/network-request-failed', 'auth/too-many-requests', 'auth/unauthorized-domain', 'auth/operation-not-allowed'].includes(err.code);
-    const reason = String((err && err.message) || '').replace(/^Firebase:\s*/, '').trim();
-    console.error(`${label} sign in failed`, err);
-    setError(known ? plain : `${label} sign in didn't work. Please try again, or use another way to sign in. (${reason || (err && err.code) || 'unknown reason'})`);
+    setError(providerError(name, err));
   };
   const provider = (name) => { setError(''); authError.value = null; run(() => signInWith(name), failProvider(name)); };
   const submit = (e) => {
@@ -40,7 +34,8 @@ export function Login({ joining }) {
     if (mode === 'signup' && password.length < 8) { setError('Please choose a password with at least 8 characters.'); return; }
     run(() => (mode === 'signup' ? signUpWithEmail(email, password) : signInWithEmail(email, password)), fail);
   };
-  const shownError = error || (authError.value && authError.value.code !== 'gt/account-exists' ? friendlyError(authError.value) : '');
+  const ae = authError.value;
+  const shownError = error || (ae && ae.code !== 'gt/account-exists' ? (ae.gtProvider ? providerError(ae.gtProvider, ae) : friendlyError(ae)) : '');
 
   return (
     <div class="screen login">
@@ -127,4 +122,19 @@ function ForgotPassword({ email: initial, onClose }) {
       </div>
     </Sheet>
   );
+}
+
+/** Apple and Google failures get their own wording, plus Firebase's own reason,
+    so a setup problem is easy to spot (it is never about an email or password). */
+function providerError(name, err) {
+  const label = name === 'apple' ? 'Apple' : 'Google';
+  if (err && err.code === 'gt/redirect-lost') {
+    return `${label} sign in didn't finish: the page came back without an answer from ${label}. If you opened The Get Together inside another app, open it in Safari or Chrome instead and try again.`;
+  }
+  const plain = friendlyError(err);
+  if (plain === '') return ''; // they closed the window
+  const known = err && ['auth/network-request-failed', 'auth/too-many-requests', 'auth/unauthorized-domain', 'auth/operation-not-allowed'].includes(err.code);
+  const reason = String((err && err.message) || '').replace(/^Firebase:\s*/, '').trim();
+  console.error(`${label} sign in failed`, err);
+  return known ? plain : `${label} sign in didn't work. Please try again, or use another way to sign in. (${reason || (err && err.code) || 'unknown reason'})`;
 }

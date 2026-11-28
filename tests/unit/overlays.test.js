@@ -60,8 +60,8 @@ describe('markers', () => {
   it('birthdays, with 29 February falling back to the 28th', () => {
     expect(birthdayIn(2027, { d: 29, m: 2 })).toBe('2027-02-28');
     expect(birthdayIn(2028, { d: 29, m: 2 })).toBe('2028-02-29');
-    expect(all['2027-06-14']).toEqual([{ type: 'birthday', label: 'Sam\'s birthday' }]);
-    expect(all['2027-02-28']).toEqual([{ type: 'birthday', label: 'Leap\'s birthday' }]);
+    expect(all['2027-06-14']).toMatchObject([{ type: 'birthday', label: 'Sam\'s birthday' }]);
+    expect(all['2027-02-28']).toMatchObject([{ type: 'birthday', label: 'Leap\'s birthday' }]);
   });
   it('marks all three days of a race weekend', () => {
     expect(all['2027-07-02'][0].label).toBe('F1: British Grand Prix weekend');

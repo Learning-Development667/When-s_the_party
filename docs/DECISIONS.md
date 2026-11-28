@@ -216,3 +216,11 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - When a full page sign in (used by the iPhone home screen app, and whenever a pop-up is blocked, as inside other apps' browsers) came back from Apple with no answer, the app quietly showed the sign in page again, which felt like a loop. It now says so, once, and suggests opening the site in Safari or Chrome if it was opened inside another app.
 - Errors from that full page route used to go through the email wording ("That email and password don't match"). They now get the same Apple or Google wording with Firebase's reason as the pop-up route.
 - If the app's own files fail to load (for example in the moment an update lands), it reloads once by itself, then shows "That didn't load" with a Try again button, instead of leaving the loading screen running.
+
+## Mark busy days or mark free days (v1.11.16)
+- Mark asked whether people could mark the days they are available instead of the days they are not. Each person now chooses in My dates: "Mark busy days" (as before: blank days count as free) or "Mark free days" (blank days count as busy). It's a per-person setting stored with their dates, so a group can mix both and the group calendar scores everyone the same way.
+- In "Mark free days", Free is the first brush, free days show in mint and blank days are faded and faintly striped. Tapping a free day again un-marks it. Repeat weekly offers "Free every Friday" style patterns.
+- Someone who switches to "Mark free days" but hasn't marked anything yet still counts as free to everyone else, so choosing it never blanks out the group calendar by accident.
+- Switching back keeps busy, maybe and evening marks and drops the free-only ones, which no longer mean anything.
+- Security rules accept only "busy" or "free" for the setting, and nothing else new (tested).
+- PDF leaflet: now one high-resolution picture per page, because some phone PDF viewers drew the phones' soft shadows as black boxes. Leaflet wording mentions marking free days.

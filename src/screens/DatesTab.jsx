@@ -9,7 +9,7 @@ import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, markingMode, scoreRange, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport } from '../lib/icsImport.js';
@@ -18,6 +18,9 @@ import { navigate } from '../router.js';
 import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
 const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['e', 'Evening', 'Evening only free'], ['clear', 'Free', 'Free']];
+// When someone marks the days they're free, Free comes first.
+const FREE_BRUSHES = [['clear', 'Free', 'Free'], ['e', 'Evening', 'Evening only free'], ['m', 'Maybe', 'Maybe'], ['b', 'Busy', 'Busy']];
+const brushesFor = (way) => (way === 'free' ? FREE_BRUSHES : BRUSHES);
 
 /** My dates: edits are kept locally and saved a moment after the last change. */
 function useMyDates(remoteMine) {
@@ -166,6 +169,17 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
     return bestKey;
   };
 
+  const way = markingMode(draft);
+  useEffect(() => { if (mode === 'mine') setBrush(way === 'free' ? 'clear' : 'b'); }, [mode]);
+  const chooseWay = (next) => {
+    if (next === way) return;
+    haptic(8);
+    setDraft(setMarkingMode(draft, next));
+    setBrush(next === 'free' ? 'clear' : 'b');
+    toast(next === 'free'
+      ? 'Now tap the days you can do. Days you leave blank count as busy.'
+      : 'Now tap the days you can\'t do. Days you leave blank count as free.', { duration: 4000 });
+  };
   const switchMode = (next) => {
     if (next === mode) return;
     if (mode === 'mine') flush();
@@ -237,9 +251,18 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           </div>
         </>
       ) : (
-        <p class="based-on">
-          <span>{zoom === 'year' ? 'Tap a month to zoom in, or press and drag across days.' : 'Tap a day, or press and drag to fill a range.'}</span>
-        </p>
+        <div class="mark-way">
+          <div class="seg" role="group" aria-label="How I mark my dates">
+            <button aria-pressed={way === 'busy'} onClick={() => chooseWay('busy')}>Mark busy days</button>
+            <button aria-pressed={way === 'free'} onClick={() => chooseWay('free')}>Mark free days</button>
+          </div>
+          <p class="based-on">
+            <span>
+              {way === 'free' ? 'Tap the days you can do. Days you leave blank count as busy.' : 'Tap the days you can\'t do. Days you leave blank count as free.'}
+              {' '}{zoom === 'year' ? 'Tap a month to zoom in, or press and drag across days.' : 'Press and drag to fill a range.'}
+            </span>
+          </p>
+        </div>
       )}
 
       <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today} marksFor={marksFor} partyFor={partyFor}
@@ -261,10 +284,10 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
       {mode === 'mine' && (
         <>
           <div class="dock-spacer" aria-hidden="true" />
-          <div class="dock" role="region" aria-label="Mark your dates">
+          <div class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
             <div class="dock-inner">
               <div class="brushes" role="group" aria-label="Choose what to mark">
-                {BRUSHES.map(([id, label, full]) => (
+                {brushesFor(way).map(([id, label, full]) => (
                   <button key={id} class="brush" aria-pressed={brush === id} aria-label={full} onClick={() => { setBrush(id); haptic(6); }}>
                     <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" />{label}
                   </button>
@@ -302,7 +325,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
             let next = draft; let added = 0;
             // Only fills days that are free: anything I've marked myself is left alone.
             for (const [day, status] of Object.entries(statuses)) {
-              if (statusOn(next, day) !== 'f') continue;
+              if (statusOn(next, day, { own: true }) !== 'f') continue;
               next = applyBrush(next, day, status); added += 1;
             }
             if (!added) { toast('Nothing new to add: those days were already marked.'); return; }
@@ -313,7 +336,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           onClose={() => setSheet(null)} />
       )}
       {sheet === 'range' && (
-        <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush}
+        <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush} way={way}
           onApply={(days, status) => {
             let next = draft;
             for (const d of days) next = applyBrush(next, d, status);
@@ -323,7 +346,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           onClose={() => setSheet(null)} />
       )}
       {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
-      {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} onClose={() => setSheet(null)} />}
+      {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} way={way} onClose={() => setSheet(null)} />}
     </div>
   );
 }
@@ -390,7 +413,7 @@ function ImportSheet({ today, last, draft, onApply, onClose }) {
     setFound(await readPhoneCalendar(today, last));
   }, (err) => setError((err && err.userMessage) || 'We couldn\'t read your calendar. Please try again.'));
   const statuses = found ? statusesFromImport(found, use) : {};
-  const fresh = Object.keys(statuses).filter((d) => statusOn(draft, d) === 'f').length;
+  const fresh = Object.keys(statuses).filter((d) => statusOn(draft, d, { own: true }) === 'f').length;
   const total = found ? found.allDay.length + found.evening.length + found.daytime.length : 0;
   const row = (key, label, hint, n) => (
     <label class="list-item">
@@ -432,7 +455,7 @@ function ImportSheet({ today, last, draft, onApply, onClose }) {
 }
 
 /** Fills a range by typing two dates: the keyboard and screen reader friendly way to do what dragging does. */
-function RangeSheet({ today, last, brush, onApply, onClose }) {
+function RangeSheet({ today, last, brush, way, onApply, onClose }) {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [status, setStatus] = useState(brush);
@@ -457,7 +480,7 @@ function RangeSheet({ today, last, brush, onApply, onClose }) {
         <div class="field">
           <span class="label" id="range-status">Mark these days as</span>
           <div class="chips" role="group" aria-labelledby="range-status">
-            {BRUSHES.map(([id, , full]) => (
+            {brushesFor(way).map(([id, , full]) => (
               <button key={id} type="button" class="chip" aria-pressed={status === id} onClick={() => { haptic(6); setStatus(id); }}>{full}</button>
             ))}
           </div>
@@ -469,11 +492,14 @@ function RangeSheet({ today, last, brush, onApply, onClose }) {
   );
 }
 
-function RepeatSheet({ draft, setDraft, onClose }) {
+function RepeatSheet({ draft, setDraft, way, onClose }) {
+  const free = way === 'free';
   return (
     <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
       <div class="stack">
-        <p class="muted">Busy every Tuesday? Set it once here. You can still free up a single day by tapping it.</p>
+        <p class="muted">{free
+          ? 'Free every Friday? Set it once here. You can still change a single day by tapping it.'
+          : 'Busy every Tuesday? Set it once here. You can still free up a single day by tapping it.'}</p>
         <div class="list">
           {WEEK_ORDER.map((dow) => (
             <label key={dow} class="list-item" style={{ gap: '12px' }}>
@@ -481,10 +507,17 @@ function RepeatSheet({ draft, setDraft, onClose }) {
               <select class="select" style={{ width: 'auto', minWidth: '150px', minHeight: '44px' }} value={(draft.repeat && draft.repeat[String(dow)]) || ''}
                 aria-label={`Every ${DAYS[dow]}`}
                 onChange={(e) => { haptic(8); setDraft(setRepeat(draft, dow, e.currentTarget.value || null)); }}>
-                <option value="">Free</option>
-                <option value="b">Busy</option>
-                <option value="m">Maybe</option>
-                <option value="e">Evening only</option>
+                {free ? <>
+                  <option value="">Busy</option>
+                  <option value="f">Free</option>
+                  <option value="e">Evening only</option>
+                  <option value="m">Maybe</option>
+                </> : <>
+                  <option value="">Free</option>
+                  <option value="b">Busy</option>
+                  <option value="m">Maybe</option>
+                  <option value="e">Evening only</option>
+                </>}
               </select>
             </label>
           ))}

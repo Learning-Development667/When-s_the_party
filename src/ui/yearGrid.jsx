@@ -194,20 +194,25 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
   let best = 0; let good = 0;
   if (!zoomed) for (const d of month.days) { const s = byDay[d]; if (s && s.pass) { if (s.level === 'best') best += 1; else if (s.level === 'good') good += 1; } }
 
+  const freeWay = mode === 'mine' && mine && mine.mode === 'free';
+  const blank = freeWay ? 'b' : 'f';
   const cells = month.cells.map((ymd, i) => {
     if (!ymd) return <span key={`b${i}`} class="yg-cell blank" aria-hidden="true" />;
     const score = byDay[ymd];
     const past = ymd < today;
-    const status = mode === 'mine' ? statusOn(mine, ymd) : null;
+    const status = mode === 'mine' ? statusOn(mine, ymd, { own: true }) : null;
     const marks = marksFor ? marksFor(ymd) : null;
     const party = partyFor ? partyFor(ymd) : null;
     let cls = 'yg-cell';
     if (past) cls += ' past';
     else if (mode === 'mine') {
-      cls += ` my-${status}`;
-      if (!(mine.days && mine.days[ymd]) && status !== 'f') cls += ' rep';
+      // Marking free days: free days stand out, blank (busy) days step back.
+      const blankBusy = freeWay && status === 'b' && !(mine.days && mine.days[ymd]) && !isAutoDay(mine, ymd) && !(mine.repeat && mine.repeat[String(dowOf(ymd))]);
+      cls += blankBusy ? ' my-off' : freeWay && status === 'f' ? ' my-yes' : ` my-${status}`;
+      if (!(mine.days && mine.days[ymd]) && status !== blank && !blankBusy) cls += ' rep';
     } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';
     const partyDay = mode === 'mine' && !past && isAutoDay(mine, ymd);
+    const label = mode === 'mine' && status !== blank ? (partyDay ? 'Party' : status === 'e' ? 'Eve' : STATUS_LABEL[status]) : null;
     if (ymd === today) cls += ' today';
     if (party) cls += party.status === 'confirmed' ? ' has-party' : ' has-vote';
     if (selMin && ymd >= selMin && ymd <= selMax) cls += ' sel';
@@ -216,7 +221,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       <>
         <span class="n">{day}</span>
         {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
-        {zoomed && !past && mode === 'mine' && status !== 'f' && <span class="pct">{partyDay ? 'Party' : status === 'e' ? 'Eve' : STATUS_LABEL[status]}</span>}
+        {zoomed && !past && label && <span class="pct">{label}</span>}
         {marks && marks.length > 0 && (
           <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => <i key={k} class={`mk mk-${m.type}`} />)}</span>
         )}
@@ -227,7 +232,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     }
     return (
       <button key={ymd} type="button" class={cls} data-ymd={ymd} onClick={() => onDay(ymd)}
-        aria-label={describe(ymd, mode, score, status, marks, party) + (partyDay ? '. Marked because you are going to a party' : '')} aria-pressed={mode === 'mine' ? status !== 'f' : undefined}>
+        aria-label={describe(ymd, mode, score, status, marks, party) + (partyDay ? '. Marked because you are going to a party' : '')} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
         {inner}
       </button>
     );

@@ -231,6 +231,13 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'users/bob/private/availability'), { days: { '2027-01-01': 'Dentist' }, repeat: {} }));
     await assertSucceeds(setDoc(doc(db, 'users/bob/private/availability'), { days: { '2027-01-01': 'b', '2027-01-02': 'f' }, repeat: { 0: 'e' }, updatedAt: serverTimestamp() }));
   });
+  it('can say "I mark my free days", and nothing else', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: { '2027-01-01': 'f' }, repeat: { 5: 'f' }, mode: 'free' }));
+    await assertSucceeds(setDoc(doc(db, 'users/bob/private/availability'), { days: {}, repeat: {}, mode: 'busy' }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: 'Off to Spain' }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: true }));
+  });
   it('the "at a party" layer is a status letter too, never the party itself', async () => {
     const db = as('bob');
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'b', '2027-06-13': 'm' } }));

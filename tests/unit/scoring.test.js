@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, applyBrush, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, applyBrush, setMarkingMode, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
 import { rollingMonths } from '../../src/lib/dates.js';
 
@@ -212,5 +212,71 @@ describe('parties make me busy in my other calendars', () => {
     expect(sameMap({ a: 'b' }, { a: 'b' })).toBe(true);
     expect(sameMap({ a: 'b' }, { a: 'm' })).toBe(false);
     expect(sameMap({}, undefined)).toBe(true);
+  });
+});
+
+describe('marking free days instead of busy days', () => {
+  const FRI = '2030-01-04'; const SAT = '2030-01-05'; const SUN = '2030-01-06';
+  const today = '2030-01-01';
+  it('a blank day is busy once something is marked, and free before that for everyone else', () => {
+    const none = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    expect(none.mode).toBe('free');
+    expect(statusOn(none, SAT)).toBe('f');
+    expect(statusOn(none, SAT, { own: true })).toBe('b');
+    const marked = applyBrush(none, FRI, 'clear', { toggle: true });
+    expect(marked.days[FRI]).toBe('f');
+    expect(statusOn(marked, FRI)).toBe('f');
+    expect(statusOn(marked, SAT)).toBe('b');
+  });
+  it('tapping a free day again puts it back to busy', () => {
+    let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    av = applyBrush(av, FRI, 'clear', { toggle: true });
+    av = applyBrush(av, FRI, 'clear', { toggle: true });
+    expect(av.days[FRI]).toBeUndefined();
+    expect(av.mode).toBe('free');
+  });
+  it('the Busy brush on a blank day does nothing in free mode, Maybe and Evening still mark', () => {
+    let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    av = applyBrush(av, FRI, 'b', { toggle: true });
+    expect(av.days[FRI]).toBeUndefined();
+    av = applyBrush(av, SAT, 'e', { toggle: true });
+    expect(statusOn(av, SAT)).toBe('e');
+  });
+  it('a weekly free day works, and a single day can still be made busy', () => {
+    let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    av = setRepeat(av, 5, 'f');
+    expect(av.repeat['5']).toBe('f');
+    expect(statusOn(av, FRI)).toBe('f');
+    expect(statusOn(av, SUN)).toBe('b');
+    av = applyBrush(av, FRI, 'b');
+    expect(statusOn(av, FRI)).toBe('b');
+  });
+  it('is kept by cleaning, and switching back to busy days drops free-only marks', () => {
+    let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    av = applyBrush(av, FRI, 'clear');
+    av = setRepeat(av, 6, 'f');
+    expect(cleanAvailability(av, today).mode).toBe('free');
+    expect(cleanAvailability(av, today).days[FRI]).toBe('f');
+    const back = setMarkingMode(av, 'busy');
+    expect(back.mode).toBeUndefined();
+    expect(back.days[FRI]).toBeUndefined();
+    expect(back.repeat['6']).toBeUndefined();
+    expect(statusOn(back, SAT)).toBe('f');
+  });
+  it('scores the group: someone who marked only Friday counts as busy on Saturday', () => {
+    let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    av = applyBrush(av, FRI, 'clear');
+    const members = [{ uid: 'a' }, { uid: 'b' }];
+    const availability = { a: av, b: { days: {}, repeat: {} } };
+    expect(scoreDay(members, availability, FRI).pct).toBe(100);
+    expect(scoreDay(members, availability, SAT).pct).toBe(50);
+  });
+  it('busy mode behaves as before', () => {
+    let av = { days: {}, repeat: { 6: 'b' }, auto: {} };
+    av = applyBrush(av, SAT, 'b', { toggle: true });
+    expect(av.days[SAT]).toBe('f');
+    av = applyBrush(av, FRI, 'clear', { toggle: true });
+    expect(av.days[FRI]).toBeUndefined();
+    expect(cleanAvailability({ days: { [FRI]: 'f' }, repeat: {}, mode: 'busy' }, today)).toEqual({ days: {}, repeat: {}, auto: {} });
   });
 });

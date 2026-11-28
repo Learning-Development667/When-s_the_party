@@ -8,9 +8,17 @@ import { dowOf, isWeekend, addDays, todayYmd } from './dates.js';
  *   days    what I marked myself, date by date
  *   auto    days I'm at a confirmed party in any of my calendars (kept in step by the app)
  *   repeat  my weekly pattern
+ * and then a default for days with no answer at all:
+ *   mode    absent: I mark the days I'm busy, so a blank day is free.
+ *           'free': I mark the days I'm free, so a blank day is busy
+ *           (only once I've marked something, so choosing it never blanks out the group).
  */
 export const STATUSES = ['b', 'm', 'e'];
 export const STATUS_LABEL = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free' };
+
+const freeMode = (av) => !!av && av.mode === 'free';
+/** What a blank day means for my own editing: busy when I mark my free days, otherwise free. */
+const modeDefault = (av) => (freeMode(av) ? 'b' : 'f');
 
 /** Keeps only valid entries and drops dates that have passed. */
 export function cleanAvailability(av, today = todayYmd()) {
@@ -18,6 +26,7 @@ export function cleanAvailability(av, today = todayYmd()) {
   const repeat = {};
   const auto = {};
   const src = av || {};
+  const free = src.mode === 'free';
   const keepFrom = addDays(today, -1);
   for (const [k, v] of Object.entries(src.auto || {})) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm')) auto[k] = v;
@@ -26,13 +35,13 @@ export function cleanAvailability(av, today = todayYmd()) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm' || v === 'e' || v === 'f')) days[k] = v;
   }
   for (const [k, v] of Object.entries(src.repeat || {})) {
-    if (/^[0-6]$/.test(k) && STATUSES.includes(v)) repeat[k] = v;
+    if (/^[0-6]$/.test(k) && (STATUSES.includes(v) || (free && v === 'f'))) repeat[k] = v;
   }
-  // An "f" override is only meaningful on a day that would otherwise be marked.
+  // A "free" mark is only kept where the day would otherwise be something else.
   for (const [k, v] of Object.entries(days)) {
-    if (v === 'f' && !repeat[String(dowOf(k))] && !auto[k]) delete days[k];
+    if (v === 'f' && (auto[k] || repeat[String(dowOf(k))] || (free ? 'b' : 'f')) === 'f') delete days[k];
   }
-  return { days, repeat, auto };
+  return free ? { days, repeat, auto, mode: 'free' } : { days, repeat, auto };
 }
 
 export function hasAnyDates(av) {
@@ -45,12 +54,31 @@ function baseOn(av, ymd) {
   return (av.auto && av.auto[ymd]) || (av.repeat && av.repeat[String(dowOf(ymd))]) || null;
 }
 
-/** A member's status on a date: my own mark, then a party I'm going to, then my weekly pattern. */
-export function statusOn(av, ymd) {
+/**
+ * A member's status on a date: my own mark, then a party I'm going to, then my weekly pattern,
+ * then the blank-day default. `own` is for my own editing view, where a blank day in
+ * "mark my free days" is busy even before I've marked anything.
+ */
+export function statusOn(av, ymd, { own = false } = {}) {
   if (!av) return 'f';
   const explicit = av.days && av.days[ymd];
   if (explicit) return explicit;
-  return baseOn(av, ymd) || 'f';
+  const blank = freeMode(av) && (own || hasAnyDates(av)) ? 'b' : 'f';
+  return baseOn(av, ymd) || blank;
+}
+
+/** Which way I mark my dates: 'busy' (the default) or 'free'. */
+export const markingMode = (av) => (freeMode(av) ? 'free' : 'busy');
+
+/**
+ * Switches between marking busy days and marking free days. Marks I've made stay,
+ * and any that no longer change anything are tidied away.
+ */
+export function setMarkingMode(av, mode) {
+  const next = { days: { ...(av.days || {}) }, repeat: { ...(av.repeat || {}) }, auto: av.auto || {} };
+  if (mode === 'free') next.mode = 'free';
+  else for (const [k, v] of Object.entries(next.repeat)) if (v === 'f') delete next.repeat[k];
+  return cleanAvailability(next, '1970-01-02');
 }
 
 /** True when a day is marked only because I'm going to a confirmed party. */
@@ -59,41 +87,40 @@ export function isAutoDay(av, ymd) {
 }
 
 /**
- * Paints one day with a brush ('b', 'm', 'e' or 'clear') and returns new availability.
- * With `toggle`, tapping a day that already has that status clears it again.
+ * Paints one day with a brush ('b', 'm', 'e' or 'clear' for free) and returns new availability.
+ * With `toggle`, tapping a day that already has that status puts it back to a blank day
+ * (free when I mark busy days, busy when I mark free days).
  */
 export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
   const days = { ...(av.days || {}) };
   const repeat = av.repeat || {};
   const auto = av.auto || {};
-  const base = baseOn({ repeat, auto }, ymd);
-  const current = statusOn(av, ymd);
+  const blank = modeDefault(av);
+  const base = baseOn({ repeat, auto }, ymd) || blank;
+  const current = days[ymd] || base;
   let target = brush === 'clear' ? 'f' : brush;
-  if (toggle && brush !== 'clear' && current === brush) target = 'f';
-  if (target === 'f') {
-    // A free day that would otherwise be marked needs an explicit override.
-    if (base) days[ymd] = 'f'; else delete days[ymd];
-  } else if (target === base) {
-    delete days[ymd];
-  } else {
-    days[ymd] = target;
-  }
-  return { days, repeat, auto };
+  if (toggle && target !== blank && current === target) target = blank;
+  if (target === base) delete days[ymd]; else days[ymd] = target;
+  const out = { days, repeat, auto };
+  if (freeMode(av)) out.mode = 'free';
+  return out;
 }
 
 /** Sets or clears a repeating weekday (0 = Sunday). Overrides that no longer do anything are dropped. */
 export function setRepeat(av, dow, status) {
   const repeat = { ...(av.repeat || {}) };
   const auto = av.auto || {};
-  if (status && STATUSES.includes(status)) repeat[String(dow)] = status; else delete repeat[String(dow)];
+  const blank = modeDefault(av);
+  const allowed = status && status !== blank && (STATUSES.includes(status) || (status === 'f' && freeMode(av)));
+  if (allowed) repeat[String(dow)] = status; else delete repeat[String(dow)];
   const days = { ...(av.days || {}) };
   for (const [k, v] of Object.entries(days)) {
     if (dowOf(k) !== Number(dow)) continue;
-    const base = baseOn({ repeat, auto }, k);
-    if (v === 'f' && !base) delete days[k];
-    if (v === base) delete days[k];
+    if (v === (baseOn({ repeat, auto }, k) || blank)) delete days[k];
   }
-  return { days, repeat, auto };
+  const out = { days, repeat, auto };
+  if (freeMode(av)) out.mode = 'free';
+  return out;
 }
 
 /**

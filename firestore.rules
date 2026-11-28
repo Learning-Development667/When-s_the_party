@@ -61,14 +61,15 @@ service cloud.firestore {
         && a.keys().join('').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})*$');
     }
     function validAvailability(d) {
-      return d.keys().hasOnly(['days', 'repeat', 'auto', 'updatedAt'])
+      return d.keys().hasOnly(['days', 'repeat', 'auto', 'mode', 'updatedAt'])
+        && d.get('mode', 'busy') in ['busy', 'free']
         && validAuto(d.get('auto', {}))
         && d.days is map && d.days.size() <= 420
         && d.days.values().hasOnly(['b', 'm', 'e', 'f'])
         && d.days.keys().join('').size() == d.days.size() * 10
         && d.days.keys().join('').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})*$')
         && d.repeat is map && d.repeat.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
-        && d.repeat.values().hasOnly(['b', 'm', 'e'])
+        && d.repeat.values().hasOnly(['b', 'm', 'e', 'f'])
         && timeOrNull(d.get('updatedAt', null));
     }
 

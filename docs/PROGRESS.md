@@ -41,6 +41,10 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## v1.11.16
+- People can now mark the days they are free instead of the days they are busy (My dates, "Mark free days").
+- Leaflet PDF fixed for phone viewers (no more black boxes behind the phones).
+
 ## v1.11.15
 - Two page "at a glance" leaflet: docs/the-get-together-at-a-glance.pdf (source: docs/at-a-glance/at-a-glance.html, real app screenshots with made-up demo people).
 - Confirmed by a real Android user: Google sign in works.

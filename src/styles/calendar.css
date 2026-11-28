@@ -1,6 +1,7 @@
 /* ---------- Year view ---------- */
-.dates-bar { position: sticky; top: 62px; z-index: 14; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 -16px 10px; padding: 4px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-.dates-bar .seg { flex: 1 1 220px; max-width: 360px; }
+.dates-bar { position: sticky; top: 62px; z-index: 14; display: flex; align-items: center; gap: 8px; margin: 0 -16px 10px; padding: 4px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.dates-bar .seg { flex: 1 1 auto; max-width: 360px; min-width: 0; }
+.dates-bar .seg button { padding: 0 8px; }
 .dates-bar .tools { display: flex; gap: 6px; margin-left: auto; }
 .tool-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--line); font-size: 14px; font-weight: 700; color: var(--text); }
 .tool-btn[aria-pressed="true"] { background: var(--purple); color: #fff; box-shadow: none; }
@@ -128,3 +129,7 @@ button.yg-cell:active { transform: scale(.9); }
 .month-bar i { display: block; height: 100%; }
 .month-bar .b { background: var(--av-best); }
 .month-bar .g { background: var(--av-good) repeating-linear-gradient(135deg, transparent 0 3px, rgba(30,11,58,.18) 3px 5px); }
+
+@media (max-width: 520px) { .tool-btn .tool-label { display: none; } .tool-btn { padding: 0 12px; min-width: 44px; justify-content: center; } }
+.yg-cell.filtered .pct { display: none; }
+input[type="date"].input { min-width: 0; }

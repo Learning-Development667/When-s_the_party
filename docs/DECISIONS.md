@@ -49,3 +49,13 @@ One line per decision: what was decided and why.
 - Never colour alone: each level has its own corner shape (star, dot, ring), amber is also striped, the zoomed view prints the percentage, and every day has a spoken label for screen readers.
 - Past days in the current month are shown faded and can't be changed.
 - Old dates are cleaned out when you next save, to keep documents small.
+
+## Phase (d): recommendations and filters
+- Top 5 dates: highest score first; ties go to Saturday, then Friday, then Sunday, then the soonest. No more than two dates from the same week, so the list offers real choice.
+- Today is never recommended (too late to plan), only tomorrow onwards.
+- Best months are ranked by the number of perfect plus good days, then perfect days, then average score. The top five are shown with a bar.
+- Filters apply to the calendar and to both recommendation lists. Days ruled out by a filter are shown as empty outlines rather than hidden, so the calendar keeps its shape.
+- "Weekends only" means Saturday and Sunday.
+- Must-have people: a day only counts if each chosen person is free (or evening only, when the Evening filter is on). Someone who hasn't added dates counts as free.
+- Filters are remembered per calendar for the current visit, not saved to the account, so they never surprise you next time.
+- Every recommendation card shows "Based on X of Y members" and says when filters are on.

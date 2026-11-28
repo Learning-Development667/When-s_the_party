@@ -8,9 +8,9 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Phase (a) v1.0.0: project setup, PWA shell (manifest, icons, offline service worker), brand styles and fonts, animated loading screen, sign in (Apple, Google, email and password, forgot password, account linking), profile (name, photo, birthday), light and dark mode, privacy policy, deploy workflow
 - Phase (b) v1.1.0: calendars (create up to 3, join by invite link or QR), home screen with countdown, people list, admin tools (make admin, remove, rename, background, reset invite), leave, hand over and delete, full Firestore security rules with 64 emulator tests proving non-members can read nothing
 - Phase (c) v1.2.0: "My dates" entry (tap, press-and-drag ranges, repeat weekly), Busy / Maybe / Evening only, rolling 12 month year view with tap and pinch zoom, scoring and colour bands with shapes and percentages, day sheet with Free / Maybe / Busy lists
+- Phase (d) v1.3.0: "Top 5 best dates" and "Best months" under the calendar, filters (weekends only, date range, evening, must-have people), "Based on X of Y members"
 
 ## Next
-- Phase (d): recommendations and filters
 - Phase (e): overlays and birthdays
 - Phase (f): parties and votes
 - Phase (g): notifications and GitHub Action

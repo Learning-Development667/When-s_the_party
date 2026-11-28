@@ -6,9 +6,10 @@ import { user } from '../store/session.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, fmtLong, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
+import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
 const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['e', 'Evening', 'Evening only free'], ['clear', 'Free', 'Free']];
 
@@ -57,6 +58,14 @@ function useMyDates(remoteMine) {
   return { draft, setDraft, state, flush };
 }
 
+function loadFilters(calId) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(`gt.filters.${calId}`) || 'null');
+    if (saved) return { ...DEFAULT_FILTERS, ...saved, mustHave: Array.isArray(saved.mustHave) ? saved.mustHave : [] };
+  } catch { /* ignore */ }
+  return { ...DEFAULT_FILTERS };
+}
+
 const SAVE_TEXT = {
   idle: '', saving: 'Saving…', saved: 'Saved', queued: 'Saved offline', error: 'Not saved yet',
 };
@@ -75,7 +84,8 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
   const [brush, setBrush] = useState('b');
   const [sheet, setSheet] = useState(null);
   const [picked, setPicked] = useState(null);
-  const filters = DEFAULT_FILTERS;
+  const [filters, setFilterState] = useState(() => loadFilters(calId));
+  const setFilters = (next) => { setFilterState(next); try { sessionStorage.setItem(`gt.filters.${calId}`, JSON.stringify(next)); } catch { /* ignore */ } };
   const { draft, setDraft, state, flush } = useMyDates(remote ? remote[me] : null);
 
   const availability = useMemo(() => ({ ...(remote || {}), [me]: draft }), [remote, draft]);
@@ -144,9 +154,15 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           <button aria-pressed={mode === 'mine'} onClick={() => switchMode('mine')}><Icon name="edit" size={16} /> My dates</button>
         </div>
         <div class="tools">
+          {mode === 'group' && (
+            <button class="tool-btn" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('filters')} aria-label={`Filters${activeFilterCount(filters) ? `, ${activeFilterCount(filters)} on` : ''}`}>
+              <Icon name="filter" size={18} /> <span class="tool-label">Filters</span>
+              {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
+            </button>
+          )}
           <button class="tool-btn" onClick={() => changeZoom(zoom === 'year' ? 'in' : 'out', currentMonthKey())}
             aria-label={zoom === 'year' ? 'Zoom in to months' : 'Zoom out to the year'}>
-            <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} size={18} /> {zoom === 'year' ? 'Zoom' : 'Year'}
+            <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} size={18} /> <span class="tool-label">{zoom === 'year' ? 'Zoom' : 'Year'}</span>
           </button>
         </div>
       </div>
@@ -161,6 +177,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
               Nobody has added dates yet, so every day looks free. Tap <strong>My dates</strong> to mark when you're busy.
             </p>
           )}
+          <FilterChips filters={filters} setFilters={setFilters} members={members} />
           <div class="legend" aria-label="What the colours mean">
             <span><i class="sw lv-best" /> Everyone free</span>
             <span><i class="sw lv-good" /> 80% or more</span>
@@ -179,6 +196,10 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
 
       {mode === 'group' && zoom === 'year' && (
         <p class="small muted center" style={{ marginTop: '12px' }}>Tap a month to zoom in. Pinch to zoom back out.</p>
+      )}
+      {mode === 'group' && (
+        <Recommendations months={months} scored={scored} today={today} filters={filters}
+          onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} onPickMonth={(key) => changeZoom('in', key)} />
       )}
 
       {mode === 'mine' && (
@@ -208,6 +229,10 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           onClose={() => setPicked(null)}
           onNominate={onNominate ? () => { setPicked(null); onNominate(picked); } : null}
           onEdit={() => { setPicked(null); switchMode('mine'); }} />
+      )}
+      {sheet === 'filters' && (
+        <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
+          minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
       )}
       {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} onClose={() => setSheet(null)} />}
     </div>

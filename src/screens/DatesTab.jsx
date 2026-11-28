@@ -4,6 +4,7 @@ import { Avatar, Sheet, Switch, toast, useAction } from '../ui/kit.jsx';
 import { YearGrid } from '../ui/yearGrid.jsx';
 import { user, profile } from '../store/session.js';
 import { f1Races, bankRows } from '../store/overlays.js';
+import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
@@ -114,7 +115,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
 
   // Layers: each person chooses which markers they see.
   const toggles = { ...DEFAULT_OVERLAYS, ...((profile.value && profile.value.overlays) || {}) };
-  const f1 = f1Races.value;
+  const f1 = useMemo(() => withKnownF1(f1Races.value), [f1Races.value]);
   const bank = bankRows.value;
   const marks = useMemo(
     () => buildMarks({ from: today, to: allDays[allDays.length - 1], f1, bank, members: members || [], toggles }),

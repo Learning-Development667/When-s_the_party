@@ -16,6 +16,7 @@ import * as msg from './messages.mjs';
 import { parseF1, parseBankHolidays } from '../../src/lib/overlays.js';
 import { createHash } from 'node:crypto';
 import { addDays } from '../../src/lib/dates.js';
+import { withKnownF1 } from '../../src/lib/f1Known.js';
 
 const DRY = process.env.DRY_RUN === '1';
 const VERBOSE = DRY && process.env.VERBOSE === '1';
@@ -336,7 +337,8 @@ async function runWeekly() {
     const current = await getJson('https://api.jolpi.ca/ergast/f1/current.json');
     const next = await getJson(`https://api.jolpi.ca/ergast/f1/${year + 1}.json`).catch(() => null);
     const seen = new Set();
-    const races = [...parseF1(current), ...parseF1(next)].filter((r) => r.e >= from && !seen.has(r.e) && seen.add(r.e));
+    // Next season from the live data if it has it, otherwise the announced calendar we know.
+    const races = withKnownF1([...parseF1(current), ...parseF1(next)]).filter((r) => r.e >= from && !seen.has(r.e) && seen.add(r.e));
     if (races.length || parseF1(current).length) {
       await db.doc('public/f1').set({ races, updatedAt: FieldValue.serverTimestamp() });
       console.log(`F1: saved ${races.length} upcoming race weekend(s).`);

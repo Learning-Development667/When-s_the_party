@@ -158,3 +158,17 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Import becomes "coming soon", and the store plan (v1.10.0 onwards)
 - Mark's rule for calendar import: it must work on iPhone and Android, be done entirely by the user, and need nothing from him. The file import met "nothing from him" but not "works on iPhone" (Apple offers no export on the phone), so it is withdrawn from the web app and shown as "Coming soon". The file reader stays in the code because the store apps reuse its day-sorting rules.
 - "Connect Google Calendar" on the web is dropped for good: it needs Google to verify the app, which needs Mark. In the store apps it isn't needed, because the phone's own calendar already includes any Google, iCloud or Outlook calendars the person has added to their phone.
+
+## Store apps (v1.11.0)
+- The store apps are the existing web app inside Capacitor 8 shells, not a rewrite. One codebase, one set of accounts and data, and the website keeps working.
+- Calendar import in the store apps reads the phone's own calendar after the person taps Allow. That covers Google, iCloud and Outlook calendars alike, needs no accounts or keys, and needs nothing from Mark per user.
+- The calendar reader is a small plugin written for this app rather than an off-the-shelf one, so its privacy promise can be read in a few lines: the native code only ever requests start, end, all-day, availability and status. Titles, places, people and notes are never requested, so they can't leak through a bug in the web code.
+- Events marked "free", cancelled events and (on Android) invitations the person declined are ignored.
+- The same day-sorting rules as before decide the result: all-day and evening events become Busy, daytime-only events become "Evening only free".
+- Sign in with Google and Apple uses the phone's own sign in sheets, then hands the result to the same Firebase web sign in the website uses, so "one person, one account" linking works the same way.
+- The Facebook part of the sign in plugin is left out of the iPhone app entirely, so there is no tracking code for Apple to ask about.
+- Push in the store apps uses the phone's own notification system. The scheduled job now sends one message that both the store apps and the website can show.
+- The app id is uk.co.mark1apps.gettogether on both stores, matching the App ID already created for Sign in with Apple.
+- Firebase settings for the apps are fetched by GitHub with the existing secret (and the apps are registered in Firebase automatically), so there are no config files for Mark to download.
+- Invite and party links always point at the public website, so they work for people who don't have the app. Opening the app directly from a link (universal links) is left for later because it needs values from the finished store listings.
+- Signing and store upload are not built yet: they depend on accounts and keys only Mark can create (STORE.md).

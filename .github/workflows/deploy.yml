@@ -9,6 +9,12 @@ on:
     paths-ignore:
       - 'docs/**'
       - '**.md'
+      # The store apps have their own workflow.
+      - 'android/**'
+      - 'ios/**'
+      - 'native/**'
+      - 'scripts/native-*.mjs'
+      - '.github/workflows/native.yml'
   workflow_dispatch:
 
 permissions:

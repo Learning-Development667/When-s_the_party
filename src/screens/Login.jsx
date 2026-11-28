@@ -6,7 +6,7 @@ import {
   signInWith, signInWithEmail, signUpWithEmail, resetPassword, pendingLink, clearPendingLink, providerName, authError,
 } from '../store/session.js';
 import { friendlyError } from '../lib/util.js';
-import { VERSION } from '../version.js';
+import { VERSION, COPYRIGHT } from '../version.js';
 
 export function Login({ joining }) {
   const [mode, setMode] = useState('signin');
@@ -86,6 +86,7 @@ export function Login({ joining }) {
           <footer class="login-foot small muted center">
             <a href="/privacy">Privacy policy</a>
             <span>by Mark 1 Apps · v{VERSION}</span>
+            <span>{COPYRIGHT}. All rights reserved.</span>
           </footer>
         </div>
       </main>

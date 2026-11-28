@@ -224,3 +224,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Switching back keeps busy, maybe and evening marks and drops the free-only ones, which no longer mean anything.
 - Security rules accept only "busy" or "free" for the setting, and nothing else new (tested).
 - PDF leaflet: now one high-resolution picture per page, because some phone PDF viewers drew the phones' soft shadows as black boxes. Leaflet wording mentions marking free days.
+
+## Copyright line (v1.11.17)
+- "© 2026 Mark 1 Apps Ltd. All rights reserved." on the loading screen (under the version), at the foot of the sign in page and in Settings. The year is worked out automatically, so from 2027 it reads "© 2026-2027". The leaflet carries the same line.
+- Leaflet headline is now "Mark when you can make it", to cover marking busy days or free days.

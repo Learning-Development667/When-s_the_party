@@ -38,11 +38,11 @@
     background: radial-gradient(120% 80% at 50% 38%, #3A1670 0%, #24104A 45%, var(--night) 100%);
     color: #fff; font-family: "Poppins", system-ui, sans-serif;
     /* The middle group centres in the space above the footer, so the two never overlap. */
-    --logo: clamp(52px, 10.5vh, 92px); --foot: 44px;
+    --logo: clamp(52px, 10.5vh, 92px); --foot: 60px;
     padding: env(safe-area-inset-top) 24px calc(var(--foot) + 28px + env(safe-area-inset-bottom));
     transition: opacity .45s ease, transform .45s ease;
   }
-  .gt-splash:has(.maker) { --foot: calc(var(--logo) + 54px); }
+  .gt-splash:has(.maker) { --foot: calc(var(--logo) + 70px); }
   @media (max-height: 620px) { .gt-splash .stage { width: min(36vmin, 200px); } .gt-splash .wordmark { margin-top: 22px; } }
   .gt-splash * { box-sizing: border-box; margin: 0; padding: 0; }
   .gt-splash.gt-exit { opacity: 0; transform: scale(1.04); pointer-events: none; }
@@ -86,6 +86,7 @@
   /* The Mark 1 Apps logo, shown in place of the name once brand/logo/mark1apps-on-dark.svg (or .png) exists. */
   .gt-splash .footer .maker { display: block; height: var(--logo); width: auto; margin: 6px auto 4px; }
   .gt-splash .footer .ver { display: block; margin-top: 4px; font-size: 12px; color: #A998CF; }
+  .gt-splash .footer .copy { display: block; margin-top: 2px; font-size: 11px; color: #8E7DB8; }
 
   @keyframes gtGlowIn { to { opacity: 1; } }
   @keyframes gtGlowPulse { 0%,100% { transform: translate(-50%,-50%) scale(1); opacity: 1; } 50% { transform: translate(-50%,-50%) scale(1.08); opacity: .75; } }
@@ -128,7 +129,7 @@
     </div>
     <p class="tagline">Find the date. Throw the party.</p>
     <div class="bar" aria-hidden="true"></div>
-    <p class="footer">by <!--MAKER--><span class="ver">v%APP_VERSION%</span></p>
+    <p class="footer">by <!--MAKER--><span class="ver">v%APP_VERSION%</span><span class="copy">%APP_COPYRIGHT%. All rights reserved.</span></p>
   </div>
   <div id="app" tabindex="-1"></div>
   <noscript><p style="color:#fff;font-family:sans-serif;padding:24px;position:fixed;top:0;z-index:2000">The Get Together needs JavaScript turned on.</p></noscript>

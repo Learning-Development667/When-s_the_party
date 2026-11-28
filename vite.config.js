@@ -39,7 +39,9 @@ function gtPlugin() {
   return {
     name: 'get-together',
     transformIndexHtml(html) {
-      return html.replaceAll('%APP_VERSION%', VERSION).replace('<!--STARTUP_IMAGES-->', startupLinks()).replace('<!--MAKER-->', makerMark());
+      const year = new Date().getFullYear();
+      const copyright = `© ${year > 2026 ? `2026-${year}` : 2026} Mark 1 Apps Ltd`;
+      return html.replaceAll('%APP_VERSION%', VERSION).replaceAll('%APP_COPYRIGHT%', copyright).replace('<!--STARTUP_IMAGES-->', startupLinks()).replace('<!--MAKER-->', makerMark());
     },
     // Build the service worker with the list of files to keep for offline use.
     closeBundle() {

@@ -11,7 +11,7 @@ import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWi
 import { LayerSwitches } from './DatesTab.jsx';
 import { friendlyError, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
-import { VERSION } from '../version.js';
+import { VERSION, COPYRIGHT } from '../version.js';
 
 const NOTIFY_TYPES = [
   ['partyNew', 'New party nominated', 'When someone suggests a party'],
@@ -251,7 +251,7 @@ export function Settings() {
           </div>
         </section>
 
-        <p class="version-line">The Get Together v{VERSION}<br />by Mark 1 Apps Ltd</p>
+        <p class="version-line">The Get Together v{VERSION}<br />{COPYRIGHT}. All rights reserved.</p>
       </main>
       {sheet === 'profile' && (
         <Sheet title="Your profile" onClose={() => setSheet(null)}>

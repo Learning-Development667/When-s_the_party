@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, applyBrush, setRepeat, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
 import { rollingMonths } from '../../src/lib/dates.js';
 
@@ -136,5 +136,32 @@ describe('cleaning', () => {
     expect(av.repeat).toEqual({ 2: 'b' });
     expect(hasAnyDates(av)).toBe(true);
     expect(hasAnyDates({ days: {}, repeat: {} })).toBe(false);
+  });
+});
+
+describe('painting days', () => {
+  const empty = { days: {}, repeat: {} };
+  it('tap sets, tap again clears', () => {
+    const once = applyBrush(empty, SAT, 'b', { toggle: true });
+    expect(once.days).toEqual({ [SAT]: 'b' });
+    expect(applyBrush(once, SAT, 'b', { toggle: true }).days).toEqual({});
+    expect(applyBrush(once, SAT, 'm', { toggle: true }).days).toEqual({ [SAT]: 'm' });
+  });
+  it('dragging a range never toggles', () => {
+    const once = applyBrush(empty, SAT, 'b');
+    expect(applyBrush(once, SAT, 'b').days).toEqual({ [SAT]: 'b' });
+  });
+  it('clearing a repeating day stores a free override, and re-busying removes it', () => {
+    const everyTuesday = setRepeat(empty, 2, 'b');
+    expect(statusOn(everyTuesday, TUE)).toBe('b');
+    const freed = applyBrush(everyTuesday, TUE, 'clear');
+    expect(freed.days).toEqual({ [TUE]: 'f' });
+    expect(statusOn(freed, TUE)).toBe('f');
+    expect(applyBrush(freed, TUE, 'b').days).toEqual({});
+  });
+  it('removing a repeat tidies its overrides', () => {
+    const everyTuesday = setRepeat(empty, 2, 'b');
+    const freed = applyBrush(everyTuesday, TUE, 'clear');
+    expect(setRepeat(freed, 2, null)).toEqual({ days: {}, repeat: {} });
   });
 });

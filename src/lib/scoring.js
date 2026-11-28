@@ -38,6 +38,41 @@ export function statusOn(av, ymd) {
   return rep || 'f';
 }
 
+/**
+ * Paints one day with a brush ('b', 'm', 'e' or 'clear') and returns new availability.
+ * With `toggle`, tapping a day that already has that status clears it again.
+ */
+export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
+  const days = { ...(av.days || {}) };
+  const repeat = av.repeat || {};
+  const rep = repeat[String(dowOf(ymd))] || null;
+  const current = statusOn(av, ymd);
+  let target = brush === 'clear' ? 'f' : brush;
+  if (toggle && brush !== 'clear' && current === brush) target = 'f';
+  if (target === 'f') {
+    // A free day inside a repeating pattern needs an explicit override.
+    if (rep) days[ymd] = 'f'; else delete days[ymd];
+  } else if (target === rep) {
+    delete days[ymd];
+  } else {
+    days[ymd] = target;
+  }
+  return { days, repeat };
+}
+
+/** Sets or clears a repeating weekday (0 = Sunday). Overrides that no longer do anything are dropped. */
+export function setRepeat(av, dow, status) {
+  const repeat = { ...(av.repeat || {}) };
+  if (status && STATUSES.includes(status)) repeat[String(dow)] = status; else delete repeat[String(dow)];
+  const days = { ...(av.days || {}) };
+  for (const [k, v] of Object.entries(days)) {
+    if (dowOf(k) !== Number(dow)) continue;
+    if (v === 'f' && !repeat[String(dow)]) delete days[k];
+    if (v === repeat[String(dow)]) delete days[k];
+  }
+  return { days, repeat };
+}
+
 /** free 1, maybe 0.5, busy 0. Evening only is 1 with the Evening filter on, otherwise 0.5. */
 export function valueOf(status, evening = false) {
   if (status === 'b') return 0;

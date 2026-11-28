@@ -1,0 +1,306 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { Icon } from '../ui/icons.jsx';
+import { Avatar, Sheet, toast } from '../ui/kit.jsx';
+import { YearGrid } from '../ui/yearGrid.jsx';
+import { user } from '../store/session.js';
+import { saveAvailability } from '../store/calendarOps.js';
+import { DAYS, WEEK_ORDER, fmtLong, rollingMonths, todayYmd } from '../lib/dates.js';
+import {
+  applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+} from '../lib/scoring.js';
+import { haptic, reducedMotion } from '../lib/util.js';
+
+const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['e', 'Evening', 'Evening only free'], ['clear', 'Free', 'Free']];
+
+/** My dates: edits are kept locally and saved a moment after the last change. */
+function useMyDates(remoteMine) {
+  const [draft, setDraftState] = useState(() => cleanAvailability(remoteMine));
+  const [state, setState] = useState('idle');
+  const dirty = useRef(false);
+  const timer = useRef(null);
+  const latest = useRef(draft);
+
+  useEffect(() => {
+    if (dirty.current) return;
+    const clean = cleanAvailability(remoteMine);
+    latest.current = clean;
+    setDraftState(clean);
+  }, [remoteMine]);
+
+  const flush = async () => {
+    clearTimeout(timer.current);
+    if (!dirty.current) return;
+    dirty.current = false;
+    try {
+      const result = await saveAvailability(latest.current);
+      setState(result === 'queued' ? 'queued' : 'saved');
+    } catch (err) {
+      console.error(err);
+      dirty.current = true;
+      setState('error');
+    }
+  };
+  const setDraft = (next) => {
+    latest.current = next;
+    dirty.current = true;
+    setDraftState(next);
+    setState('saving');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 900);
+  };
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flush);
+    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush(); };
+  }, []);
+  return { draft, setDraft, state, flush };
+}
+
+const SAVE_TEXT = {
+  idle: '', saving: 'Saving…', saved: 'Saved', queued: 'Saved offline', error: 'Not saved yet',
+};
+
+export function DatesTab({ calId, cal, detail, onNominate }) {
+  const me = user.value.uid;
+  const members = detail.members.value;
+  const remote = detail.availability.value;
+  const photos = detail.photos.value;
+  const today = todayYmd();
+  const months = useMemo(() => rollingMonths(today, 12), [today]);
+  const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
+
+  const [mode, setMode] = useState('group');
+  const [zoom, setZoom] = useState('year');
+  const [brush, setBrush] = useState('b');
+  const [sheet, setSheet] = useState(null);
+  const [picked, setPicked] = useState(null);
+  const filters = DEFAULT_FILTERS;
+  const { draft, setDraft, state, flush } = useMyDates(remote ? remote[me] : null);
+
+  const availability = useMemo(() => ({ ...(remote || {}), [me]: draft }), [remote, draft]);
+  const scored = useMemo(
+    () => scoreRange(members || [], availability, allDays, filters, today),
+    [members, availability, allDays, filters, today],
+  );
+
+  const changeZoom = (dir, key) => {
+    const next = dir === 'in' ? 'month' : 'year';
+    if (next === zoom && !key) return;
+    const apply = () => {
+      setZoom(next);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const el = key && document.querySelector(`[data-month="${key}"]`);
+        if (el) el.scrollIntoView({ block: 'start' });
+      }));
+    };
+    haptic(8);
+    if (document.startViewTransition && !reducedMotion() && next !== zoom) document.startViewTransition(apply);
+    else apply();
+  };
+  // The month nearest the top of the screen, so zooming keeps your place.
+  const currentMonthKey = () => {
+    let bestKey = null; let bestDist = Infinity;
+    document.querySelectorAll('[data-month]').forEach((el) => {
+      const d = Math.abs(el.getBoundingClientRect().top - 160);
+      if (d < bestDist) { bestDist = d; bestKey = el.getAttribute('data-month'); }
+    });
+    return bestKey;
+  };
+
+  const switchMode = (next) => {
+    if (next === mode) return;
+    if (mode === 'mine') flush();
+    setMode(next);
+    haptic(8);
+  };
+  const onDay = (ymd) => {
+    if (mode === 'mine') { haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true })); }
+    else { haptic(6); setPicked(ymd); }
+  };
+  const onRange = (days) => {
+    if (!days.length) return;
+    let next = draft;
+    for (const d of days) next = applyBrush(next, d, brush);
+    setDraft(next);
+    haptic([10, 30, 10]);
+    if (days.length > 1) toast(`${days.length} days set to ${brush === 'clear' ? 'Free' : STATUS_LABEL[brush]}`, { duration: 1800 });
+  };
+
+  if (!members || !remote) {
+    return (
+      <div class="yg mini" aria-busy="true" aria-label="Loading the calendar">
+        {Array.from({ length: 6 }, (_, i) => <div key={i} class="skel" style={{ height: '168px', borderRadius: '16px' }} />)}
+      </div>
+    );
+  }
+
+  const noDatesYet = scored.counted === 0;
+  return (
+    <div>
+      <div class="dates-bar">
+        <div class="seg" role="group" aria-label="What to show">
+          <button aria-pressed={mode === 'group'} onClick={() => switchMode('group')}><Icon name="users" size={16} /> Everyone</button>
+          <button aria-pressed={mode === 'mine'} onClick={() => switchMode('mine')}><Icon name="edit" size={16} /> My dates</button>
+        </div>
+        <div class="tools">
+          <button class="tool-btn" onClick={() => changeZoom(zoom === 'year' ? 'in' : 'out', currentMonthKey())}
+            aria-label={zoom === 'year' ? 'Zoom in to months' : 'Zoom out to the year'}>
+            <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} size={18} /> {zoom === 'year' ? 'Zoom' : 'Year'}
+          </button>
+        </div>
+      </div>
+
+      {mode === 'group' ? (
+        <>
+          <p class="based-on">
+            <span>Based on {scored.counted} of {scored.total} {scored.total === 1 ? 'member' : 'members'}</span>
+          </p>
+          {noDatesYet && (
+            <p class="notice" style={{ marginBottom: '12px' }}>
+              Nobody has added dates yet, so every day looks free. Tap <strong>My dates</strong> to mark when you're busy.
+            </p>
+          )}
+          <div class="legend" aria-label="What the colours mean">
+            <span><i class="sw lv-best" /> Everyone free</span>
+            <span><i class="sw lv-good" /> 80% or more</span>
+            <span><i class="sw lv-ok" /> 60 to 79%</span>
+            <span><i class="sw lv-low" /> Under 60%</span>
+          </div>
+        </>
+      ) : (
+        <p class="based-on">
+          <span>{zoom === 'year' ? 'Tap a month to zoom in, or press and drag across days.' : 'Tap a day, or press and drag to fill a range.'}</span>
+        </p>
+      )}
+
+      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today}
+        onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect={mode === 'mine'} />
+
+      {mode === 'group' && zoom === 'year' && (
+        <p class="small muted center" style={{ marginTop: '12px' }}>Tap a month to zoom in. Pinch to zoom back out.</p>
+      )}
+
+      {mode === 'mine' && (
+        <>
+          <div class="dock-spacer" aria-hidden="true" />
+          <div class="dock" role="region" aria-label="Mark your dates">
+            <div class="dock-inner">
+              <div class="brushes" role="group" aria-label="Choose what to mark">
+                {BRUSHES.map(([id, label, full]) => (
+                  <button key={id} class="brush" aria-pressed={brush === id} aria-label={full} onClick={() => { setBrush(id); haptic(6); }}>
+                    <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" />{label}
+                  </button>
+                ))}
+              </div>
+              <div class="dock-row">
+                <button class="btn sm" onClick={() => setSheet('repeat')}><Icon name="repeat" size={16} /> Repeat weekly</button>
+                <span class="save-state" role="status">{SAVE_TEXT[state]}</span>
+                <button class="btn sm primary" onClick={() => switchMode('group')}><Icon name="check" size={16} /> Done</button>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {picked && (
+        <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening}
+          onClose={() => setPicked(null)}
+          onNominate={onNominate ? () => { setPicked(null); onNominate(picked); } : null}
+          onEdit={() => { setPicked(null); switchMode('mine'); }} />
+      )}
+      {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} onClose={() => setSheet(null)} />}
+    </div>
+  );
+}
+
+function RepeatSheet({ draft, setDraft, onClose }) {
+  return (
+    <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+      <div class="stack">
+        <p class="muted">Busy every Tuesday? Set it once here. You can still free up a single day by tapping it.</p>
+        <div class="list">
+          {WEEK_ORDER.map((dow) => (
+            <label key={dow} class="list-item" style={{ gap: '12px' }}>
+              <span class="grow label">Every {DAYS[dow]}</span>
+              <select class="select" style={{ width: 'auto', minWidth: '150px', minHeight: '44px' }} value={(draft.repeat && draft.repeat[String(dow)]) || ''}
+                aria-label={`Every ${DAYS[dow]}`}
+                onChange={(e) => { haptic(8); setDraft(setRepeat(draft, dow, e.currentTarget.value || null)); }}>
+                <option value="">Free</option>
+                <option value="b">Busy</option>
+                <option value="m">Maybe</option>
+                <option value="e">Evening only</option>
+              </select>
+            </label>
+          ))}
+        </div>
+      </div>
+    </Sheet>
+  );
+}
+
+function Who({ title, kind, entries, byUid, photos, evening }) {
+  if (!entries.length) return null;
+  return (
+    <section>
+      <h3><i class={`status-dot ${kind}`} aria-hidden="true" /> {title} <span class="count">{entries.length}</span></h3>
+      <ul class="who-list">
+        {entries.map((e) => {
+          const m = byUid[e.uid];
+          if (!m) return null;
+          let note = '';
+          if (e.noDates) note = 'Hasn\'t added any dates yet';
+          else if (e.status === 'e') note = evening ? 'Evening only (counted as free)' : 'Evening only';
+          return (
+            <li key={e.uid} class="who-row">
+              <Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={36} />
+              <span class="grow"><span class="truncate" style={{ display: 'block', fontWeight: 500 }}>{m.displayName}</span>{note && <span class="note">{note}</span>}</span>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function DaySheet({ ymd, score, members, photos, evening, marks, party, onClose, onNominate, onEdit, onParty }) {
+  const byUid = useMemo(() => Object.fromEntries(members.map((m) => [m.uid, m])), [members]);
+  if (!score) return null;
+  return (
+    <Sheet title={fmtLong(ymd)} onClose={onClose}
+      footer={<>
+        <button class="btn" onClick={onEdit}><Icon name="edit" size={16} /> My dates</button>
+        {onNominate && <button class="btn party" onClick={onNominate}><Icon name="party" size={16} /> Nominate</button>}
+      </>}>
+      <div class={`day-score lv-${score.level}`}>
+        <span class="big">{score.pct}%</span>
+        <span>
+          <strong style={{ display: 'block' }}>{LEVEL_LABEL[score.level]}</strong>
+          <span class="small">{score.free.length} of {score.count} free{score.maybe.length ? `, ${score.maybe.length} maybe` : ''}</span>
+        </span>
+      </div>
+      {party && (
+        <button class="list-item card flat" style={{ marginTop: '10px', borderRadius: 'var(--radius)' }} onClick={() => onParty(party)}>
+          <Icon name="party" /><span class="grow"><span class="label">{party.title}</span>
+            <span class="sub" style={{ display: 'block' }}>{party.status === 'confirmed' ? 'Confirmed party' : 'Voting is open'}</span></span>
+          <Icon name="chevR" class="chev" />
+        </button>
+      )}
+      {marks && marks.length > 0 && (
+        <ul class="stack sm" style={{ marginTop: '12px' }}>
+          {marks.map((m, i) => (
+            <li key={i} class="row small"><span class="marks" style={{ position: 'static' }}><i class={`mk mk-${m.type}`} style={{ width: '9px', height: '9px' }} /></span>{m.label}</li>
+          ))}
+        </ul>
+      )}
+      <div class="who">
+        <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} evening={evening} />
+        <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} evening={evening} />
+        <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} evening={evening} />
+      </div>
+      <p class="tiny muted" style={{ marginTop: '14px' }}>Nobody ever sees why someone is busy.</p>
+    </Sheet>
+  );
+}
+
+export { hasAnyDates };

@@ -1,0 +1,266 @@
+// The year view: a rolling 12 months of mini-months that zoom into big months.
+// Handles taps, press-and-drag range selection and pinch to zoom.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { DAYS, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
+import { LEVEL_LABEL, STATUS_LABEL, statusOn } from '../lib/scoring.js';
+import { dowOf } from '../lib/dates.js';
+import { haptic } from '../lib/util.js';
+
+const WEEK_LETTERS = WEEK_ORDER.map((d) => DAYS[d][0]);
+const HOLD_MS = 280;
+
+function cellAt(x, y) {
+  const el = document.elementFromPoint(x, y);
+  const cell = el && el.closest ? el.closest('[data-ymd]') : null;
+  return cell && !cell.hasAttribute('data-past') ? cell.getAttribute('data-ymd') : null;
+}
+
+/**
+ * Press-and-drag range selection.
+ * Touch: hold briefly, then drag (so normal scrolling still works).
+ * Mouse: just drag.
+ */
+function useRangeSelect(ref, enabled, onRange) {
+  const [sel, setSel] = useState(null);
+  const state = useRef({});
+  const cb = useRef(onRange);
+  cb.current = onRange;
+
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || !enabled) { setSel(null); return undefined; }
+    const s = state.current;
+    const finish = (apply) => {
+      clearTimeout(s.timer); clearInterval(s.scroller);
+      if (s.selecting && apply && s.a && s.b) { s.suppressClick = Date.now(); cb.current(s.a, s.b); }
+      s.selecting = false; s.a = null; s.b = null; s.down = false;
+      node.classList.remove('selecting');
+      setSel(null);
+    };
+    const begin = (ymd) => {
+      s.selecting = true; s.a = ymd; s.b = ymd;
+      node.classList.add('selecting');
+      haptic(15);
+      setSel({ a: ymd, b: ymd });
+    };
+    const move = (x, y) => {
+      const ymd = cellAt(x, y);
+      if (ymd && ymd !== s.b) { s.b = ymd; haptic(4); setSel({ a: s.a, b: ymd }); }
+    };
+
+    /* Touch */
+    const touchStart = (e) => {
+      if (e.touches.length !== 1) { finish(false); return; }
+      const t = e.touches[0];
+      const ymd = cellAt(t.clientX, t.clientY);
+      if (!ymd) return;
+      s.x = t.clientX; s.y = t.clientY;
+      clearTimeout(s.timer);
+      s.timer = setTimeout(() => begin(ymd), HOLD_MS);
+    };
+    const touchMove = (e) => {
+      const t = e.touches[0];
+      if (!t) return;
+      if (!s.selecting) {
+        if (Math.abs(t.clientX - s.x) > 8 || Math.abs(t.clientY - s.y) > 8) clearTimeout(s.timer);
+        return;
+      }
+      e.preventDefault(); // keep the page still while a range is being drawn
+      move(t.clientX, t.clientY);
+      // Drift the page when the finger nears the top or bottom edge.
+      clearInterval(s.scroller);
+      const edge = 90;
+      const dir = t.clientY < edge + 60 ? -1 : t.clientY > window.innerHeight - edge ? 1 : 0;
+      if (dir) s.scroller = setInterval(() => { window.scrollBy(0, dir * 10); move(t.clientX, t.clientY); }, 16);
+    };
+    const touchEnd = () => finish(true);
+    const touchCancel = () => finish(false);
+
+    /* Mouse */
+    const mouseDown = (e) => {
+      if (e.button !== 0) return;
+      const ymd = cellAt(e.clientX, e.clientY);
+      if (!ymd) return;
+      s.down = true; s.a = ymd; s.b = ymd;
+    };
+    const mouseMove = (e) => {
+      if (!s.down) return;
+      if (!s.selecting) {
+        const ymd = cellAt(e.clientX, e.clientY);
+        if (ymd && ymd !== s.a) { const a = s.a; begin(a); move(e.clientX, e.clientY); }
+        return;
+      }
+      move(e.clientX, e.clientY);
+    };
+    const mouseUp = () => { if (s.selecting) finish(true); else { s.down = false; } };
+    const click = (e) => {
+      if (s.suppressClick && Date.now() - s.suppressClick < 450) { e.stopPropagation(); e.preventDefault(); }
+    };
+    const noMenu = (e) => { if (s.selecting) e.preventDefault(); };
+
+    node.addEventListener('touchstart', touchStart, { passive: true });
+    node.addEventListener('touchmove', touchMove, { passive: false });
+    node.addEventListener('touchend', touchEnd);
+    node.addEventListener('touchcancel', touchCancel);
+    node.addEventListener('mousedown', mouseDown);
+    window.addEventListener('mousemove', mouseMove);
+    window.addEventListener('mouseup', mouseUp);
+    node.addEventListener('click', click, true);
+    node.addEventListener('contextmenu', noMenu);
+    return () => {
+      finish(false);
+      node.removeEventListener('touchstart', touchStart);
+      node.removeEventListener('touchmove', touchMove);
+      node.removeEventListener('touchend', touchEnd);
+      node.removeEventListener('touchcancel', touchCancel);
+      node.removeEventListener('mousedown', mouseDown);
+      window.removeEventListener('mousemove', mouseMove);
+      window.removeEventListener('mouseup', mouseUp);
+      node.removeEventListener('click', click, true);
+      node.removeEventListener('contextmenu', noMenu);
+    };
+  }, [enabled]);
+
+  return sel;
+}
+
+/** Two-finger pinch: spread to zoom into a month, pinch to go back to the year. */
+function usePinch(ref, onPinch) {
+  const cb = useRef(onPinch);
+  cb.current = onPinch;
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return undefined;
+    let start = 0; let fired = false; let midY = 0; let midX = 0;
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const onStart = (e) => {
+      if (e.touches.length === 2) {
+        start = dist(e.touches); fired = false;
+        midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      }
+    };
+    const onMove = (e) => {
+      if (e.touches.length !== 2 || !start) return;
+      e.preventDefault();
+      if (fired) return;
+      const ratio = dist(e.touches) / start;
+      if (ratio > 1.25 || ratio < 0.8) {
+        fired = true;
+        const el = document.elementFromPoint(midX, midY);
+        const month = el && el.closest ? el.closest('[data-month]') : null;
+        cb.current(ratio > 1 ? 'in' : 'out', month ? month.getAttribute('data-month') : null);
+      }
+    };
+    const onEnd = () => { start = 0; };
+    const stopNative = (e) => e.preventDefault(); // Safari's own page zoom
+    node.addEventListener('touchstart', onStart, { passive: true });
+    node.addEventListener('touchmove', onMove, { passive: false });
+    node.addEventListener('touchend', onEnd);
+    node.addEventListener('gesturestart', stopNative);
+    node.addEventListener('gesturechange', stopNative);
+    return () => {
+      node.removeEventListener('touchstart', onStart);
+      node.removeEventListener('touchmove', onMove);
+      node.removeEventListener('touchend', onEnd);
+      node.removeEventListener('gesturestart', stopNative);
+      node.removeEventListener('gesturechange', stopNative);
+    };
+  }, []);
+}
+
+function describe(ymd, mode, score, status, marks, party) {
+  const bits = [fmtDay(ymd, { weekday: 'long', month: 'long' })];
+  if (mode === 'mine') bits.push(status === 'f' ? 'Free' : STATUS_LABEL[status]);
+  else if (score) {
+    if (!score.pass && !score.past) bits.push('Hidden by filters');
+    bits.push(`${LEVEL_LABEL[score.level]}, ${score.pct}%`);
+  }
+  if (party) bits.push(`Party: ${party.title}`);
+  for (const m of marks || []) bits.push(m.label);
+  return bits.join('. ');
+}
+
+function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom }) {
+  const selMin = sel ? (sel.a < sel.b ? sel.a : sel.b) : null;
+  const selMax = sel ? (sel.a < sel.b ? sel.b : sel.a) : null;
+  let best = 0;
+  if (!zoomed) for (const d of month.days) { const s = byDay[d]; if (s && s.pass && s.level === 'best') best += 1; }
+
+  const cells = month.cells.map((ymd, i) => {
+    if (!ymd) return <span key={`b${i}`} class="yg-cell blank" aria-hidden="true" />;
+    const score = byDay[ymd];
+    const past = ymd < today;
+    const status = mode === 'mine' ? statusOn(mine, ymd) : null;
+    const marks = marksFor ? marksFor(ymd) : null;
+    const party = partyFor ? partyFor(ymd) : null;
+    let cls = 'yg-cell';
+    if (past) cls += ' past';
+    else if (mode === 'mine') {
+      cls += ` my-${status}`;
+      if (!(mine.days && mine.days[ymd]) && status !== 'f') cls += ' rep';
+    } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';
+    if (ymd === today) cls += ' today';
+    if (party) cls += party.status === 'confirmed' ? ' has-party' : ' has-vote';
+    if (selMin && ymd >= selMin && ymd <= selMax) cls += ' sel';
+    const day = Number(ymd.slice(8));
+    const inner = (
+      <>
+        <span class="n">{day}</span>
+        {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
+        {zoomed && !past && mode === 'mine' && status !== 'f' && <span class="pct">{status === 'e' ? 'Eve' : STATUS_LABEL[status]}</span>}
+        {marks && marks.length > 0 && (
+          <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => <i key={k} class={`mk mk-${m.type}`} />)}</span>
+        )}
+      </>
+    );
+    if (!zoomed || past) {
+      return <span key={ymd} class={cls} data-ymd={ymd} data-past={past ? '' : undefined} aria-hidden="true">{inner}</span>;
+    }
+    return (
+      <button key={ymd} type="button" class={cls} data-ymd={ymd} onClick={() => onDay(ymd)}
+        aria-label={describe(ymd, mode, score, status, marks, party)} aria-pressed={mode === 'mine' ? status !== 'f' : undefined}>
+        {inner}
+      </button>
+    );
+  });
+
+  const head = `${month.name} ${month.y}`;
+  return (
+    <section class="yg-month" data-month={month.key} aria-label={head}>
+      {zoomed ? (
+        <h3 class="yg-title">{month.name} <span>{month.y}</span></h3>
+      ) : (
+        <button type="button" class="yg-title as-btn" onClick={() => onZoom(month.key)}
+          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free. ` : ''}Zoom in`}>
+          {month.name} <span>{month.y}</span>
+        </button>
+      )}
+      <div class="yg-week" aria-hidden="true">{WEEK_LETTERS.map((l, i) => <span key={i}>{l}</span>)}</div>
+      <div class="yg-days" onClick={zoomed ? undefined : () => onZoom(month.key)}>{cells}</div>
+    </section>
+  );
+}
+
+/**
+ * props:
+ *  months, zoom ('year' | 'month'), mode ('group' | 'mine'), byDay, mine (my availability),
+ *  today, marksFor(ymd), partyFor(ymd), onDay(ymd), onZoom(dir, monthKey), onRange(a, b), canSelect
+ */
+export function YearGrid(props) {
+  const { months, zoom, mode, byDay, mine, today, marksFor, partyFor, onDay, onZoom, onRange, canSelect } = props;
+  const ref = useRef(null);
+  const sel = useRangeSelect(ref, !!canSelect, (a, b) => onRange(rangeOf(a, b).filter((d) => d >= today)));
+  usePinch(ref, (dir, key) => onZoom(dir, key));
+  const zoomed = zoom === 'month';
+  return (
+    <div ref={ref} class={`yg ${zoomed ? 'zoomed' : 'mini'} mode-${mode}`}>
+      {months.map((m) => (
+        <Month key={m.key} month={m} zoomed={zoomed} mode={mode} byDay={byDay} mine={mine} sel={sel} today={today}
+          marksFor={marksFor} partyFor={partyFor} onDay={onDay} onZoom={(key) => onZoom('in', key)} />
+      ))}
+    </div>
+  );
+}
+
+export const weekdayOf = (ymd) => dowOf(ymd);

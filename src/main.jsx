@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { effect } from '@preact/signals';
 import './styles/base.css';
 import './styles/screens.css';
+import './styles/calendar.css';
 import { initFirebase } from './firebase.js';
 import { VERSION } from './version.js';
 

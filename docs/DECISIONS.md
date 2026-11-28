@@ -37,3 +37,15 @@ One line per decision: what was decided and why.
 - Photos and backgrounds are base64 in their own documents (photos under 60KB, backgrounds under 450KB of text) so lists stay fast and nothing needs Firebase Storage.
 - Built-in backgrounds: five brand gradients plus any image found in brand/backgrounds. "When's the Party" picks its own built-in automatically and shows the brand gradient until whens-the-party.webp is added.
 - My list of calendars is kept on my private profile and heals itself if I am removed or a calendar is deleted.
+
+## Phase (c): availability and the year view
+- My dates are entered once and mirrored to every calendar I'm in (one atomic write), because being busy is about the person, not the group.
+- Statuses are stored as single letters (b, m, e, and f for "free on a day that normally repeats"). There is no field for a reason anywhere, and the rules reject extra fields.
+- Zoom is the same grid at two sizes: the year shows 2 mini-months across on a phone (3 on tablet, 4 on desktop); zoomed shows one big month across (2 on larger screens). Tap a month or spread two fingers to zoom in, pinch to zoom out.
+- In the year view the day cells are too small to tap reliably, so a tap zooms in; days are tapped in the zoomed view. Press-and-drag range selection works in both views.
+- Range select: on touch, hold for a moment then drag (so ordinary scrolling still works); with a mouse, just drag. The page drifts when your finger nears the top or bottom edge.
+- A tap toggles a day; a dragged range always sets (never toggles), so a range can't half-undo itself.
+- Changes save automatically about a second after the last tap, and straight away if the app is closed or hidden.
+- Never colour alone: each level has its own corner shape (star, dot, ring), amber is also striped, the zoomed view prints the percentage, and every day has a spoken label for screen readers.
+- Past days in the current month are shown faded and can't be changed.
+- Old dates are cleaned out when you next save, to keep documents small.

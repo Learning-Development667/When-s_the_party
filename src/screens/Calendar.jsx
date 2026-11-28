@@ -7,6 +7,7 @@ import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate, back } from '../router.js';
 import { PeopleTab } from './PeopleTab.jsx';
+import { DatesTab } from './DatesTab.jsx';
 import { CalendarSettings } from './CalendarSettings.jsx';
 
 const TABS = [['dates', 'Dates', 'calendar'], ['parties', 'Parties', 'party'], ['people', 'People', 'users']];
@@ -68,7 +69,7 @@ export function CalendarScreen({ calId }) {
         </div>
       </nav>
       <main class="page wide" id="cal-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab === 'dates' && <Empty icon="calendar" title="Dates arrive next">Marking your busy days and the year view land in the next update.</Empty>}
+        {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} />}
         {tab === 'parties' && <Empty icon="party" title="Parties are coming">Nominating and voting land in a later update.</Empty>}
         {tab === 'people' && <PeopleTab calId={calId} cal={cal} detail={detail} isAdmin={isAdmin} onInvite={() => setSheet('invite')} />}
       </main>

@@ -1,6 +1,7 @@
 // Shared building blocks: avatars, sheets, toasts, confirm dialogs, switches.
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { createPortal } from 'preact/compat';
 import { Icon } from './icons.jsx';
 import { initials, colourFor, haptic, friendlyError } from '../lib/util.js';
 import { back } from '../router.js';
@@ -65,7 +66,8 @@ export function Sheet({ title, onClose, children, footer, labelledBy }) {
     };
   }, []);
   const id = labelledBy || 'sheet-title';
-  return (
+  // Rendered straight into <body> so it always sits over the whole screen.
+  return createPortal(
     <div class={`overlay${closing ? ' closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
         <div class="sheet-grip" aria-hidden="true" />
@@ -76,7 +78,8 @@ export function Sheet({ title, onClose, children, footer, labelledBy }) {
         <div class="sheet-body">{typeof children === 'function' ? children(close) : children}</div>
         {footer && <div class="sheet-foot">{typeof footer === 'function' ? footer(close) : footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

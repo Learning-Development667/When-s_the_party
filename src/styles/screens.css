@@ -1,9 +1,9 @@
 /* ---------- Login ---------- */
 .login { background: radial-gradient(120% 60% at 50% 0%, #3A1670 0%, #24104A 45%, #1E0B3A 100%) #1E0B3A; }
 .login-hero { padding: calc(36px + var(--safe-t)) 24px 26px; text-align: center; color: #fff; }
-.login-wordmark { width: min(64vw, 270px); height: auto; display: block; margin: 0 auto; animation: screenIn .5s var(--spring) both; }
+.login-wordmark { width: min(64vw, 270px); height: auto; display: block; margin: 0 auto; animation: screenIn .5s var(--spring) backwards; }
 .login-tag { margin-top: 14px; color: #D9CCF5; font-size: 16px; }
-.login-panel { flex: 1 1 auto; background: var(--bg); border-radius: 28px 28px 0 0; padding: 24px 20px calc(28px + var(--safe-b)); animation: sheetIn .5s var(--ease) both; }
+.login-panel { flex: 1 1 auto; background: var(--bg); border-radius: 28px 28px 0 0; padding: 24px 20px calc(28px + var(--safe-b)); animation: sheetIn .5s var(--ease) backwards; }
 .login-inner { max-width: 440px; margin: 0 auto; }
 .btn.apple { background: #000; color: #fff; }
 .btn.google { background: #fff; color: #1f1f1f; box-shadow: inset 0 0 0 2px #DDD2F1; }

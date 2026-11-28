@@ -90,16 +90,37 @@ start().catch((err) => {
 setTimeout(() => { try { sessionStorage.removeItem('gt.retry'); } catch { /* ignore */ } }, 15000);
 
 /* ---------- Service worker: offline shell and push ---------- */
+/** A bar across the top: "A new version of the app is available", with Update now. */
+function showUpdateBar() {
+  if (document.getElementById('gt-update')) return;
+  const bar = document.createElement('div');
+  bar.id = 'gt-update';
+  bar.className = 'update-bar';
+  bar.setAttribute('role', 'status');
+  bar.innerHTML = '<span>A new version of the app is available.</span>'
+    + '<button type="button" class="update-go">Update now</button>'
+    + '<button type="button" class="update-x" aria-label="Later">&times;</button>';
+  bar.querySelector('.update-go').addEventListener('click', () => location.reload());
+  bar.querySelector('.update-x').addEventListener('click', () => bar.remove());
+  document.body.appendChild(bar);
+}
+if (import.meta.env.DEV) window.__gtShowUpdateBar = showUpdateBar;
 // The store app carries its own files, so it needs no service worker.
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
   window.addEventListener('load', async () => {
     try {
       const hadController = !!navigator.serviceWorker.controller;
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      // Look for a new version every 30 minutes and whenever the app is reopened.
+      const check = () => { reg.update().catch(() => {}); };
+      setInterval(check, 30 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
       navigator.serviceWorker.addEventListener('controllerchange', async () => {
         if (!hadController) return;
-        const { toast } = await import('./ui/kit.jsx');
-        toast('A new version is ready.', { duration: 0, action: { label: 'Refresh', run: () => location.reload() } });
+        // Not signed in (the sign in page): nothing to lose, so take the new version straight away.
+        const session = await import('./store/session.js');
+        if (session.authReady.value && !session.user.value) { location.reload(); return; }
+        showUpdateBar();
       });
       navigator.serviceWorker.addEventListener('message', async (e) => {
         if (e.data && e.data.type === 'gt-navigate') {

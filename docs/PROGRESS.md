@@ -41,6 +41,11 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## v1.11.19
+- Apple and Google sign in on iPhone and iPad use a full page hop, not a pop-up (fixes the Apple loop, to be confirmed by Mark).
+- "A new version of the app is available" bar at the top with Update now; the app checks for updates every 30 minutes and on reopening.
+- Leaflet to do later (Mark): reword around marking when you can AND when you can't, and add "Import your own calendar: coming soon".
+
 ## v1.11.17
 - Copyright line on the loading screen, sign in page and Settings. Leaflet headline updated.
 

@@ -263,3 +263,13 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 }
 
 .prose-list { list-style: disc; padding-left: 22px; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); }
+
+/* New version bar, across the top above everything. */
+.update-bar { position: fixed; z-index: 200; top: calc(var(--safe-t) + 8px); left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 20px));
+  display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 18px;
+  background: var(--grad-text, linear-gradient(90deg, #7B2FF7, #FF3D8B)); color: #fff; font-weight: 600; font-size: 14px; line-height: 1.35;
+  box-shadow: 0 12px 30px rgba(30, 11, 58, .35); animation: updateIn .35s var(--ease, ease) backwards; }
+.update-bar span { flex: 1 1 auto; min-width: 0; }
+.update-bar .update-go { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; background: #fff; color: #1E0B3A; font-weight: 700; font-size: 14px; }
+.update-bar .update-x { flex: none; width: 36px; height: 40px; border-radius: 999px; color: #fff; font-size: 22px; line-height: 1; }
+@keyframes updateIn { from { opacity: 0; transform: translate(-50%, -16px); } }

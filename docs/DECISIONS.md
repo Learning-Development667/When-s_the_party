@@ -228,3 +228,8 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Copyright line (v1.11.17)
 - "© 2026 Mark 1 Apps Ltd. All rights reserved." on the loading screen (under the version), at the foot of the sign in page and in Settings. The year is worked out automatically, so from 2027 it reads "© 2026-2027". The leaflet carries the same line.
 - Leaflet headline is now "Mark when you can make it", to cover marking busy days or free days.
+
+## Apple sign in on iPhone, and updates (v1.11.19)
+- A check of the Firebase Apple settings (the "Check Apple sign in" workflow, which prints only safe facts) showed everything correct after the Key ID fix, but no Apple sign in had ever completed. On Mark's iPhone it looped with no message, which points at Safari losing the pop-up's answer.
+- On iPhone and iPad, Apple and Google sign in (and linking) now use a full page hop through the site's own address instead of a pop-up, as Firebase recommends for Safari. If it comes back empty, the app says so (v1.11.14).
+- New version bar: a bar across the top, "A new version of the app is available", with Update now (Mark's request). The app checks for a new version every 30 minutes and whenever it's reopened. On the sign in page it simply loads the new version, since there's nothing to lose.

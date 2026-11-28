@@ -162,8 +162,10 @@ export async function signInWith(name) {
   const provider = providerFor(name);
   const { iOS, standalone } = platform();
   try {
-    // The iPhone home screen app can't use pop-ups, so it uses a full page hop.
-    if (iOS && standalone) { await redirectTo(name, provider); return; }
+    // On iPhone and iPad (Safari, the home screen app, or a browser inside another app) a
+    // pop-up's answer is often lost, which looks like a sign in loop. A full page hop through
+    // this site's own address is what Firebase recommends there, and it reports any failure.
+    if (iOS || standalone) { await redirectTo(name, provider); return; }
     await signInWithPopup(auth, provider);
   } catch (err) {
     if (err && REDIRECT_CODES.includes(err.code)) { await redirectTo(name, provider); return; }
@@ -187,7 +189,7 @@ export async function linkProvider(name) {
   const provider = providerFor(name);
   const { iOS, standalone } = platform();
   try {
-    if (iOS && standalone) { await linkWithRedirect(auth.currentUser, provider); return; }
+    if (iOS || standalone) { await linkWithRedirect(auth.currentUser, provider); return; }
     await linkWithPopup(auth.currentUser, provider);
   } catch (err) {
     if (err && REDIRECT_CODES.includes(err.code)) { await linkWithRedirect(auth.currentUser, provider); return; }

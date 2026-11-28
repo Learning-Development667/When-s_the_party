@@ -1,0 +1,118 @@
+import { useState } from 'preact/hooks';
+import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
+import { Sheet, toast, useAction } from '../ui/kit.jsx';
+import { InstallHelp } from '../ui/install.jsx';
+import {
+  signInWith, signInWithEmail, signUpWithEmail, resetPassword, pendingLink, clearPendingLink, providerName, authError,
+} from '../store/session.js';
+import { friendlyError } from '../lib/util.js';
+import { VERSION } from '../version.js';
+
+export function Login({ joining }) {
+  const [mode, setMode] = useState('signin');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [forgot, setForgot] = useState(false);
+  const [busy, run] = useAction();
+  const link = pendingLink.value;
+
+  const fail = (err) => {
+    if (err && err.code === 'gt/account-exists') { setError(''); return; }
+    setError(friendlyError(err));
+  };
+  const provider = (name) => { setError(''); authError.value = null; run(() => signInWith(name), fail); };
+  const submit = (e) => {
+    e.preventDefault();
+    setError('');
+    if (mode === 'signup' && password.length < 8) { setError('Please choose a password with at least 8 characters.'); return; }
+    run(() => (mode === 'signup' ? signUpWithEmail(email, password) : signInWithEmail(email, password)), fail);
+  };
+  const shownError = error || (authError.value && authError.value.code !== 'gt/account-exists' ? friendlyError(authError.value) : '');
+
+  return (
+    <div class="screen login">
+      <div class="login-hero">
+        <img class="login-wordmark" src="/brand/logo/wordmark-on-dark.svg" alt="The Get Together" width="597" height="280" />
+        <p class="login-tag">Find the date. Throw the party.</p>
+      </div>
+      <main class="login-panel">
+        <div class="login-inner stack lg">
+          {joining && <p class="notice" role="status"><strong>You've been invited to a calendar.</strong> Sign in or create an account to join.</p>}
+          {link && (
+            <div class="notice warn" role="alert">
+              <strong>You already have an account{link.email ? ` for ${link.email}` : ''}.</strong>{' '}
+              Sign in the way you did before and we'll link {providerName(link.provider) || 'this sign in'} to it, so either works from now on.
+              <div><button class="link-btn" onClick={clearPendingLink}>Dismiss</button></div>
+            </div>
+          )}
+          <div class="stack">
+            <button class="btn apple block" onClick={() => provider('apple')} disabled={busy}><AppleLogo /> Continue with Apple</button>
+            <button class="btn google block" onClick={() => provider('google')} disabled={busy}><GoogleLogo /> Continue with Google</button>
+          </div>
+          <div class="divider"><span>or use your email</span></div>
+          <form class="stack" onSubmit={submit} noValidate>
+            <div class="field">
+              <label for="email">Email</label>
+              <input id="email" class="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellcheck={false}
+                required value={email} onInput={(e) => setEmail(e.currentTarget.value)} placeholder="you@example.com" />
+            </div>
+            <div class="field">
+              <label for="password">Password</label>
+              <input id="password" class="input" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                required minLength={mode === 'signup' ? 8 : undefined} value={password} onInput={(e) => setPassword(e.currentTarget.value)}
+                aria-describedby={mode === 'signup' ? 'pw-hint' : undefined} />
+              {mode === 'signup' && <span id="pw-hint" class="hint">At least 8 characters.</span>}
+            </div>
+            {shownError && <p class="error-text" role="alert">{shownError}</p>}
+            <button class="btn primary block" type="submit" disabled={busy || !email || !password}>
+              {mode === 'signup' ? 'Create account' : 'Sign in'}
+            </button>
+            <div class="row wrap" style={{ justifyContent: 'space-between', gap: '0 12px' }}>
+              <button type="button" class="link-btn" onClick={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setError(''); }}>
+                {mode === 'signup' ? 'I already have an account' : 'New here? Create an account'}
+              </button>
+              {mode === 'signin' && <button type="button" class="link-btn" onClick={() => setForgot(true)}>Forgot password?</button>}
+            </div>
+          </form>
+          <InstallHelp compact />
+          <footer class="login-foot small muted center">
+            <a href="/privacy">Privacy policy</a>
+            <span>by Mark 1 Apps · v{VERSION}</span>
+          </footer>
+        </div>
+      </main>
+      {forgot && <ForgotPassword email={email} onClose={() => setForgot(false)} />}
+    </div>
+  );
+}
+
+function ForgotPassword({ email: initial, onClose }) {
+  const [email, setEmail] = useState(initial || '');
+  const [error, setError] = useState('');
+  const [busy, run] = useAction();
+  const send = (close) => run(async () => {
+    setError('');
+    await resetPassword(email);
+    toast('If there\'s an account for that email, a reset link is on its way.', { duration: 6000 });
+    close();
+  }, (err) => {
+    // Don't reveal whether an account exists.
+    if (err && err.code === 'auth/user-not-found') { toast('If there\'s an account for that email, a reset link is on its way.', { duration: 6000 }); onClose(); }
+    else setError(friendlyError(err));
+  });
+  return (
+    <Sheet title="Forgot password" onClose={onClose}
+      footer={(close) => <button class="btn primary" disabled={busy || !email} onClick={() => send(close)}><Icon name="mail" size={18} /> Email me a reset link</button>}>
+      <div class="stack">
+        <p class="muted">Enter your email and we'll send you a link to choose a new password.</p>
+        <div class="field">
+          <label for="reset-email">Email</label>
+          <input id="reset-email" class="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" data-autofocus
+            value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
+        </div>
+        {error && <p class="error-text" role="alert">{error}</p>}
+      </div>
+    </Sheet>
+  );
+}

@@ -1,0 +1,80 @@
+/* ---------- Login ---------- */
+.login { background: radial-gradient(120% 60% at 50% 0%, #3A1670 0%, #24104A 45%, #1E0B3A 100%) #1E0B3A; }
+.login-hero { padding: calc(36px + var(--safe-t)) 24px 26px; text-align: center; color: #fff; }
+.login-wordmark { width: min(64vw, 270px); height: auto; display: block; margin: 0 auto; animation: screenIn .5s var(--spring) both; }
+.login-tag { margin-top: 14px; color: #D9CCF5; font-size: 16px; }
+.login-panel { flex: 1 1 auto; background: var(--bg); border-radius: 28px 28px 0 0; padding: 24px 20px calc(28px + var(--safe-b)); animation: sheetIn .5s var(--ease) both; }
+.login-inner { max-width: 440px; margin: 0 auto; }
+.btn.apple { background: #000; color: #fff; }
+.btn.google { background: #fff; color: #1f1f1f; box-shadow: inset 0 0 0 2px #DDD2F1; }
+:root[data-theme="dark"] .btn.apple { background: #fff; color: #000; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.apple { background: #fff; color: #000; } }
+.divider { display: flex; align-items: center; gap: 12px; color: var(--text-2); font-size: 13px; }
+.divider::before, .divider::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--line); }
+.login-foot { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+@media (min-width: 900px) {
+  .login { flex-direction: row; }
+  .login-hero { flex: 1 1 50%; display: flex; flex-direction: column; justify-content: center; }
+  .login-wordmark { width: min(32vw, 420px); }
+  .login-tag { font-size: 20px; }
+  .login-panel { flex: 0 1 520px; border-radius: 0; display: flex; align-items: center; overflow-y: auto; max-height: 100dvh; }
+  .login-inner { width: 100%; }
+}
+
+/* ---------- Install help ---------- */
+.install { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 10px; }
+.install h3 { display: flex; align-items: center; gap: 8px; }
+.steps { margin: 4px 0; padding-left: 0; counter-reset: step; display: flex; flex-direction: column; gap: 10px; list-style: none; }
+.steps li { counter-increment: step; position: relative; padding-left: 38px; min-height: 28px; font-size: 15px; }
+.steps li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 28px; height: 28px; border-radius: 50%; background: var(--purple); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
+.steps li svg { vertical-align: -3px; }
+
+/* ---------- Prose (privacy) ---------- */
+.prose h2 { margin: 26px 0 8px; font-size: 19px; }
+.prose p, .prose li { color: var(--text); line-height: 1.6; }
+.prose ul { list-style: disc; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; }
+.prose p + p { margin-top: 10px; }
+
+/* ---------- Home ---------- */
+.home-head { display: flex; align-items: center; gap: 12px; padding: calc(14px + var(--safe-t)) 16px 6px; max-width: 720px; margin: 0 auto; width: 100%; }
+.home-head .wm { height: 46px; width: auto; }
+.wm-dark { display: none; }
+:root[data-theme="dark"] .wm-dark { display: block; } :root[data-theme="dark"] .wm-light { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wm-dark { display: block; } :root:not([data-theme="light"]) .wm-light { display: none; } }
+.avatar-btn { border-radius: 50%; padding: 2px; transition: transform .15s var(--ease); }
+.avatar-btn:active { transform: scale(.94); }
+
+.countdown {
+  position: relative; overflow: hidden; border-radius: 24px; padding: 20px; color: #fff; background: var(--grad);
+  display: flex; flex-direction: column; gap: 12px; text-decoration: none; box-shadow: 0 12px 30px rgba(123,47,247,.28);
+}
+.countdown::after { content: ""; position: absolute; right: -40px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.12); pointer-events: none; }
+.countdown .kicker { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .92; }
+.countdown h2 { font-size: 24px; }
+.count-units { display: flex; gap: 8px; }
+.count-unit { flex: 1 1 0; background: rgba(30,11,58,.35); border-radius: 14px; padding: 10px 4px 8px; text-align: center; }
+.count-unit b { display: block; font-family: var(--display); font-weight: 400; font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
+.count-unit span { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; opacity: .9; }
+.countdown.quiet { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1); }
+.countdown.quiet::after { background: color-mix(in srgb, var(--pink) 14%, transparent); }
+
+.home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.cal-list { display: grid; gap: 12px; grid-template-columns: 1fr; align-items: start; }
+@media (min-width: 640px) { .cal-list { grid-template-columns: 1fr 1fr; } }
+.cal-card {
+  position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 132px; padding: 14px 16px; border-radius: 22px;
+  overflow: hidden; color: #fff; text-decoration: none; background: var(--grad); box-shadow: var(--shadow-1); align-self: start;
+  transition: transform .2s var(--ease), box-shadow .2s;
+}
+.cal-card:active { transform: scale(.98); }
+@media (hover: hover) { .cal-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); } }
+.cal-card .bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
+.cal-card .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(30,11,58,.05) 0%, rgba(30,11,58,.78) 100%); }
+.cal-card .body { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.cal-card h3 { font-family: var(--display); font-weight: 400; font-size: 21px; line-height: 1.1; text-shadow: 0 1px 8px rgba(0,0,0,.35); }
+.cal-card .meta { font-size: 13px; font-weight: 500; opacity: .95; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+/* ---------- Settings ---------- */
+.settings-group { margin-top: 22px; }
+.settings-group > h2 { font-size: 16px; margin: 0 4px 8px; }
+.version-line { text-align: center; color: var(--text-2); font-size: 13px; margin-top: 28px; }

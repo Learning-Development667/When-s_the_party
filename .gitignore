@@ -11,3 +11,11 @@ ui-debug.log
 *service-account*.json
 *serviceAccount*.json
 .DS_Store
+
+# Generated from /brand by scripts/sync-brand.mjs
+public/brand/
+
+# Emulator and test output
+*-debug.log
+.playwright/
+test-results/

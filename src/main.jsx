@@ -1,0 +1,75 @@
+import { render } from 'preact';
+import { effect } from '@preact/signals';
+import './styles/base.css';
+import './styles/screens.css';
+import { initFirebase } from './firebase.js';
+import { VERSION } from './version.js';
+
+const MIN_SPLASH_MS = 1800;
+const splash = document.getElementById('gt-splash');
+const root = document.getElementById('app');
+
+function hideSplash() {
+  if (!splash || splash.dataset.done) return;
+  splash.dataset.done = '1';
+  const wait = Math.max(0, MIN_SPLASH_MS - (Date.now() - (window.__gtStart || Date.now())));
+  setTimeout(() => {
+    splash.classList.add('gt-exit');
+    setTimeout(() => splash.remove(), 500);
+  }, wait);
+}
+
+function setupNeeded() {
+  root.innerHTML = `
+    <div class="screen"><main class="page" style="max-width:520px;padding-top:calc(48px + env(safe-area-inset-top))">
+      <div class="empty">
+        <h1>Nearly there</h1>
+        <p>The Get Together hasn't been connected to Firebase yet. Follow the steps in SETUP.md, then reload this page.</p>
+        <p class="small muted">v${VERSION}</p>
+      </div>
+    </main></div>`;
+  hideSplash();
+}
+
+async function start() {
+  try {
+    await initFirebase();
+  } catch (err) {
+    console.error(err);
+    setupNeeded();
+    return;
+  }
+  const [{ App }, session] = await Promise.all([import('./app.jsx'), import('./store/session.js')]);
+  session.startSession();
+  render(<App />, root);
+
+  // The loading screen stays until we know who is signed in (or 6 seconds at most).
+  const giveUp = setTimeout(hideSplash, 6000);
+  const stop = effect(() => {
+    const ready = session.authReady.value && (!session.user.value || session.profile.value !== undefined);
+    if (ready) { clearTimeout(giveUp); hideSplash(); queueMicrotask(() => stop()); }
+  });
+}
+
+start();
+
+/* ---------- Service worker: offline shell and push ---------- */
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', async () => {
+    try {
+      const hadController = !!navigator.serviceWorker.controller;
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      navigator.serviceWorker.addEventListener('controllerchange', async () => {
+        if (!hadController) return;
+        const { toast } = await import('./ui/kit.jsx');
+        toast('A new version is ready.', { duration: 0, action: { label: 'Refresh', run: () => location.reload() } });
+      });
+      navigator.serviceWorker.addEventListener('message', async (e) => {
+        if (e.data && e.data.type === 'gt-navigate') {
+          const { navigate } = await import('./router.js');
+          navigate(new URL(e.data.url).pathname);
+        }
+      });
+    } catch (err) { console.warn('Service worker not registered', err); }
+  });
+}

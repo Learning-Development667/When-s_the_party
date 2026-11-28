@@ -1,0 +1,157 @@
+// Who is signed in, and their private profile document.
+import { signal } from '@preact/signals';
+import {
+  onAuthStateChanged, GoogleAuthProvider, OAuthProvider, OAuthCredential, signInWithPopup, signInWithRedirect,
+  getRedirectResult, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail,
+  sendEmailVerification, linkWithCredential, linkWithPopup, linkWithRedirect, signOut as fbSignOut,
+} from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db } from '../firebase.js';
+import { platform } from '../lib/util.js';
+import { toast } from '../ui/kit.jsx';
+
+export const authReady = signal(false);
+export const user = signal(null);
+/** undefined while loading, null when there is no profile yet. */
+export const profile = signal(undefined);
+export const myPhoto = signal(null);
+/** Bumped when the signed in user's linked sign in methods change. */
+export const userTick = signal(0);
+/** Set when someone tries a sign in that matches an existing account. */
+export const pendingLink = signal(null);
+
+const LINK_KEY = 'gt.pendingLink';
+const PROVIDER_NAMES = { 'google.com': 'Google', 'apple.com': 'Apple', password: 'email and password' };
+export const providerName = (id) => PROVIDER_NAMES[id] || id;
+
+let stopProfile = null;
+let stopPhoto = null;
+const signOutHooks = [];
+export const onBeforeSignOut = (fn) => signOutHooks.push(fn);
+
+export function startSession() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(LINK_KEY) || 'null');
+    if (saved) pendingLink.value = { email: saved.email, provider: saved.provider };
+  } catch { /* ignore */ }
+
+  onAuthStateChanged(auth, (u) => {
+    if (stopProfile) { stopProfile(); stopProfile = null; }
+    if (stopPhoto) { stopPhoto(); stopPhoto = null; }
+    user.value = u;
+    userTick.value += 1;
+    if (!u) { profile.value = null; myPhoto.value = null; authReady.value = true; return; }
+    profile.value = undefined;
+    stopProfile = onSnapshot(doc(db, 'users', u.uid), (snap) => {
+      profile.value = snap.exists() ? snap.data() : null;
+      authReady.value = true;
+    }, (err) => {
+      console.error('profile', err);
+      if (profile.value === undefined) profile.value = null;
+      authReady.value = true;
+    });
+    stopPhoto = onSnapshot(doc(db, 'users', u.uid, 'private', 'photo'), (snap) => {
+      myPhoto.value = snap.exists() ? snap.data().data : null;
+    }, () => {});
+    completePendingLink(u);
+  });
+
+  // Finishes a sign in that used a full page redirect (iPhone home screen app).
+  getRedirectResult(auth).catch((err) => { try { handleAuthError(err); } catch (e) { authError.value = e; } });
+}
+
+/** An error from a redirect sign in, shown on the login screen. */
+export const authError = signal(null);
+
+function providerFor(name) {
+  if (name === 'google') {
+    const p = new GoogleAuthProvider();
+    p.setCustomParameters({ prompt: 'select_account' });
+    return p;
+  }
+  const p = new OAuthProvider('apple.com');
+  p.addScope('email');
+  p.addScope('name');
+  p.setCustomParameters({ locale: 'en_GB' });
+  return p;
+}
+
+const REDIRECT_CODES = ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment', 'auth/web-storage-unsupported'];
+
+function handleAuthError(err) {
+  if (err && err.code === 'auth/account-exists-with-different-credential') {
+    // One person, one account: remember this sign in and attach it once they
+    // have signed in the way they did before.
+    const cred = OAuthProvider.credentialFromError(err);
+    const email = (err.customData && err.customData.email) || '';
+    const info = { email, provider: cred ? cred.providerId : '' };
+    if (cred) { try { sessionStorage.setItem(LINK_KEY, JSON.stringify({ ...info, cred: cred.toJSON() })); } catch { /* ignore */ } }
+    pendingLink.value = info;
+    const e = new Error('account-exists');
+    e.code = 'gt/account-exists';
+    throw e;
+  }
+  throw err;
+}
+
+async function completePendingLink(u) {
+  let saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem(LINK_KEY) || 'null'); } catch { /* ignore */ }
+  if (!saved || !saved.cred) return;
+  sessionStorage.removeItem(LINK_KEY);
+  pendingLink.value = null;
+  if (u.providerData.some((p) => p.providerId === saved.provider)) return;
+  try {
+    const cred = OAuthCredential.fromJSON(saved.cred);
+    if (!cred) return;
+    await linkWithCredential(u, cred);
+    userTick.value += 1;
+    toast(`${providerName(saved.provider)} is now linked to your account.`);
+  } catch (err) {
+    console.warn('link failed', err);
+    toast('We couldn\'t link that sign in automatically. You can link it in Settings.', { duration: 6000 });
+  }
+}
+
+export function clearPendingLink() {
+  try { sessionStorage.removeItem(LINK_KEY); } catch { /* ignore */ }
+  pendingLink.value = null;
+}
+
+export async function signInWith(name) {
+  const provider = providerFor(name);
+  const { iOS, standalone } = platform();
+  try {
+    // The iPhone home screen app can't use pop-ups, so it uses a full page hop.
+    if (iOS && standalone) { await signInWithRedirect(auth, provider); return; }
+    await signInWithPopup(auth, provider);
+  } catch (err) {
+    if (err && REDIRECT_CODES.includes(err.code)) { await signInWithRedirect(auth, provider); return; }
+    handleAuthError(err);
+  }
+}
+
+export async function signUpWithEmail(email, password) {
+  const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  sendEmailVerification(cred.user).catch(() => {});
+}
+export const signInWithEmail = (email, password) => signInWithEmailAndPassword(auth, email.trim(), password);
+export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim());
+
+export async function linkProvider(name) {
+  const provider = providerFor(name);
+  const { iOS, standalone } = platform();
+  try {
+    if (iOS && standalone) { await linkWithRedirect(auth.currentUser, provider); return; }
+    await linkWithPopup(auth.currentUser, provider);
+  } catch (err) {
+    if (err && REDIRECT_CODES.includes(err.code)) { await linkWithRedirect(auth.currentUser, provider); return; }
+    throw err;
+  }
+  userTick.value += 1;
+}
+
+export async function signOut() {
+  for (const hook of signOutHooks) { try { await hook(); } catch { /* ignore */ } }
+  await fbSignOut(auth);
+}

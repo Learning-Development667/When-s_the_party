@@ -1,0 +1,70 @@
+# Tests, builds and deploys The Get Together to Firebase Hosting on every push to main.
+# Needs two repository secrets (see SETUP.md): FIREBASE_SERVICE_ACCOUNT and FCM_VAPID_KEY.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Security rules tests
+        run: npm run test:rules
+
+      - name: Build
+        env:
+          VITE_FCM_VAPID_KEY: ${{ secrets.FCM_VAPID_KEY }}
+        run: npm run build
+
+      - name: Check for the Firebase secret
+        id: secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FIREBASE_SERVICE_ACCOUNT is not set yet, so the deploy step was skipped. See SETUP.md."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy to Firebase (hosting, security rules, indexes)
+        if: steps.secret.outputs.ready == 'true'
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          KEY_FILE="$RUNNER_TEMP/firebase-key.json"
+          printf '%s' "$SA" > "$KEY_FILE"
+          PROJECT_ID=$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).project_id)" "$KEY_FILE")
+          export GOOGLE_APPLICATION_CREDENTIALS="$KEY_FILE"
+          npx firebase-tools deploy --only hosting,firestore --project "$PROJECT_ID" --non-interactive --force
+          rm -f "$KEY_FILE"

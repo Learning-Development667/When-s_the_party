@@ -1,0 +1,62 @@
+import { useEffect } from 'preact/hooks';
+import { signal } from '@preact/signals';
+import { route, navigate } from './router.js';
+import { authReady, user, profile } from './store/session.js';
+import { applyTheme } from './store/profile.js';
+import { Toasts, Dialogs, Empty } from './ui/kit.jsx';
+import { Login } from './screens/Login.jsx';
+import { ProfileSetup } from './screens/ProfileSetup.jsx';
+import { Home } from './screens/Home.jsx';
+import { Settings } from './screens/Settings.jsx';
+import { Privacy } from './screens/Privacy.jsx';
+
+export const online = signal(navigator.onLine !== false);
+window.addEventListener('online', () => { online.value = true; });
+window.addEventListener('offline', () => { online.value = false; });
+
+/** An invite that arrived before the person had signed in. */
+const JOIN_KEY = 'gt.pendingJoin';
+export const pendingJoin = {
+  get() { try { return localStorage.getItem(JOIN_KEY); } catch { return null; } },
+  set(token) { try { localStorage.setItem(JOIN_KEY, token); } catch { /* ignore */ } },
+  clear() { try { localStorage.removeItem(JOIN_KEY); } catch { /* ignore */ } },
+};
+
+function Screen() {
+  const r = route.value;
+  if (r.name === 'privacy') return <Privacy />;
+  if (!authReady.value) return null;
+  if (!user.value) {
+    if (r.name === 'join') pendingJoin.set(r.params.token);
+    return <Login joining={r.name === 'join' || !!pendingJoin.get()} />;
+  }
+  if (profile.value === undefined) return null;
+  if (profile.value === null || !profile.value.displayName) return <ProfileSetup />;
+  switch (r.name) {
+    case 'home': return <Home />;
+    case 'settings': return <Settings />;
+    default:
+      return (
+        <div class="screen"><main class="page">
+          <Empty icon="help" title="That page has wandered off"
+            action={<button class="btn primary" onClick={() => navigate('/', { replace: true })}>Back to home</button>}>
+            The link may be old, or the party moved.
+          </Empty>
+        </main></div>
+      );
+  }
+}
+
+export function App() {
+  const p = profile.value;
+  // Keep the theme in step with the account, so it follows you between devices.
+  useEffect(() => { if (p && p.theme) applyTheme(p.theme); }, [p && p.theme]);
+  return (
+    <>
+      {!online.value && <div class="offline-banner" role="status">You're offline. You can still look, and changes will sync later.</div>}
+      <Screen />
+      <Dialogs />
+      <Toasts />
+    </>
+  );
+}

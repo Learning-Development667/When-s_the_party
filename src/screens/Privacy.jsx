@@ -1,0 +1,56 @@
+import { TopBar } from '../ui/kit.jsx';
+
+// Mark: replace the placeholder below with the real contact email before launch.
+export const CONTACT_EMAIL = '[CONTACT EMAIL TO BE ADDED]';
+
+export function Privacy() {
+  return (
+    <div class="screen">
+      <TopBar title="Privacy policy" backTo="/" />
+      <main class="page prose">
+        <p class="muted small">The Get Together is made by Mark 1 Apps Ltd. Last updated: November 2026.</p>
+
+        <h2>The short version</h2>
+        <p>We only collect what the app needs to help you and your friends find a date. We don't sell your data, show adverts or track you around the web.</p>
+
+        <h2>What we store</h2>
+        <ul>
+          <li><strong>Your account:</strong> your email address and how you sign in (Apple, Google or email and password). This is handled by Google Firebase Authentication.</li>
+          <li><strong>Your profile:</strong> your display name, an optional photo and an optional birthday (day and month only, never the year).</li>
+          <li><strong>Your dates:</strong> the days you've marked as Busy, Maybe or Evening only. We never ask for, store or show a reason.</li>
+          <li><strong>Calendars and parties:</strong> calendar names and backgrounds, party details and your votes.</li>
+          <li><strong>Notifications:</strong> if you turn them on, a device token so we can send them, and your notification choices.</li>
+          <li><strong>Settings:</strong> things like dark mode and which calendar layers you show.</li>
+        </ul>
+
+        <h2>Who can see it</h2>
+        <ul>
+          <li>Only members of a calendar can see anything in that calendar. That includes your name, photo, birthday (day and month) and whether you're free on a date.</li>
+          <li>People who aren't in a calendar with you can't see anything about you.</li>
+          <li>Your email address is never shown to other members.</li>
+        </ul>
+
+        <h2>Where it's kept</h2>
+        <p>Your data is stored with Google Firebase (Authentication, Cloud Firestore, Hosting and Cloud Messaging), which acts as our data processor. Scheduled reminders are sent by an automated job run on GitHub. Race dates come from the Jolpica F1 service and bank holidays from GOV.UK; we don't send them any of your information.</p>
+
+        <h2>Cookies and storage on your device</h2>
+        <p>We don't use advertising or analytics cookies. The app keeps you signed in and saves a copy of your calendars on your device so it works offline.</p>
+
+        <h2>Your choices</h2>
+        <ul>
+          <li>You can change your profile, dates and notification choices at any time in the app.</li>
+          <li>You can leave a calendar at any time.</li>
+          <li>You can delete your account in Settings. This removes your profile, photo, dates, votes, device tokens and memberships. Parties you suggested stay with the group, with your name removed.</li>
+          <li>You have rights under UK data protection law, including to see, correct or erase your data, and to complain to the Information Commissioner's Office (ico.org.uk).</li>
+        </ul>
+
+        <h2>Children</h2>
+        <p>The Get Together isn't intended for children under 13.</p>
+
+        <h2>Contact</h2>
+        <p>Mark 1 Apps Ltd. Email: <strong>{CONTACT_EMAIL}</strong></p>
+        <p class="small muted">If we change this policy we'll update this page and the date at the top.</p>
+      </main>
+    </div>
+  );
+}

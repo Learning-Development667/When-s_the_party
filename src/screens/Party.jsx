@@ -19,9 +19,14 @@ async function addToCalendar(party, calName, url) {
   const ics = buildIcs({ id: party.id, title: party.title, date: party.date, time: party.time, place: party.place, details: party.details, url, calendarName: calName });
   const name = icsFileName(party.title);
   const file = new File([ics], name, { type: 'text/calendar' });
-  // On iPhone the share sheet is the reliable way to hand a file to Calendar.
-  if (platform().iOS && navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: party.title }); return; } catch (err) { if (err && err.name === 'AbortError') return; }
+  if (platform().iOS) {
+    // iPhone can't "download" from a home screen app. Hand the file to the
+    // share sheet where it can, otherwise open it so Calendar offers to add it.
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: party.title }); return; } catch (err) { if (err && err.name === 'AbortError') return; }
+    }
+    location.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(ics)}`;
+    return;
   }
   const link = document.createElement('a');
   link.href = URL.createObjectURL(file);
@@ -31,6 +36,23 @@ async function addToCalendar(party, calName, url) {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 4000);
   toast('Calendar file downloaded. Open it to add the party.');
+}
+
+/** A second route that works everywhere: a ready-filled Google Calendar event. */
+function googleCalendarLink(party, calName, url) {
+  const day = party.date.replace(/-/g, '');
+  let dates;
+  if (party.time) {
+    const [h, m] = party.time.split(':').map(Number);
+    const p2 = (n) => String(n).padStart(2, '0');
+    const end = new Date(+party.date.slice(0, 4), +party.date.slice(5, 7) - 1, +party.date.slice(8), h + 3, m);
+    dates = `${day}T${p2(h)}${p2(m)}00/${end.getFullYear()}${p2(end.getMonth() + 1)}${p2(end.getDate())}T${p2(end.getHours())}${p2(end.getMinutes())}00`;
+  } else {
+    const next = new Date(+party.date.slice(0, 4), +party.date.slice(5, 7) - 1, +party.date.slice(8) + 1);
+    dates = `${day}/${toYmd(next).replace(/-/g, '')}`;
+  }
+  const q = new URLSearchParams({ action: 'TEMPLATE', text: party.title, dates, details: [party.details, `Planned with ${calName} on The Get Together.`, url].filter(Boolean).join('\n\n'), location: party.place || '' });
+  return `https://calendar.google.com/calendar/render?${q.toString()}`;
 }
 
 function whatsappLink(party, url) {
@@ -142,6 +164,7 @@ export function PartyScreen({ calId, partyId }) {
             <div class="party-actions">
               <button class="btn primary" onClick={() => addToCalendar(party, cal.name, url)}><Icon name="download" size={18} /> Add to my calendar</button>
               <a class="btn whatsapp" href={whatsappLink(party, url)} target="_blank" rel="noopener noreferrer"><WhatsAppLogo /> Share to WhatsApp</a>
+              <a class="link-btn small center" style={{ gridColumn: '1 / -1' }} href={googleCalendarLink(party, cal.name, url)} target="_blank" rel="noopener noreferrer">Use Google Calendar instead</a>
             </div>
           )}
 

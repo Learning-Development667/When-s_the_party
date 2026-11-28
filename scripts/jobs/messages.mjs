@@ -2,7 +2,8 @@
 // UK English, no em dashes.
 import { fmtDay, fmtTime, daysInMonth } from '../../src/lib/dates.js';
 
-const trim = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+// Trim by whole characters, so an emoji is never cut in half.
+const trim = (s, n) => { const chars = Array.from(s); return chars.length > n ? chars.slice(0, n - 1).join('').trimEnd() + '…' : s; };
 
 /** Today's date in the UK, as YYYY-MM-DD. */
 export function londonToday(now = new Date()) {
@@ -36,9 +37,10 @@ export function voteClosing({ calName, partyTitle, date }) {
   };
 }
 
-export function birthdaySoon({ name, date, calName }) {
+export function birthdaySoon({ name, date, calName, daysAway = 7 }) {
+  const when = daysAway >= 7 ? 'a week away' : daysAway <= 1 ? 'tomorrow' : `in ${daysAway} days`;
   return {
-    title: trim(`${name}'s birthday is a week away`, 60),
+    title: trim(`${name}'s birthday is ${when}`, 60),
     body: trim(`It's on ${fmtDay(date, { weekday: 'long', month: 'long' })}. Fancy planning something in ${calName}?`, 170),
   };
 }

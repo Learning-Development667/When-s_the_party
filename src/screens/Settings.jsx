@@ -116,8 +116,6 @@ function DeleteAccount({ onClose }) {
   const go = () => run(async () => {
     setError('');
     await deleteAccount(plan, setStep);
-    toast('Your account has been deleted. Thanks for partying with us.', { duration: 6000 });
-    navigate('/', { replace: true });
   }, (err) => {
     setStep('');
     if (err && err.code === 'gt/almost') { toast(err.userMessage, { duration: 9000 }); return; }
@@ -196,7 +194,6 @@ export function Settings() {
   const leave = async () => {
     if (await confirmDialog({ title: 'Sign out?', body: 'You can sign back in at any time. Notifications will stop on this device.', confirmLabel: 'Sign out' })) {
       await signOut();
-      navigate('/', { replace: true });
     }
   };
 

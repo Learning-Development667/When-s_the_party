@@ -6,6 +6,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator,
+  terminate, clearIndexedDbPersistence,
 } from 'firebase/firestore';
 
 const env = import.meta.env;
@@ -70,4 +71,22 @@ export async function initFirebase() {
     connectFirestoreEmulator(db, h, 8080);
   }
   return { app, auth, db };
+}
+
+/**
+ * Removes everything the app saved on this device (the offline copy of
+ * calendars, names, photos and dates), so the next person to use the phone or
+ * computer can't see it. The theme and the app's own settings file are kept.
+ */
+export async function wipeLocalData() {
+  try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* best effort */ }
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('gt.') && key !== 'gt.theme' && key !== 'gt.fbconfig') localStorage.removeItem(key);
+    }
+    sessionStorage.clear();
+  } catch { /* ignore */ }
+  try {
+    if (window.caches) await caches.delete('gt-runtime');
+  } catch { /* ignore */ }
 }

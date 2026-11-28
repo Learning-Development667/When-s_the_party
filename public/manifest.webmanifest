@@ -8,7 +8,6 @@
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait-primary",
   "background_color": "#1E0B3A",
   "theme_color": "#1E0B3A",
   "categories": ["social", "lifestyle", "productivity"],

@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import preact from '@preact/preset-vite';
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 
 // The one and only source of the version number.
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -41,10 +42,16 @@ function gtPlugin() {
         /^\/brand\/logo\/wordmark-.*\.svg$/.test(f) ||
         ['/brand/icons/icon-master.svg', '/brand/icons/icon-192.png', '/brand/icons/icon-96.png'].includes(f);
       const files = walk(dist).filter(keep).sort();
-      const sw = readFileSync(path.resolve('src/sw.js'), 'utf8')
+      // The stamp is a fingerprint of the files themselves, so a deploy that
+      // changes nothing people download (docs, for example) costs them no data.
+      const hash = createHash('sha256');
+      const source = readFileSync(path.resolve('src/sw.js'), 'utf8');
+      hash.update(source);
+      for (const f of files) { hash.update(f); if (!f.startsWith('/assets/')) hash.update(readFileSync(path.join(dist, f))); }
+      const sw = source
         .replace('"__PRECACHE__"', JSON.stringify(files))
         .replaceAll('__VERSION__', VERSION)
-        .replaceAll('__BUILD__', Date.now().toString(36));
+        .replaceAll('__BUILD__', hash.digest('hex').slice(0, 10));
       writeFileSync(path.join(dist, 'sw.js'), sw);
       writeFileSync(path.join(dist, 'version.json'), JSON.stringify({ version: VERSION }));
     },

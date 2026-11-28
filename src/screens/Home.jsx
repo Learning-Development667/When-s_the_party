@@ -3,7 +3,7 @@ import { Icon } from '../ui/icons.jsx';
 import { Avatar, Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user, profile, myPhoto } from '../store/session.js';
 import { calendars, myCalendarIds } from '../store/calendars.js';
-import { createCalendar, tokenFromInput, MAX_OWNED } from '../store/calendarOps.js';
+import { createCalendar, ownedSlots, tokenFromInput, MAX_OWNED } from '../store/calendarOps.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate } from '../router.js';
 import { countdownParts, fmtDay, fmtTime, partyMoment, relativeDay } from '../lib/dates.js';
@@ -82,7 +82,9 @@ function CalCard({ cal }) {
 function AddCalendar({ onClose }) {
   const [name, setName] = useState('');
   const [busy, run] = useAction();
-  const owned = Object.values(calendars.value).filter((c) => c.data && c.data.ownerId === user.value.uid).length;
+  // Calendars I created that still exist (even ones I've since handed on) count towards my three.
+  const [owned, setOwned] = useState(() => Object.values(calendars.value).filter((c) => c.data && c.data.ownerId === user.value.uid).length);
+  useEffect(() => { ownedSlots().then((used) => setOwned(Object.keys(used).length)).catch(() => {}); }, []);
   const full = owned >= MAX_OWNED;
   const submit = (e) => {
     e.preventDefault();
@@ -101,9 +103,9 @@ function AddCalendar({ onClose }) {
           <label for="cal-name">Calendar name</label>
           <input id="cal-name" class="input" value={name} maxLength={60} placeholder="When's the Party" data-autofocus
             onInput={(e) => setName(e.currentTarget.value)} disabled={full} />
-          <span class="hint">You own {owned} of {MAX_OWNED} calendars. You can join as many as you like.</span>
+          <span class="hint">You've created {owned} of your {MAX_OWNED} calendars. You can join as many as you like.</span>
         </div>
-        {full && <p class="notice warn">You already own {MAX_OWNED} calendars. Delete one or hand one over to make room.</p>}
+        {full && <p class="notice warn">You've created {MAX_OWNED} calendars that are still going. Delete one to make room.</p>}
         <button class="btn party block" type="submit" disabled={busy || full || !name.trim()}><Icon name="plus" size={18} /> Create calendar</button>
       </form>
     </Sheet>

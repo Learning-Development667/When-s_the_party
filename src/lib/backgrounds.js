@@ -51,7 +51,8 @@ export function defaultBackground(name) {
  */
 export function backgroundCss(background, customData) {
   const bg = background || {};
-  if (bg.type === 'custom' && customData) return `url("${customData}") center / cover no-repeat, ${DEFAULT_GRADIENT}`;
+  // Only a plain base64 image is ever placed in the style, never free text.
+  if (bg.type === 'custom' && typeof customData === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(customData)) return `url("${customData}") center / cover no-repeat, ${DEFAULT_GRADIENT}`;
   if (bg.type === 'builtin') {
     const image = builtinImages().find((b) => b.id === bg.id);
     if (image && image.available) return `url("/brand/backgrounds/${encodeURIComponent(image.file)}") center / cover no-repeat, ${DEFAULT_GRADIENT}`;

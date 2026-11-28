@@ -9,7 +9,8 @@ const PRECACHE = "__PRECACHE__";
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL)
-      .then((cache) => cache.addAll(PRECACHE.map((url) => new Request(url, { cache: 'reload' }))))
+      // Files in /assets/ have their fingerprint in the name, so the browser's own copy is safe to reuse.
+      .then((cache) => cache.addAll(PRECACHE.map((url) => (url.startsWith('/assets/') ? url : new Request(url, { cache: 'reload' })))))
       .then(() => self.skipWaiting())
   );
 });

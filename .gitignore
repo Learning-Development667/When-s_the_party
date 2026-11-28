@@ -10,6 +10,9 @@ firestore-debug.log
 ui-debug.log
 *service-account*.json
 *serviceAccount*.json
+*firebase-adminsdk*.json
+*.p8
+*.pem
 .DS_Store
 
 # Generated from /brand by scripts/sync-brand.mjs

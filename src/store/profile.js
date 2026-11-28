@@ -52,15 +52,19 @@ export async function saveProfile({ displayName, birthday, photo }) {
   }
   const photoRef = doc(db, 'users', u.uid, 'private', 'photo');
   if (photo === null) batch.delete(photoRef);
-  else if (photo) batch.set(photoRef, { data: photo, updatedAt: serverTimestamp() });
+  else if (photo) batch.set(photoRef, { data: photo, v: photoV, updatedAt: serverTimestamp() });
+  const writes = [batch.commit()];
 
+  // Each calendar gets its own write, so one I've just been removed from can't block the rest.
   for (const calId of calIds) {
-    batch.update(doc(db, 'calendars', calId, 'members', u.uid), { displayName: name, birthday: bday, photoV });
-    const copy = doc(db, 'calendars', calId, 'photos', u.uid);
-    if (photo === null) batch.delete(copy);
-    else if (photo) batch.set(copy, { data: photo });
+    const copy = writeBatch(db);
+    copy.update(doc(db, 'calendars', calId, 'members', u.uid), { displayName: name, birthday: bday, photoV });
+    const ref = doc(db, 'calendars', calId, 'photos', u.uid);
+    if (photo === null) copy.delete(ref);
+    else if (photo) copy.set(ref, { data: photo, v: photoV });
+    writes.push(copy.commit().catch((err) => { if (!err || err.code !== 'permission-denied') throw err; }));
   }
-  return settle(batch.commit());
+  return settle(Promise.all(writes));
 }
 
 export function updateSettings(patch) {

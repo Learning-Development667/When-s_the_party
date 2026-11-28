@@ -231,15 +231,15 @@ Work down this list. Tick each one off.
 
 - [ ] Open `https://PROJECT-ID.web.app` on your phone.
 - [ ] Create an account with **email and password**. Add your name and birthday.
-- [ ] Sign out (Settings, then Sign out). Sign back in with **Google** using the same email address. You should land in the same account.
+- [ ] Sign out (Settings, then Sign out). Sign back in with **Google** using the same email address. You should land in the same account. (If you hadn't clicked the link in the "verify your email" message yet, Google takes over as the way in and the password is removed. That is Firebase protecting the account, and it is fine.)
 - [ ] In Settings, under "Sign in", tap **Link Apple** and finish the Apple steps.
 - [ ] On iPhone: in Safari tap **Share**, then **Add to Home Screen**. Open the app from your home screen and sign in.
 - [ ] In Settings, switch on **Notifications on this device** and tap **Allow**.
 - [ ] Tap **Add calendar** and call it `When's the Party`.
-- [ ] Tap the QR button at the top right and send the invite link to a friend (or to yourself on another device).
+- [ ] Tap the QR button at the top right and send the invite link to a friend. To test on your own, use a second device signed in with a **different account** (a different email address). Join with it and switch on notifications there too.
 - [ ] Tap **My dates** and mark a few busy days.
 - [ ] Go to **Parties**, nominate a party, then confirm it. Enjoy the confetti.
-- [ ] On the second device, check a notification arrives within about 15 minutes.
+- [ ] On the second device, check a notification arrives within about 15 minutes. (You never get a notification for something you did yourself, which is why the second device needs its own account.)
 
 ## Part 12: Two things to finish later
 
@@ -275,11 +275,13 @@ Work down this list. Tick each one off.
 | "Notifications haven't been set up for this app yet" in Settings | The `FCM_VAPID_KEY` secret is missing or was added after the last deploy. Check Part 8 steps 6 to 9, then run Part 9 again. |
 | Notifications don't arrive on iPhone | The app must be opened from the home screen icon, not from Safari. iPhone needs iOS 16.4 or newer. |
 | Notifications arrive late | They are sent in batches every 15 minutes, and GitHub can run a few minutes behind at busy times. |
+| No notification when I nominate or confirm a party myself | That's deliberate: you are never notified about your own actions. Test with a second account. |
+| "Add to my calendar" does nothing on iPhone | Tap **Use Google Calendar instead** underneath it, and please tell me so it can be improved. |
 | No F1 or bank holiday markers | Run Part 10 again. |
 
 ## Staying free
 
 - **Firebase Spark plan:** 50,000 reads and 20,000 writes a day, 1 GB of data, 10 GB of hosting. That is plenty for hundreds of people. If a limit is ever reached the app pauses until the next day: it never charges you.
-- **GitHub Actions:** free and unlimited for a public repository like this one.
+- **GitHub Actions:** free and unlimited for a public repository like this one. **Keep the repository public.** If it were made private, the reminders job would use more than the free monthly minutes.
 - **Never click "Upgrade" in Firebase.** The app deliberately avoids everything that needs the paid plan (no Cloud Functions, no Storage).
 - You can keep an eye on usage at https://console.firebase.google.com/project/_/usage

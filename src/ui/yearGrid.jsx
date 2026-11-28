@@ -125,9 +125,11 @@ function useRangeSelect(ref, enabled, onRange) {
 }
 
 /** Two-finger pinch: spread to zoom into a month, pinch to go back to the year. */
-function usePinch(ref, onPinch) {
+function usePinch(ref, zoomed, onPinch) {
   const cb = useRef(onPinch);
   cb.current = onPinch;
+  const isZoomed = useRef(zoomed);
+  isZoomed.current = zoomed;
   useEffect(() => {
     const node = ref.current;
     if (!node) return undefined;
@@ -140,11 +142,16 @@ function usePinch(ref, onPinch) {
         midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
       }
     };
+    const pageScale = () => (window.visualViewport ? window.visualViewport.scale : 1);
     const onMove = (e) => {
       if (e.touches.length !== 2 || !start) return;
-      e.preventDefault();
+      // In the year view a pinch is ours (it opens a month). Once zoomed in,
+      // pinching is left to the phone so anyone can magnify the page; only a
+      // pinch inwards at normal size takes you back to the year.
+      if (!isZoomed.current) e.preventDefault();
       if (fired) return;
       const ratio = dist(e.touches) / start;
+      if (isZoomed.current && (ratio > 0.8 || pageScale() > 1.02)) return;
       if (ratio > 1.25 || ratio < 0.8) {
         fired = true;
         const el = document.elementFromPoint(midX, midY);
@@ -153,7 +160,7 @@ function usePinch(ref, onPinch) {
       }
     };
     const onEnd = () => { start = 0; };
-    const stopNative = (e) => e.preventDefault(); // Safari's own page zoom
+    const stopNative = (e) => { if (!isZoomed.current) e.preventDefault(); }; // Safari's own page zoom, year view only
     node.addEventListener('touchstart', onStart, { passive: true });
     node.addEventListener('touchmove', onMove, { passive: false });
     node.addEventListener('touchend', onEnd);
@@ -184,8 +191,8 @@ function describe(ymd, mode, score, status, marks, party) {
 function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom }) {
   const selMin = sel ? (sel.a < sel.b ? sel.a : sel.b) : null;
   const selMax = sel ? (sel.a < sel.b ? sel.b : sel.a) : null;
-  let best = 0;
-  if (!zoomed) for (const d of month.days) { const s = byDay[d]; if (s && s.pass && s.level === 'best') best += 1; }
+  let best = 0; let good = 0;
+  if (!zoomed) for (const d of month.days) { const s = byDay[d]; if (s && s.pass) { if (s.level === 'best') best += 1; else if (s.level === 'good') good += 1; } }
 
   const cells = month.cells.map((ymd, i) => {
     if (!ymd) return <span key={`b${i}`} class="yg-cell blank" aria-hidden="true" />;
@@ -232,7 +239,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         <h3 class="yg-title">{month.name} <span>{month.y}</span></h3>
       ) : (
         <button type="button" class="yg-title as-btn" onClick={() => onZoom(month.key)}
-          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free. ` : ''}Zoom in`}>
+          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free, ${good} more at 80% or above. ` : ''}Zoom in to see each day`}>
           {month.name} <span>{month.y}</span>
         </button>
       )}
@@ -251,8 +258,8 @@ export function YearGrid(props) {
   const { months, zoom, mode, byDay, mine, today, marksFor, partyFor, onDay, onZoom, onRange, canSelect } = props;
   const ref = useRef(null);
   const sel = useRangeSelect(ref, !!canSelect, (a, b) => onRange(rangeOf(a, b).filter((d) => d >= today)));
-  usePinch(ref, (dir, key) => onZoom(dir, key));
   const zoomed = zoom === 'month';
+  usePinch(ref, zoomed, (dir, key) => onZoom(dir, key));
   return (
     <div ref={ref} class={`yg ${zoomed ? 'zoomed' : 'mini'} mode-${mode}`}>
       {months.map((m) => (

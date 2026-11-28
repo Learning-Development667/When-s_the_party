@@ -44,26 +44,27 @@ users/{uid}                      private to the user
   datesUpdatedAt, lastNudgeAt (written by the cron job)
 users/{uid}/private/photo        {data: dataURL 256px}
 users/{uid}/private/availability {days, repeat, updatedAt}  master copy of my dates
-users/{uid}/owned/{1|2|3}        {calId}  one slot per calendar I created (max 3)
+users/{uid}/owned/{1|2|3}        {calId}  one slot per calendar I created (max 3), freed only when that calendar is deleted
 
-invites/{token}                  {calId, calName, createdBy, createdAt}  get only, never list
+invites/{token}                  {calId, calName, createdAt}  get only, never list; reset invites stay as {calId, revoked: true}
 
 calendars/{calId}
   name, ownerId, ownerSlot, createdAt, inviteToken
   background {type: "gradient" | "builtin" | "custom", id, v}
 calendars/{calId}/members/{uid}
   uid, displayName, photoV, birthday {d, m}, role "admin" | "member"
-  joinedAt, inviteToken, hasDates, datesUpdatedAt
-calendars/{calId}/photos/{uid}       {data}  profile photo copy for this calendar
+  joinedAt, inviteToken
+calendars/{calId}/photos/{uid}       {data, v}  profile photo copy for this calendar (v = version, so it is only re-downloaded when it changes)
 calendars/{calId}/availability/{uid} {days {"YYYY-MM-DD": "b"|"m"|"e"|"f"}, repeat {"0".."6": "b"|"m"|"e"}, updatedAt}
-calendars/{calId}/assets/background  {data: WebP dataURL under 300KB}
+calendars/{calId}/assets/background  {data: WebP dataURL under 300KB, v}
 calendars/{calId}/parties/{partyId}
   title, date, time, place, details, voteDeadline, status "proposed" | "confirmed"
   createdBy, createdAt, confirmedBy, confirmedAt, votes {uid: "going"|"maybe"|"cant"}
 
 public/f1, public/bankHolidays   written weekly by the cron job, readable when signed in
-outbox/{id}                      {type, calId, partyId, by, at}  create only; the cron job sends the push
-reminders/{id}, notifyLog/{id}   server only (cron job bookkeeping)
+outbox/{calId_partyId_type}      {type, calId, partyId, by, at}  write only; the cron job sends the push
+outbox/{calId_uid_member_removed} {type, calId, uid, by, at}     write only (admins); the cron job tidies that person's votes away
+reminders/{id}, notifyLog/{id}, birthdayLog/{id}   server only (cron job bookkeeping)
 ```
 
 Notes
@@ -81,13 +82,14 @@ Principles
 4. Limits live in the rules, not the UI.
 
 Key rules
-- **3 calendar limit**: creating a calendar needs a batch that also creates `users/{uid}/owned/{slot}` where slot is 1, 2 or 3 and points at the new calendar. Slots cannot be updated, only created with a brand new calendar and deleted once that calendar is gone (or I have left it). Three slots means three calendars.
+- **3 calendar limit**: creating a calendar needs a batch that also creates `users/{uid}/owned/{slot}` where slot is 1, 2 or 3 and points at the new calendar. Slots cannot be updated, only created with a brand new calendar and deleted once that calendar no longer exists. Handing a calendar to someone else does not free the slot, so the limit can't be dodged by passing calendars between accounts. Three slots means three calendars.
+- **Every field is typed and sized**: dates must be real date keys with a one letter status, images must be plain base64 data, timestamps must be timestamps, and unknown fields are refused.
 - **Creator is admin**: the same batch must create the creator's member doc with `role: "admin"`.
 - **Joining**: a user can create their own member doc with `role: "member"` only if the `inviteToken` they send equals the calendar's current `inviteToken`. Resetting the invite changes that field, so old links stop working at once.
 - **Members**: can edit their own profile copy, photo and availability, and can leave. They cannot change their role.
 - **Admins**: can change roles, remove members (and their photo and availability docs), rename, set the background, reset the invite and delete the calendar.
 - **Parties**: any member can nominate. Members can change only their own vote and only before the deadline. The organiser or an admin can edit, confirm or delete.
-- **Outbox**: members can create a notification request for their own calendar. Nobody can read it from the app.
+- **Outbox**: members can ask for a push for a real party in their own calendar, under a fixed id, so each party can only have one request of each kind waiting. Nobody can read it from the app.
 - **Non-members**: can read nothing in a calendar. Proven by emulator tests in `tests/rules`.
 
 ## 5. Scoring

@@ -23,11 +23,17 @@ service cloud.firestore {
     function memberPath(calId, uid) { return /databases/$(database)/documents/calendars/$(calId)/members/$(uid); }
     function slotPath(uid, slot) { return /databases/$(database)/documents/users/$(uid)/owned/$(slot); }
 
-    function isMember(calId) { return signedIn() && exists(memberPath(calId, me())); }
+    // A membership only counts while the calendar itself exists.
+    function isMember(calId) { return signedIn() && exists(calPath(calId)) && exists(memberPath(calId, me())); }
     function isAdmin(calId) { return isMember(calId) && get(memberPath(calId, me())).data.role == 'admin'; }
     // True once this batch has finished (used when a batch creates my membership and other docs together).
-    function willBeMember(calId) { return signedIn() && existsAfter(memberPath(calId, me())); }
+    function willBeMember(calId) { return signedIn() && existsAfter(calPath(calId)) && existsAfter(memberPath(calId, me())); }
     function willBeAdmin(calId) { return willBeMember(calId) && getAfter(memberPath(calId, me())).data.role == 'admin'; }
+
+    function isTime(v) { return v is timestamp; }
+    function timeOrNull(v) { return v == null || v is timestamp; }
+    function shortString(v, max) { return v is string && v.size() <= max; }
+    function boolMap(m, keys) { return m is map && m.keys().hasOnly(keys) && m.values().hasOnly([true, false]); }
 
     // Birthdays are day and month only. Any other key (such as a year) is rejected.
     function validBirthday(b) {
@@ -37,17 +43,34 @@ service cloud.firestore {
         && b.m is int && b.m >= 1 && b.m <= 12
       );
     }
-
-    // Dates only ever hold a one letter status. There is no field for a reason.
-    function validAvailability(d) {
-      return d.keys().hasOnly(['days', 'repeat', 'updatedAt'])
-        && d.days is map && d.days.size() <= 800
-        && d.repeat is map && d.repeat.size() <= 7 && d.repeat.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6']);
+    function twoDigits(n) { return n < 10 ? '0' + string(n) : string(n); }
+    // The "MM-DD" key the reminder job searches on must match the birthday itself.
+    function birthdayKeyMatches(d) {
+      return d.get('birthday', null) == null
+        ? d.get('birthdayKey', null) == null
+        : d.get('birthdayKey', null) == twoDigits(d.birthday.m) + '-' + twoDigits(d.birthday.d);
     }
 
+    // Dates only ever hold a one letter status, keyed by date. There is no
+    // field for a reason, and a status can't be swapped for free text.
+    function validAvailability(d) {
+      return d.keys().hasOnly(['days', 'repeat', 'updatedAt'])
+        && d.days is map && d.days.size() <= 420
+        && d.days.values().hasOnly(['b', 'm', 'e', 'f'])
+        && d.days.keys().join('').size() == d.days.size() * 10
+        && d.days.keys().join('').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})*$')
+        && d.repeat is map && d.repeat.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
+        && d.repeat.values().hasOnly(['b', 'm', 'e'])
+        && timeOrNull(d.get('updatedAt', null));
+    }
+
+    // Images are base64 data only: nothing that could point at another website.
+    function imageData(v, max) {
+      return v is string && v.size() < max && v.matches('^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$');
+    }
     function validPhoto(d) {
-      return d.keys().hasOnly(['data', 'updatedAt']) && d.data is string
-        && d.data.size() < 60000 && d.data.matches('^data:image/(webp|jpeg|png);base64,.*');
+      return d.keys().hasOnly(['data', 'v', 'updatedAt']) && imageData(d.data, 60000)
+        && d.get('v', 0) is number && timeOrNull(d.get('updatedAt', null));
     }
 
     /* ---------- My private account ---------- */
@@ -55,17 +78,34 @@ service cloud.firestore {
     match /users/{userId} {
       function isOwner() { return signedIn() && me() == userId; }
       function validUser(d) {
-        return d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
-          && validBirthday(d.get('birthday', null))
-          && d.calendarIds is list && d.calendarIds.size() <= 2000
-          && d.get('fcmTokens', {}) is map && d.get('fcmTokens', {}).size() <= 12;
+        return d.keys().hasOnly(['displayName', 'birthday', 'birthdayKey', 'photoV', 'calendarIds', 'notify', 'overlays', 'theme',
+            'tourSeen', 'fcmTokens', 'datesUpdatedAt', 'lastNudgeAt', 'createdAt', 'updatedAt'])
+          && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
+          && validBirthday(d.get('birthday', null)) && birthdayKeyMatches(d)
+          && d.get('photoV', 0) is number
+          && d.calendarIds is list && d.calendarIds.size() <= 500 && d.calendarIds.join('').size() <= d.calendarIds.size() * 40
+          && boolMap(d.get('notify', {}), ['partyNew', 'voteClosing', 'partyConfirmed', 'birthdays', 'nudges'])
+          && boolMap(d.get('overlays', {}), ['f1', 'bankHolidays', 'special', 'birthdays'])
+          && d.get('theme', 'system') in ['system', 'light', 'dark']
+          && d.get('tourSeen', false) is bool
+          && d.get('fcmTokens', {}) is map && d.get('fcmTokens', {}).size() <= 12
+          && d.get('fcmTokens', {}).keys().join('').size() <= 12 * 32
+          && timeOrNull(d.get('datesUpdatedAt', null)) && timeOrNull(d.get('lastNudgeAt', null))
+          && timeOrNull(d.get('createdAt', null)) && timeOrNull(d.get('updatedAt', null));
+      }
+      // A slot only stops me closing my profile while I still own its calendar.
+      function slotIsClear(slot) {
+        return !exists(slotPath(userId, slot))
+          || !exists(calPath(get(slotPath(userId, slot)).data.calId))
+          || get(calPath(get(slotPath(userId, slot)).data.calId)).data.ownerId != userId;
       }
 
       allow get: if isOwner();
       allow list: if false;
       allow create: if isOwner() && validUser(request.resource.data);
       allow update: if isOwner() && validUser(request.resource.data);
-      allow delete: if isOwner();
+      // I can't delete my profile while I still own a calendar: hand it over or delete it first.
+      allow delete: if isOwner() && slotIsClear('1') && slotIsClear('2') && slotIsClear('3');
 
       // My photo and the master copy of my dates.
       match /private/{docId} {
@@ -76,22 +116,21 @@ service cloud.firestore {
         );
       }
 
-      // One slot per calendar I own. There are only three slots, so I can only
-      // own three calendars. A slot can only be made together with its brand
-      // new calendar, and only freed once that calendar is gone or handed over.
+      // One slot per calendar I create. There are only three slots, so I can
+      // only ever have three calendars of my making in existence. A slot can
+      // only be made together with its brand new calendar, and is only freed
+      // when that calendar is deleted. Handing a calendar to someone else does
+      // not free it, so the limit can't be dodged by passing calendars around.
       match /owned/{slot} {
         allow read: if isOwner();
         allow create: if isOwner()
           && slot in ['1', '2', '3']
-          && request.resource.data.keys().hasOnly(['calId']) && request.resource.data.calId is string
+          && request.resource.data.keys().hasOnly(['calId']) && shortString(request.resource.data.calId, 40)
           && !exists(calPath(request.resource.data.calId))
           && getAfter(calPath(request.resource.data.calId)).data.ownerId == me()
           && getAfter(calPath(request.resource.data.calId)).data.ownerSlot == slot;
         allow update: if false;
-        allow delete: if isOwner() && (
-          !existsAfter(calPath(resource.data.calId))
-          || getAfter(calPath(resource.data.calId)).data.ownerId != me()
-        );
+        allow delete: if isOwner() && !existsAfter(calPath(resource.data.calId));
       }
     }
 
@@ -107,32 +146,56 @@ service cloud.firestore {
     // An invite can only be fetched by someone who already knows the token.
     // It can never be listed. Joining is checked against the calendar's
     // current token, so an old invite stops working the moment it is reset.
+    // Old invites are kept as "revoked" markers and never deleted, so a used
+    // token can never be claimed by a different calendar.
     match /invites/{token} {
       function validInvite(d) {
         return d.keys().hasOnly(['calId', 'calName', 'createdAt'])
-          && d.calId is string && d.calName is string && d.calName.size() <= 60
+          && shortString(d.calId, 40) && shortString(d.calName, 60) && isTime(d.createdAt)
           && willBeAdmin(d.calId)
           && getAfter(calPath(d.calId)).data.inviteToken == token;
+      }
+      function revokedInvite(d) {
+        return d.keys().hasOnly(['calId', 'revoked']) && d.revoked == true && d.calId == resource.data.calId;
       }
       allow get: if signedIn();
       allow list: if false;
       allow create: if signedIn() && validInvite(request.resource.data);
-      allow update: if signedIn() && validInvite(request.resource.data) && request.resource.data.calId == resource.data.calId;
-      allow delete: if isAdmin(resource.data.calId);
+      allow update: if isAdmin(resource.data.calId) && resource.data.get('revoked', false) != true && (
+        (validInvite(request.resource.data) && request.resource.data.calId == resource.data.calId)
+        || revokedInvite(request.resource.data)
+      );
+      allow delete: if false;
     }
 
-    /* ---------- Notification requests ---------- */
+    /* ---------- Requests for the scheduled job ---------- */
 
-    // The app asks for a push to be sent. Only the scheduled job reads these.
+    // The app asks for a push to be sent, or for a removed member's votes to be
+    // tidied away. Only the scheduled job reads these. Each request has a fixed
+    // id, so a party or a removal can only ever have one of each kind waiting.
     match /outbox/{id} {
-      allow read, update, delete: if false;
-      allow create: if signedIn()
-        && request.resource.data.keys().hasOnly(['type', 'calId', 'partyId', 'by', 'at'])
-        && request.resource.data.by == me()
-        && request.resource.data.at == request.time
-        && request.resource.data.type in ['party_nominated', 'party_confirmed', 'party_updated']
-        && request.resource.data.calId is string && request.resource.data.partyId is string
-        && isMember(request.resource.data.calId);
+      function validRequest(d) {
+        return d.keys().hasOnly(['type', 'calId', 'partyId', 'uid', 'by', 'at'])
+          && d.by == me() && d.at == request.time && shortString(d.calId, 40)
+          && (
+            (
+              d.type in ['party_nominated', 'party_confirmed', 'party_updated']
+              && shortString(d.partyId, 40) && !('uid' in d)
+              && id == d.calId + '_' + d.partyId + '_' + d.type
+              && isMember(d.calId)
+              && existsAfter(/databases/$(database)/documents/calendars/$(d.calId)/parties/$(d.partyId))
+            )
+            || (
+              d.type == 'member_removed'
+              && shortString(d.uid, 128) && !('partyId' in d)
+              && id == d.calId + '_' + d.uid + '_' + d.type
+              && isAdmin(d.calId)
+              && !existsAfter(memberPath(d.calId, d.uid))
+            )
+          );
+      }
+      allow read, delete: if false;
+      allow create, update: if signedIn() && validRequest(request.resource.data);
     }
 
     /* ---------- Calendars ---------- */
@@ -141,21 +204,24 @@ service cloud.firestore {
       function validCalendar(d) {
         return d.keys().hasOnly(['name', 'ownerId', 'ownerSlot', 'createdAt', 'updatedAt', 'inviteToken', 'background'])
           && d.name is string && d.name.size() >= 1 && d.name.size() <= 60
-          && d.ownerId is string
+          && shortString(d.ownerId, 128)
+          && d.ownerSlot in ['1', '2', '3']
+          && isTime(d.createdAt) && timeOrNull(d.get('updatedAt', null))
           && d.inviteToken is string && d.inviteToken.size() >= 20 && d.inviteToken.size() <= 64
           && d.background is map && d.background.keys().hasOnly(['type', 'id', 'v'])
-          && d.background.type in ['gradient', 'builtin', 'custom'];
+          && d.background.type in ['gradient', 'builtin', 'custom']
+          && shortString(d.background.get('id', ''), 60) && d.background.get('v', 0) is number;
       }
 
       allow get: if isMember(calId);
       allow list: if false;
 
       // Creating a calendar must, in the same batch, take one of my three
-      // owner slots and make me its first admin.
+      // slots and make me its first admin.
       allow create: if signedIn()
         && validCalendar(request.resource.data)
         && request.resource.data.ownerId == me()
-        && request.resource.data.ownerSlot in ['1', '2', '3']
+        && request.resource.data.createdAt == request.time
         && !exists(slotPath(me(), request.resource.data.ownerSlot))
         && getAfter(slotPath(me(), request.resource.data.ownerSlot)).data.calId == calId
         && willBeAdmin(calId);
@@ -165,12 +231,12 @@ service cloud.firestore {
       allow update: if isAdmin(calId)
         && validCalendar(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.ownerSlot == resource.data.ownerSlot
         && (
-          (request.resource.data.ownerId == resource.data.ownerId && request.resource.data.ownerSlot == resource.data.ownerSlot)
+          request.resource.data.ownerId == resource.data.ownerId
           || (
             resource.data.ownerId == me()
             && request.resource.data.ownerId != me()
-            && request.resource.data.ownerSlot == ''
             && getAfter(memberPath(calId, request.resource.data.ownerId)).data.role == 'admin'
           )
         );
@@ -180,19 +246,21 @@ service cloud.firestore {
       /* ----- Members ----- */
       match /members/{memberId} {
         function validMember(d) {
-          return d.keys().hasOnly(['uid', 'displayName', 'photoV', 'birthday', 'role', 'joinedAt', 'inviteToken', 'hasDates', 'datesUpdatedAt'])
+          return d.keys().hasOnly(['uid', 'displayName', 'photoV', 'birthday', 'role', 'joinedAt', 'inviteToken'])
             && d.uid == memberId
             && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
             && validBirthday(d.get('birthday', null))
             && d.role in ['admin', 'member']
             && d.get('photoV', 0) is number
-            && d.get('hasDates', false) is bool;
+            && isTime(d.joinedAt)
+            && shortString(d.get('inviteToken', ''), 64);
         }
         function ownerId() { return get(calPath(calId)).data.ownerId; }
 
         allow read: if isMember(calId);
 
-        allow create: if signedIn() && memberId == me() && validMember(request.resource.data) && (
+        allow create: if signedIn() && memberId == me() && validMember(request.resource.data)
+          && request.resource.data.joinedAt == request.time && (
           // Joining with the calendar's current invite token.
           (
             request.resource.data.role == 'member'
@@ -213,7 +281,7 @@ service cloud.firestore {
             // I can update my own profile copy, but never my role.
             (
               memberId == me()
-              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoV', 'birthday', 'hasDates', 'datesUpdatedAt'])
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoV', 'birthday'])
             )
             // Admins can change roles (but not the owner's).
             || (
@@ -243,23 +311,25 @@ service cloud.firestore {
       match /photos/{memberId} {
         allow read: if isMember(calId);
         allow create, update: if signedIn() && memberId == me() && willBeMember(calId) && validPhoto(request.resource.data);
-        allow delete: if signedIn() && (memberId == me() || isAdmin(calId));
+        // An admin can only clear someone's photo as part of removing them.
+        allow delete: if signedIn() && (memberId == me() || (isAdmin(calId) && !existsAfter(memberPath(calId, memberId))));
       }
 
       /* ----- Availability ----- */
       match /availability/{memberId} {
         allow read: if isMember(calId);
         allow create, update: if signedIn() && memberId == me() && willBeMember(calId) && validAvailability(request.resource.data);
-        allow delete: if signedIn() && (memberId == me() || isAdmin(calId));
+        // An admin can only clear someone's dates as part of removing them.
+        allow delete: if signedIn() && (memberId == me() || (isAdmin(calId) && !existsAfter(memberPath(calId, memberId))));
       }
 
       /* ----- Background image ----- */
       match /assets/{assetId} {
         allow read: if isMember(calId);
         allow create, update: if isAdmin(calId) && assetId == 'background'
-          && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
-          && request.resource.data.data is string && request.resource.data.data.size() < 450000
-          && request.resource.data.data.matches('^data:image/(webp|jpeg|png);base64,.*');
+          && request.resource.data.keys().hasOnly(['data', 'v', 'updatedAt'])
+          && imageData(request.resource.data.data, 450000)
+          && request.resource.data.get('v', 0) is number && timeOrNull(request.resource.data.get('updatedAt', null));
         allow delete: if isAdmin(calId);
       }
 
@@ -272,17 +342,28 @@ service cloud.firestore {
             && d.time is string && (d.time == '' || d.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
             && d.place is string && d.place.size() <= 120
             && d.details is string && d.details.size() <= 2000
-            && d.voteDeadline is timestamp
+            && isTime(d.voteDeadline)
             && d.status in ['proposed', 'confirmed']
-            && d.votes is map && d.votes.size() <= 500;
+            && (d.createdBy == null || shortString(d.createdBy, 128))
+            && isTime(d.createdAt) && timeOrNull(d.get('updatedAt', null))
+            && (d.get('confirmedBy', null) == null || shortString(d.confirmedBy, 128))
+            && timeOrNull(d.get('confirmedAt', null))
+            && d.votes is map && d.votes.size() <= 500
+            && d.votes.values().hasOnly(['going', 'maybe', 'cant'])
+            && d.votes.keys().join('').size() <= d.votes.size() * 128;
         }
         // I may only ever touch my own entry in the votes map.
         function onlyMyVoteChanged() {
           return request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()]);
         }
-        function myVoteValid() {
-          return !(me() in request.resource.data.votes)
-            || request.resource.data.votes[me()] in ['going', 'maybe', 'cant'];
+        function myVoteUnchanged() {
+          return request.resource.data.votes.get(me(), null) == resource.data.votes.get(me(), null);
+        }
+        // "Confirmed by" is either left alone, cleared, or set to me as I confirm.
+        function confirmedByOk() {
+          return request.resource.data.get('confirmedBy', null) == resource.data.get('confirmedBy', null)
+            || request.resource.data.get('confirmedBy', null) == null
+            || (request.resource.data.confirmedBy == me() && request.resource.data.status == 'confirmed');
         }
 
         allow read: if isMember(calId);
@@ -290,22 +371,21 @@ service cloud.firestore {
         allow create: if isMember(calId)
           && validParty(request.resource.data)
           && request.resource.data.createdBy == me()
+          && request.resource.data.createdAt == request.time
           && request.resource.data.status == 'proposed'
           && request.resource.data.get('confirmedBy', null) == null
-          && request.resource.data.votes.keys().hasOnly([me()])
-          && myVoteValid();
+          && request.resource.data.get('confirmedAt', null) == null
+          && request.resource.data.votes.keys().hasOnly([me()]);
 
         allow update: if isMember(calId)
           && validParty(request.resource.data)
           && request.resource.data.createdAt == resource.data.createdAt
-          && onlyMyVoteChanged() && myVoteValid()
+          && onlyMyVoteChanged()
+          // My vote can only be added or changed before the deadline. Withdrawing it is always allowed.
+          && (myVoteUnchanged() || !(me() in request.resource.data.votes) || request.time < resource.data.voteDeadline)
           && (
-            // Voting: only the votes map changes, and only before the deadline
-            // (removing my vote is always allowed).
-            (
-              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
-              && (!(me() in request.resource.data.votes) || request.time < resource.data.voteDeadline)
-            )
+            // Voting: nothing but the votes map changes.
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
             // The organiser or an admin can edit and confirm.
             || (
               (resource.data.createdBy == me() || isAdmin(calId))
@@ -314,7 +394,7 @@ service cloud.firestore {
                 // An organiser who leaves can take their name off the party.
                 || (resource.data.createdBy == me() && request.resource.data.createdBy == null)
               )
-              && (!(me() in request.resource.data.votes) || request.resource.data.votes[me()] == resource.data.votes.get(me(), null) || request.time < resource.data.voteDeadline)
+              && confirmedByOk()
             )
           );
 

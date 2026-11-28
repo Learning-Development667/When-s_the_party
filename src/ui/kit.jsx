@@ -106,8 +106,8 @@ export function Dialogs() {
 /* ---------- Bits ---------- */
 export function Avatar({ name, photo, uid, size = 40, title }) {
   return (
-    <span class="avatar" style={{ '--size': `${size}px`, background: photo ? 'var(--surface-2)' : colourFor(uid || name) }} title={title} aria-hidden="true">
-      {photo ? <img src={photo} alt="" loading="lazy" /> : initials(name)}
+    <span class="avatar" style={{ '--size': `${size}px`, background: photo && photo.startsWith('data:image/') ? 'var(--surface-2)' : colourFor(uid || name) }} title={title} aria-hidden="true">
+      {photo && photo.startsWith('data:image/') ? <img src={photo} alt="" loading="lazy" /> : initials(name)}
     </span>
   );
 }

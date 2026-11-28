@@ -45,7 +45,7 @@
 .avatar-btn:active { transform: scale(.94); }
 
 .countdown {
-  position: relative; overflow: hidden; border-radius: 24px; padding: 20px; color: #fff; background: var(--grad);
+  position: relative; overflow: hidden; border-radius: 24px; padding: 20px; color: #fff; background: var(--grad-text);
   display: flex; flex-direction: column; gap: 12px; text-decoration: none; box-shadow: 0 12px 30px rgba(123,47,247,.28);
 }
 .countdown::after { content: ""; position: absolute; right: -40px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.12); pointer-events: none; }
@@ -92,9 +92,10 @@
 .cal-hero-body h1 { font-size: clamp(26px, 7vw, 40px); text-shadow: 0 2px 12px rgba(0,0,0,.4); overflow-wrap: anywhere; }
 .cal-hero-people { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-size: 14px; font-weight: 500; align-self: flex-start; min-height: 36px; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
 .cal-hero-people .avatar { box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
-.cal-tabs { position: sticky; top: 0; z-index: 15; padding: 10px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.cal-tabs { position: sticky; top: var(--safe-t); z-index: 15; padding: 10px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .cal-tabs .seg { max-width: 520px; margin: 0 auto; }
 .offline-banner ~ .screen .cal-hero { padding-top: 0; }
+.offline-banner ~ .screen .home-head { padding-top: 14px; }
 
 .bg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
 .bg-swatch { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; display: flex; align-items: flex-end; align-self: start; color: #fff; text-align: left; background-size: cover; background-position: center; transition: transform .15s var(--ease); }
@@ -109,7 +110,7 @@
 .tour h2 { font-size: 24px; }
 .tour p { color: var(--text-2); }
 .tour-skip { position: absolute; top: 8px; right: 14px; }
-.tour-art { width: 112px; height: 112px; border-radius: 34px; background: var(--grad); color: #fff; display: flex; align-items: center; justify-content: center; transform: rotate(-5deg); animation: tourArt .5s var(--spring) backwards; margin-top: 14px; }
+.tour-art { width: 112px; height: 112px; border-radius: 34px; background: var(--grad-text); color: #fff; display: flex; align-items: center; justify-content: center; transform: rotate(-5deg); animation: tourArt .5s var(--spring) backwards; margin-top: 14px; }
 @keyframes tourArt { from { transform: rotate(-30deg) scale(.5); opacity: 0; } }
 .tour-dots { display: flex; gap: 6px; margin: 4px 0; }
 .tour-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--surface-3); transition: width .25s var(--ease), background .25s; }

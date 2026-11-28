@@ -42,7 +42,15 @@ export function Tour() {
   const state = pushState.value;
 
   return createPortal(
-    <div class="overlay tour-overlay" onKeyDown={(e) => { if (e.key === 'Escape') finish(); }}>
+    <div class="overlay tour-overlay" onKeyDown={(e) => {
+      if (e.key === 'Escape') { finish(); return; }
+      if (e.key !== 'Tab' || !ref.current) return;
+      const items = Array.from(ref.current.querySelectorAll('button')).filter((el) => !el.disabled);
+      if (!items.length) return;
+      const first = items[0]; const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }}>
       <div class="tour" role="dialog" aria-modal="true" aria-labelledby="tour-title" tabIndex={-1} ref={ref}>
         <button class="link-btn tour-skip" onClick={finish}>Skip</button>
         <div class="tour-art" key={step} aria-hidden="true"><Icon name={slide.icon} size={56} /></div>

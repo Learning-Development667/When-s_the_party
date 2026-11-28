@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Sheet, toast, confirmDialog, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
-import { setRole, removeMember, resetInvite } from '../store/calendarOps.js';
+import { setRole, removeMember } from '../store/calendarOps.js';
 import { MONTHS } from '../lib/dates.js';
 import { hasAnyDates } from '../lib/scoring.js';
 
@@ -34,7 +34,7 @@ export function PeopleTab({ calId, cal, detail, isAdmin, onInvite }) {
             return (
               <li key={m.uid}>
                 <Row class="list-item" onClick={canManage ? () => setPicked(m) : undefined}
-                  aria-label={canManage ? `Manage ${m.displayName}` : undefined}>
+                  aria-haspopup={canManage ? 'dialog' : undefined}>
                   <Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={44} />
                   <span class="grow">
                     <span class="label truncate" style={{ display: 'block' }}>{m.displayName}{m.uid === me ? ' (you)' : ''}</span>
@@ -44,7 +44,7 @@ export function PeopleTab({ calId, cal, detail, isAdmin, onInvite }) {
                     </span>
                   </span>
                   {m.uid === cal.ownerId ? <span class="tag purple">Owner</span> : m.role === 'admin' ? <span class="tag">Admin</span> : null}
-                  {canManage && <Icon name="more" class="chev" />}
+                  {canManage && <><Icon name="more" class="chev" /><span class="sr-only">Manage</span></>}
                 </Row>
               </li>
             );
@@ -75,7 +75,6 @@ function MemberSheet({ calId, member, photo, onClose }) {
     if (!ok) return;
     run(async () => {
       await removeMember(calId, member.uid);
-      await resetInvite(calId).catch(() => {});
       toast(`${member.displayName} has been removed and the invite link reset.`);
       close();
     });

@@ -20,7 +20,7 @@ describe('ics', () => {
   });
   it('escapes commas, semicolons and new lines', () => {
     const ics = buildIcs({ ...base, time: '19:30' });
-    expect(ics).toContain('SUMMARY:Summer bash\; bring a bottle\\, please');
+    expect(ics).toContain('SUMMARY:Summer bash\\; bring a bottle\\, please');
     expect(ics).toContain('LOCATION:The Garden\\, 1 High St');
     expect(ics.replace(/\r\n /g, '')).toContain('DESCRIPTION:Line one\\nLine two\\n\\nPlanned with');
   });

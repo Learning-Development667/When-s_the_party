@@ -28,6 +28,15 @@ describe('notification wording', () => {
   it('long titles are trimmed', () => {
     expect(partyNominated({ calName: 'C', partyTitle: 'x'.repeat(80), date: '2027-06-12', deadline: '2027-06-05', by: 'M' }).title.length).toBe(60);
   });
+  it('an emoji is never cut in half when trimming', () => {
+    const t = partyNominated({ calName: 'C', partyTitle: 'x'.repeat(41) + '\u{1F389}\u{1F389}\u{1F389}', date: '2027-06-12', deadline: '2027-06-05', by: 'M' }).title;
+    expect(t.isWellFormed ? t.isWellFormed() : true).toBe(true);
+    expect(Array.from(t).length).toBeLessThanOrEqual(60);
+  });
+  it('a late birthday reminder says how long is left', () => {
+    expect(birthdaySoon({ name: 'Sam', date: '2027-06-14', calName: 'C', daysAway: 5 }).title).toBe("Sam's birthday is in 5 days");
+    expect(birthdaySoon({ name: 'Sam', date: '2027-06-14', calName: 'C', daysAway: 1 }).title).toBe("Sam's birthday is tomorrow");
+  });
 });
 
 describe('helpers', () => {

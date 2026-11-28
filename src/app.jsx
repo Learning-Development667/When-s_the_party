@@ -79,6 +79,7 @@ export function App() {
   const signedInReady = !!user.value && !!p && !!p.displayName;
   return (
     <>
+      <div class="status-strip" aria-hidden="true" />
       <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); const m = document.querySelector('main'); if (m) { m.setAttribute('tabindex', '-1'); m.focus(); } }}>Skip to content</a>
       {!online.value && <div class="offline-banner" role="status">You're offline. You can still look, and changes will sync later.</div>}
       <Screen />

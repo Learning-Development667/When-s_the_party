@@ -2,7 +2,8 @@
 import { addDays, parts } from './dates.js';
 
 const pad = (n) => String(n).padStart(2, '0');
-const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+// Backslash first, then the characters the format treats as special.
+const esc = (s) => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 /** Lines longer than 75 bytes must be folded. */
 function fold(line) {

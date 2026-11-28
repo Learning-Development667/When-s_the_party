@@ -5,6 +5,10 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # Notes and guides don't change the app, so they don't trigger a publish.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
 
 permissions:

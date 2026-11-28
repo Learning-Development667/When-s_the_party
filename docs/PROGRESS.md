@@ -13,12 +13,26 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Phase (f) v1.5.0: parties (nominate with best-date suggestions, time, place, details), Going / Maybe / Can't votes with a deadline and live names, confirm with confetti and haptics, "Add to my calendar" (.ics), "Share to WhatsApp", party rings on the calendar, home countdown
 - Phase (g) v1.6.0: push notifications (new party, vote closing in 24 hours, party confirmed, birthday in 7 days, 30 day nudge) each with its own switch, sent by a GitHub Actions cron job that also refreshes F1 and bank holiday data weekly
 - Phase (h) v1.7.0: full Settings (profile, photo, birthday, notifications, layers, dark mode, sign in methods, replay tour, install help, privacy policy, version, sign out), Delete my account (with the "only admin" safeguard), first-time tour, accessibility and offline polish, SETUP.md
+- Independent review v1.8.0: a fresh reviewer checked security rules, privacy, iPhone PWA behaviour, accessibility and cost. No critical issues; 3 high, 16 medium and 15 low findings. All high and medium findings are fixed or handled as listed below, and the rules tests grew from 64 to 73.
 
-## Next
-- Independent review (security rules, privacy, iPhone PWA behaviour, accessibility, cost) and fixes
+## Tests
+- 50 unit tests (dates, scoring, overlays, calendar files, notification wording): `npm test`
+- 73 security rules tests in the Firestore emulator: `npm run test:rules`
+- Both run on GitHub before every deploy.
+
+## Left over from the review
+These could not be fixed or fully checked without the live site and real phones. None of them stops launch.
+1. **Needs a real iPhone:** Sign in with Apple and Google (including inside the home screen app), push notifications arriving, press-and-drag and pinch on the calendar, the startup image, and "Add to my calendar". If "Add to my calendar" doesn't offer Calendar, "Use Google Calendar instead" sits right under it.
+2. **Needs the live site:** that the "Firebase Admin" role is enough for the deploy (SETUP.md has the fallback), and that the security headers don't interfere with Firebase's sign in pages (they are written to skip them).
+3. **Accepted for now:** an owner can hand a calendar to another member without asking them first. They can hand it on or delete it.
+4. **Accepted for now:** the reminders job and the deploy use the same key. A second, narrower key would be tidier but adds setup steps.
+5. **Not added:** Firebase App Check (an extra anti-abuse layer). Worth adding if the app is ever opened to the public.
+6. **Screen readers:** the year view is summarised per month ("N days when everyone is free") and each day is read out once you zoom in. The "Top 5 best dates" list is fully readable. A richer year summary would be a nice later improvement.
+7. **Old parties:** parties older than six months are no longer loaded, but are not yet deleted.
 
 ## Mark needs to do
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.
 3. Add your contact email to the privacy policy (SETUP.md, Part 12). It currently shows a clear placeholder.
-4. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11. Sign in with Apple, Google and push notifications can only be fully tested on the live site.
+4. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.
+5. Keep the GitHub repository public (that is what keeps the reminders free) and never click "Upgrade" in Firebase.

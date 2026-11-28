@@ -109,3 +109,30 @@ One line per decision: what was decided and why.
 - The service worker carries a build stamp, so every deploy is picked up and the app offers a "Refresh" toast; it never caches a fallback page in place of a missing file.
 - SETUP.md keeps Mark off the command line entirely: the GitHub deploy workflow installs the hosting files, security rules and indexes from one secret.
 - The Apple domain verification file, if Apple asks for one, is added through the GitHub website into public/.well-known and deployed like everything else.
+
+## Independent review (v1.8.0)
+A fresh reviewer agent checked security rules, privacy, iPhone behaviour, accessibility and cost. It found no critical issues, and a non-member could read nothing in any probe. These decisions came out of fixing what it did find:
+- Every field in the rules is now typed and sized (dates, statuses, timestamps, ids, images), so nobody can stuff megabytes into a document or swap a status for free text. The "no reasons" promise is now enforced on the values, not just the field names.
+- The 3 calendar limit: a slot now stays taken until the calendar is deleted, even after handing it over. Before, two accounts could pass calendars back and forth to dodge the limit. The app says "You've created X of your 3 calendars".
+- A profile can't be deleted while it still owns a calendar (the rules check each slot), so a calendar can't lose its owner that way.
+- Membership only counts while the calendar document exists, so a half-deleted calendar is locked rather than left open.
+- Reset invites are kept as "revoked" markers and never deleted, so an old link can never be pointed at a look-alike calendar.
+- Removing a member, clearing their dates and photo, and resetting the invite now happen in one all-or-nothing step. The scheduled job then takes their votes and name off that calendar's parties.
+- Admins can only delete someone's dates or photo as part of removing them, and nobody can claim someone else confirmed a party or slip in a late vote while editing.
+- Images are plain base64 data only (checked in the rules and again in the app), and the content policy no longer allows images from other websites, so an uploaded background can never make members' phones call an outside server.
+- The notification request box is bounded: fixed ids, real parties only.
+- The scheduled job checks real membership before using a calendar's name in a nudge, only forgets a device when Firebase says it has truly gone, trims titles by whole characters, and catches up on a birthday reminder if a daily run is missed.
+- A weekly sweep removes anything left behind by deleted accounts or half-deleted calendars.
+- Public job logs no longer include counts for birthdays or nudges, because a count on a given day could hint at someone's birthday.
+- Signing out or deleting the account wipes the offline copy of calendars, names, photos and dates from the device, then reloads.
+- Dates now save a few seconds after the last change (and at once on Done or when the app is hidden) and each calendar is written separately, which cuts writes by about ten times and stops one stale calendar blocking a save.
+- Photos and backgrounds carry a version number and are loaded from the device unless the version has changed, instead of through live listeners, to stay well inside the free data allowance.
+- iPhone: a night-coloured strip sits behind the status bar on every screen, and the sticky tabs sit below it, so nothing hides under the clock.
+- White text on the brand gradient uses a deeper pink end (#D81B60, 4.9:1). The brand gradient itself is unchanged where there is no text on it.
+- The focus ring is a strong purple in light mode and sky blue in dark mode.
+- "Everyone free" now has a dark ring and "80% or more" a dotted texture, so the bands are distinct without colour. Amber stays striped and under 60% plain.
+- Once zoomed into a month, pinching is left to the phone so anyone can magnify the page; pinching inwards at normal size still returns to the year.
+- "Add a date range" lets you type two dates, which is the keyboard and screen reader route to what dragging does.
+- "Add to my calendar" on iPhone uses the share sheet or opens the calendar file directly, with "Use Google Calendar instead" as a fallback that works everywhere.
+- The service worker's build stamp is a fingerprint of the files, so a deploy that changes nothing people download costs them no data; docs-only commits don't trigger a deploy.
+- Known and accepted: an owner can hand a calendar to a member without asking them first (they can hand it on or delete it); the scheduled job and the deploy share one service account key; App Check is not switched on.

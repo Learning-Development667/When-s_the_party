@@ -7,7 +7,7 @@ import { f1Races, bankRows } from '../store/overlays.js';
 import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
-import { DAYS, WEEK_ORDER, fmtLong, rollingMonths, todayYmd } from '../lib/dates.js';
+import { DAYS, WEEK_ORDER, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
   activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
@@ -51,7 +51,9 @@ function useMyDates(remoteMine) {
     setDraftState(next);
     setState('saving');
     clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 900);
+    // Saved a few seconds after the last change (and at once on Done or when the app is hidden),
+    // so a burst of taps is one save, not thirty.
+    timer.current = setTimeout(flush, 4000);
   };
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
@@ -249,7 +251,10 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
                 ))}
               </div>
               <div class="dock-row">
-                <button class="btn sm" onClick={() => setSheet('repeat')}><Icon name="repeat" size={16} /> Repeat weekly</button>
+                <span class="row" style={{ gap: '6px' }}>
+                  <button class="btn sm" onClick={() => setSheet('repeat')} aria-label="Repeat weekly"><Icon name="repeat" size={16} /> Repeat</button>
+                  <button class="btn sm" onClick={() => setSheet('range')} aria-label="Add a date range"><Icon name="calendar" size={16} /> Range</button>
+                </span>
                 <span class="save-state" role="status">{SAVE_TEXT[state]}</span>
                 <button class="btn sm primary" onClick={() => switchMode('group')}><Icon name="check" size={16} /> Done</button>
               </div>
@@ -268,6 +273,16 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
       {sheet === 'filters' && (
         <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
           minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
+      )}
+      {sheet === 'range' && (
+        <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush}
+          onApply={(days, status) => {
+            let next = draft;
+            for (const d of days) next = applyBrush(next, d, status);
+            setDraft(next);
+            toast(`${days.length} ${days.length === 1 ? 'day' : 'days'} set to ${status === 'clear' ? 'Free' : STATUS_LABEL[status]}`, { duration: 2200 });
+          }}
+          onClose={() => setSheet(null)} />
       )}
       {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
       {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} onClose={() => setSheet(null)} />}
@@ -296,6 +311,44 @@ function LayersSheet({ toggles, onClose }) {
       <div class="stack">
         <p class="muted">Small markers on the calendar for things worth planning around. This is just for you: everyone chooses their own.</p>
         <LayerSwitches toggles={toggles} />
+      </div>
+    </Sheet>
+  );
+}
+
+/** Fills a range by typing two dates: the keyboard and screen reader friendly way to do what dragging does. */
+function RangeSheet({ today, last, brush, onApply, onClose }) {
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [status, setStatus] = useState(brush);
+  const ok = isValidYmd(from) && isValidYmd(to) && from >= today && to <= last && from <= to;
+  const days = ok ? rangeOf(from, to) : [];
+  return (
+    <Sheet title="Add a date range" onClose={onClose}
+      footer={(close) => <button class="btn primary" disabled={!ok} onClick={() => { haptic([10, 30, 10]); onApply(days, status); close(); }}>
+        {ok ? `Set ${days.length} ${days.length === 1 ? 'day' : 'days'}` : 'Choose dates'}
+      </button>}>
+      <div class="stack lg">
+        <p class="muted">Away for a fortnight? Pick the first and last day.</p>
+        <div class="row" style={{ alignItems: 'flex-start' }}>
+          <label class="field grow"><span class="label">From</span>
+            <input class="input" type="date" min={today} max={last} value={from} data-autofocus
+              onInput={(e) => { const v = e.currentTarget.value; setFrom(v); if (v > to) setTo(v); }} />
+          </label>
+          <label class="field grow"><span class="label">To</span>
+            <input class="input" type="date" min={from || today} max={last} value={to} onInput={(e) => setTo(e.currentTarget.value)} />
+          </label>
+        </div>
+        <div class="field">
+          <span class="label" id="range-status">Mark these days as</span>
+          <div class="chips" role="group" aria-labelledby="range-status">
+            {BRUSHES.map(([id, , full]) => (
+              <button key={id} type="button" class="chip" aria-pressed={status === id} onClick={() => { haptic(6); setStatus(id); }}>{full}</button>
+            ))}
+          </div>
+        </div>
+        {ok && <p class="small muted" role="status">{fmtDay(from, { weekday: 'long', month: 'long' })} to {fmtDay(to, { weekday: 'long', month: 'long' })}</p>}
+        {!ok && <p class="error-text" role="alert">Choose dates within the next 12 months, with "From" on or before "To".</p>}
       </div>
     </Sheet>
   );

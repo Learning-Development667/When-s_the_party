@@ -2,9 +2,9 @@
 import {
   EmailAuthProvider, GoogleAuthProvider, OAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser,
 } from 'firebase/auth';
-import { collection, doc, getDocs, getDocsFromServer, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocs, getDocsFromServer, writeBatch, deleteDoc } from 'firebase/firestore';
 import { auth, db } from '../firebase.js';
-import { user, profile, signOut } from './session.js';
+import { user, profile, signOut, leaveNoTrace } from './session.js';
 import { calendars, myCalendarIds } from './calendars.js';
 import { leaveCalendar, deleteCalendar, userError } from './calendarOps.js';
 import { disablePush } from './push.js';
@@ -83,11 +83,13 @@ export async function deleteAccount(plan, onStep = () => {}) {
 
   onStep('Removing your profile');
   await disablePush().catch(() => {});
+  // A slot for a calendar I created and handed on can't be freed while that
+  // calendar exists. It holds no personal details and the weekly job clears it.
+  const slots = await getDocs(collection(db, 'users', me, 'owned'));
+  await Promise.all(slots.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
   const batch = writeBatch(db);
-  for (const sub of ['private', 'owned']) {
-    const snap = await getDocs(collection(db, 'users', me, sub));
-    snap.forEach((d) => batch.delete(d.ref));
-  }
+  const priv = await getDocs(collection(db, 'users', me, 'private'));
+  priv.forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, 'users', me));
   await batch.commit();
 
@@ -95,13 +97,15 @@ export async function deleteAccount(plan, onStep = () => {}) {
   try { await deleteUser(auth.currentUser); }
   catch (err) {
     // Everything is gone except the sign in itself. Signing in once more lets it finish.
-    await signOut().catch(() => {});
     if (err && err.code === 'auth/requires-recent-login') {
-      throw userError('Your data has been deleted. To finish closing the account, sign in once more and choose "Delete my account" again.', 'gt/almost');
+      const e = userError('Your data has been deleted. To finish closing the account, sign in once more and choose "Delete this account".', 'gt/almost');
+      setTimeout(() => signOut().catch(() => {}), 6000);
+      throw e;
     }
+    await signOut().catch(() => {});
     throw err;
   }
-  try { ['gt.pendingJoin', 'gt.pushId'].forEach((k) => localStorage.removeItem(k)); } catch { /* ignore */ }
+  await leaveNoTrace();
 }
 
 export const hasProfile = () => !!profile.value;

@@ -2,11 +2,30 @@
 import { signal, effect } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import {
-  doc, collection, onSnapshot, query, where, orderBy, updateDoc, arrayRemove, waitForPendingWrites, getDocFromServer,
+  doc, collection, onSnapshot, query, where, orderBy, updateDoc, arrayRemove, waitForPendingWrites, getDocFromServer, getDocFromCache,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
-import { todayYmd } from '../lib/dates.js';
+import { addDays, todayYmd } from '../lib/dates.js';
+
+/**
+ * Photos and backgrounds are big, so they are not watched live. Each carries a
+ * version number: the copy saved on the device is used unless the version has
+ * changed, which keeps data use (and the free plan) comfortable.
+ */
+async function loadImage(ref, version) {
+  try {
+    const cached = await getDocFromCache(ref);
+    if (cached.exists() && (cached.data().v || 0) === (version || 0)) return cached.data().data;
+  } catch { /* not saved on this device yet */ }
+  try {
+    const fresh = await getDocFromServer(ref);
+    return fresh.exists() ? fresh.data().data : null;
+  } catch {
+    try { const old = await getDocFromCache(ref); return old.exists() ? old.data().data : null; } catch { return null; }
+  }
+}
+const isImage = (v) => typeof v === 'string' && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v);
 
 /** calId -> { id, status: 'loading' | 'ok' | 'gone', data, parties: [], bg } */
 export const calendars = signal({});
@@ -32,15 +51,13 @@ function subscribe(id) {
     patch(id, { status: 'ok', data });
     const bg = data.background || {};
     if (bg.type === 'custom') {
-      if (entry.bgV !== bg.v || !entry.stopBg) {
+      if (entry.bgV !== bg.v) {
         entry.bgV = bg.v;
-        if (!entry.stopBg) {
-          entry.stopBg = onSnapshot(doc(db, 'calendars', id, 'assets', 'background'), (s) => {
-            patch(id, { bg: s.exists() ? s.data().data : null });
-          }, () => {});
-        }
+        loadImage(doc(db, 'calendars', id, 'assets', 'background'), bg.v).then((data) => {
+          if (subs.get(id) === entry && entry.bgV === bg.v) patch(id, { bg: isImage(data) ? data : null });
+        });
       }
-    } else if (entry.stopBg) { entry.stopBg(); entry.stopBg = null; patch(id, { bg: null }); }
+    } else if (entry.bgV !== null) { entry.bgV = null; patch(id, { bg: null }); }
   }, async (err) => {
     if (err.code !== 'permission-denied') return;
     // Either I was removed, or my own join has not reached the server yet.
@@ -108,20 +125,35 @@ function getDetail(calId) {
     stops: [],
   };
   const base = ['calendars', calId];
+  const photoVersions = {}; // uid -> version loaded (or loading)
   d.stops.push(onSnapshot(collection(db, ...base, 'members'), (snap) => {
-    d.members.value = snap.docs.map((x) => x.data()).sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
+    const list = snap.docs.map((x) => x.data()).sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
+    d.members.value = list;
+    const present = new Set(list.map((m) => m.uid));
+    const next = { ...d.photos.value };
+    let changed = false;
+    for (const id of Object.keys(next)) if (!present.has(id)) { delete next[id]; delete photoVersions[id]; changed = true; }
+    for (const m of list) {
+      const v = m.photoV || 0;
+      if (photoVersions[m.uid] === v) continue;
+      photoVersions[m.uid] = v;
+      if (!v) { if (next[m.uid]) { delete next[m.uid]; changed = true; } continue; }
+      loadImage(doc(db, ...base, 'photos', m.uid), v).then((data) => {
+        if (photoVersions[m.uid] !== v) return;
+        const now = { ...d.photos.value };
+        if (isImage(data)) now[m.uid] = data; else delete now[m.uid];
+        d.photos.value = now;
+      });
+    }
+    if (changed) d.photos.value = next;
   }, () => { if (d.members.value === null) d.members.value = []; }));
-  d.stops.push(onSnapshot(collection(db, ...base, 'photos'), (snap) => {
-    const out = {};
-    snap.forEach((x) => { out[x.id] = x.data().data; });
-    d.photos.value = out;
-  }, () => {}));
   d.stops.push(onSnapshot(collection(db, ...base, 'availability'), (snap) => {
     const out = {};
     snap.forEach((x) => { out[x.id] = x.data(); });
     d.availability.value = out;
   }, () => { if (d.availability.value === null) d.availability.value = {}; }));
-  d.stops.push(onSnapshot(query(collection(db, ...base, 'parties'), orderBy('date')), (snap) => {
+  // Parties from the last six months onwards: older ones aren't worth the reads.
+  d.stops.push(onSnapshot(query(collection(db, ...base, 'parties'), where('date', '>=', addDays(todayYmd(), -183)), orderBy('date')), (snap) => {
     d.parties.value = snap.docs.map((x) => ({ id: x.id, ...x.data() }));
   }, () => { if (d.parties.value === null) d.parties.value = []; }));
   details.set(calId, d);

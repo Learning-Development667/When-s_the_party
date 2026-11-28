@@ -27,7 +27,8 @@ function clean(fields) {
 
 function ask(batch, type, calId, partyId) {
   // A request for the scheduled job to send a push. The app can never read these back.
-  batch.set(doc(collection(db, 'outbox')), { type, calId, partyId, by: uid(), at: serverTimestamp() });
+  // The id is fixed, so a party can only have one request of each kind waiting.
+  batch.set(doc(db, 'outbox', `${calId}_${partyId}_${type}`), { type, calId, partyId, by: uid(), at: serverTimestamp() });
 }
 
 export async function nominateParty(calId, fields) {

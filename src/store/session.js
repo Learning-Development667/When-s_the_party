@@ -6,7 +6,7 @@ import {
   sendEmailVerification, linkWithCredential, linkWithPopup, linkWithRedirect, signOut as fbSignOut,
 } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { auth, db } from '../firebase.js';
+import { auth, db, wipeLocalData } from '../firebase.js';
 import { platform } from '../lib/util.js';
 import { toast } from '../ui/kit.jsx';
 
@@ -154,4 +154,13 @@ export async function linkProvider(name) {
 export async function signOut() {
   for (const hook of signOutHooks) { try { await hook(); } catch { /* ignore */ } }
   await fbSignOut(auth);
+  await leaveNoTrace();
+}
+
+/** After signing out or deleting the account: clear the device and start afresh. */
+export async function leaveNoTrace() {
+  if (stopProfile) { stopProfile(); stopProfile = null; }
+  if (stopPhoto) { stopPhoto(); stopPhoto = null; }
+  await wipeLocalData();
+  location.replace('/');
 }

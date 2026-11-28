@@ -12,6 +12,7 @@ import {
   activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
+import { navigate } from '../router.js';
 import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
 const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['e', 'Evening', 'Evening only free'], ['clear', 'Free', 'Free']];
@@ -106,6 +107,17 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
     [today, allDays, f1, bank, members, toggles.f1, toggles.bankHolidays, toggles.special, toggles.birthdays],
   );
   const marksFor = (ymd) => marks[ymd];
+  // Parties show on the calendar too: confirmed ones get a pink ring.
+  const partyList = detail.parties.value;
+  const partyByDay = useMemo(() => {
+    const out = {};
+    for (const p of partyList || []) {
+      if (p.date < today) continue;
+      if (!out[p.date] || p.status === 'confirmed') out[p.date] = p;
+    }
+    return out;
+  }, [partyList, today]);
+  const partyFor = (ymd) => partyByDay[ymd];
   const shownTypes = OVERLAY_TYPES.filter((o) => toggles[o.key] !== false);
 
   const changeZoom = (dir, key) => {
@@ -208,7 +220,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
         </p>
       )}
 
-      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today} marksFor={marksFor}
+      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today} marksFor={marksFor} partyFor={partyFor}
         onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect={mode === 'mine'} />
 
       {shownTypes.length > 0 && (
@@ -248,6 +260,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
 
       {picked && (
         <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening} marks={marks[picked]}
+          party={partyByDay[picked]} onParty={(p) => navigate(`/c/${calId}/party/${p.id}`)}
           onClose={() => setPicked(null)}
           onNominate={onNominate ? () => { setPicked(null); onNominate(picked); } : null}
           onEdit={() => { setPicked(null); switchMode('mine'); }} />

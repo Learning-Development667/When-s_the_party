@@ -11,6 +11,7 @@ import { Settings } from './screens/Settings.jsx';
 import { Privacy } from './screens/Privacy.jsx';
 import { Join } from './screens/Join.jsx';
 import { CalendarScreen } from './screens/Calendar.jsx';
+import { PartyScreen } from './screens/Party.jsx';
 
 export const online = signal(navigator.onLine !== false);
 window.addEventListener('online', () => { online.value = true; });
@@ -41,6 +42,7 @@ function Screen() {
     case 'home': return <Home />;
     case 'join': return <Join key={r.params.token} token={r.params.token} onDone={pendingJoin.clear} />;
     case 'calendar': return <CalendarScreen key={r.params.calId} calId={r.params.calId} />;
+    case 'party': return <PartyScreen key={r.params.partyId} calId={r.params.calId} partyId={r.params.partyId} />;
     case 'settings': return <Settings />;
     default:
       return (

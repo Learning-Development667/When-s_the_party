@@ -8,6 +8,7 @@ import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate, back } from '../router.js';
 import { PeopleTab } from './PeopleTab.jsx';
 import { DatesTab } from './DatesTab.jsx';
+import { PartiesTab, NominateSheet } from './PartiesTab.jsx';
 import { CalendarSettings } from './CalendarSettings.jsx';
 
 const TABS = [['dates', 'Dates', 'calendar'], ['parties', 'Parties', 'party'], ['people', 'People', 'users']];
@@ -18,6 +19,7 @@ export function CalendarScreen({ calId }) {
   const detail = useCalendarDetail(calId);
   const [tab, setTabState] = useState(() => { try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; } });
   const [sheet, setSheet] = useState(null);
+  const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);
   const setTab = (t) => { setTabState(t); try { sessionStorage.setItem(tabKey(calId), t); } catch { /* ignore */ } };
 
@@ -69,10 +71,11 @@ export function CalendarScreen({ calId }) {
         </div>
       </nav>
       <main class="page wide" id="cal-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} />}
-        {tab === 'parties' && <Empty icon="party" title="Parties are coming">Nominating and voting land in a later update.</Empty>}
+        {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} onNominate={(ymd) => setNominate(ymd)} />}
+        {tab === 'parties' && <PartiesTab calId={calId} detail={detail} onNominate={(ymd) => setNominate(ymd)} />}
         {tab === 'people' && <PeopleTab calId={calId} cal={cal} detail={detail} isAdmin={isAdmin} onInvite={() => setSheet('invite')} />}
       </main>
+      {nominate !== undefined && <NominateSheet calId={calId} detail={detail} initialDate={nominate} onClose={() => setNominate(undefined)} />}
       {sheet === 'invite' && <InviteSheet calId={calId} cal={cal} isAdmin={isAdmin} onClose={() => setSheet(null)} />}
       {sheet === 'settings' && (
         <CalendarSettings calId={calId} cal={cal} customBg={entry.bg} detail={detail} isAdmin={isAdmin}

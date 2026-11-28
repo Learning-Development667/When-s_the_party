@@ -1,0 +1,192 @@
+import { useMemo, useState } from 'preact/hooks';
+import { Icon } from '../ui/icons.jsx';
+import { Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
+import { user } from '../store/session.js';
+import { nominateParty, updateParty } from '../store/partyOps.js';
+import { addDays, fmtDay, fmtTime, isValidYmd, MONTHS_SHORT, relativeDay, rollingMonths, todayYmd, toYmd } from '../lib/dates.js';
+import { DEFAULT_FILTERS, scoreRange, topDates } from '../lib/scoring.js';
+import { haptic } from '../lib/util.js';
+import { navigate } from '../router.js';
+
+export function voteCounts(party, members) {
+  const ids = new Set(members.map((m) => m.uid));
+  const out = { going: [], maybe: [], cant: [], none: [] };
+  const votes = party.votes || {};
+  for (const m of members) {
+    const v = votes[m.uid];
+    if (v && out[v]) out[v].push(m); else out.none.push(m);
+  }
+  // Votes from people who have since left are ignored.
+  void ids;
+  return out;
+}
+
+export const votingOpen = (party) => {
+  const d = party.voteDeadline && party.voteDeadline.toDate ? party.voteDeadline.toDate() : null;
+  return !d || d.getTime() > Date.now();
+};
+
+function PartyCard({ calId, party, members, today }) {
+  const counts = voteCounts(party, members);
+  const mine = (party.votes || {})[user.value.uid];
+  const past = party.date < today;
+  const confirmed = party.status === 'confirmed';
+  return (
+    <a class={`party-card${confirmed ? ' confirmed' : ''}${past ? ' past' : ''}`} href={`/c/${calId}/party/${party.id}`}>
+      <span class="date-block" aria-hidden="true"><b>{Number(party.date.slice(8))}</b><span>{MONTHS_SHORT[Number(party.date.slice(5, 7)) - 1]}</span></span>
+      <span class="grow">
+        <span class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
+          {confirmed ? <span class="tag pink">It's on</span> : past ? <span class="tag">Not confirmed</span> : votingOpen(party) ? <span class="tag purple">Voting open</span> : <span class="tag sun">Voting closed</span>}
+          {!past && <span class="tiny muted">{relativeDay(party.date, today)}</span>}
+        </span>
+        <span class="title">{party.title}</span>
+        <span class="sub">{fmtDay(party.date, { weekday: 'long' })}{party.time ? ` at ${fmtTime(party.time)}` : ''}{party.place ? ` · ${party.place}` : ''}</span>
+        <span class="sub">Going {counts.going.length} · Maybe {counts.maybe.length} · Can't {counts.cant.length}
+          {!past && !mine && votingOpen(party) ? <strong class="needs-vote"> · Your vote needed</strong> : null}</span>
+      </span>
+      <Icon name="chevR" class="chev" />
+    </a>
+  );
+}
+
+export function PartiesTab({ calId, detail, onNominate }) {
+  const parties = detail.parties.value;
+  const members = detail.members.value || [];
+  const today = todayYmd();
+  const [showPast, setShowPast] = useState(false);
+  if (parties === null) {
+    return <div class="stack">{[0, 1].map((i) => <div key={i} class="skel" style={{ height: '108px', borderRadius: '20px' }} aria-hidden="true" />)}</div>;
+  }
+  const upcoming = parties.filter((p) => p.date >= today);
+  const confirmed = upcoming.filter((p) => p.status === 'confirmed');
+  const voting = upcoming.filter((p) => p.status !== 'confirmed');
+  const past = parties.filter((p) => p.date < today).reverse();
+  return (
+    <div class="stack">
+      <button class="btn party block" onClick={() => onNominate(null)}><Icon name="party" size={18} /> Nominate a party</button>
+      {upcoming.length === 0 && (
+        <div class="card">
+          <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a date that glows and nominate one.</Empty>
+        </div>
+      )}
+      {confirmed.length > 0 && <h2 class="section-title" style={{ margin: '12px 4px 0' }}>Confirmed</h2>}
+      {confirmed.map((p) => <PartyCard key={p.id} calId={calId} party={p} members={members} today={today} />)}
+      {voting.length > 0 && <h2 class="section-title" style={{ margin: '12px 4px 0' }}>Up for a vote</h2>}
+      {voting.map((p) => <PartyCard key={p.id} calId={calId} party={p} members={members} today={today} />)}
+      {past.length > 0 && (
+        <>
+          <button class="link-btn" style={{ alignSelf: 'flex-start' }} aria-expanded={showPast} onClick={() => setShowPast(!showPast)}>
+            {showPast ? 'Hide' : 'Show'} past parties ({past.length})
+          </button>
+          {showPast && past.map((p) => <PartyCard key={p.id} calId={calId} party={p} members={members} today={today} />)}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Nominate a new party, or edit one (pass `party`). */
+export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
+  const today = todayYmd();
+  const members = detail.members.value || [];
+  const availability = detail.availability.value || {};
+  const suggestions = useMemo(() => {
+    const days = rollingMonths(today, 12).flatMap((m) => m.days);
+    return topDates(scoreRange(members, availability, days, DEFAULT_FILTERS, today).byDay, { limit: 5, from: today });
+  }, [members, availability, today]);
+
+  const startDeadline = (date) => {
+    const week = addDays(today, 7);
+    const before = addDays(date, -1);
+    const d = before < week ? before : week;
+    return d < today ? today : d;
+  };
+  const existingDeadline = party && party.voteDeadline && party.voteDeadline.toDate ? toYmd(party.voteDeadline.toDate()) : '';
+  const firstDate = (party && party.date) || initialDate || (suggestions[0] && suggestions[0].ymd) || addDays(today, 14);
+  const [title, setTitle] = useState((party && party.title) || '');
+  const [date, setDate] = useState(firstDate);
+  const [time, setTime] = useState((party && party.time) || '19:00');
+  const [place, setPlace] = useState((party && party.place) || '');
+  const [details, setDetails] = useState((party && party.details) || '');
+  const [deadline, setDeadline] = useState(existingDeadline || startDeadline(firstDate));
+  const [touchedDeadline, setTouchedDeadline] = useState(!!party);
+  const [busy, run] = useAction();
+
+  const pickDate = (d) => {
+    setDate(d);
+    if (!touchedDeadline && isValidYmd(d)) setDeadline(startDeadline(d));
+  };
+  const problems = [];
+  if (!title.trim()) problems.push('Give it a name.');
+  if (!isValidYmd(date)) problems.push('Choose a date.');
+  else if (!party && date < today) problems.push('The date has already passed.');
+  if (!isValidYmd(deadline)) problems.push('Choose when voting closes.');
+  else if (isValidYmd(date) && deadline > date) problems.push('Voting should close on or before the party date.');
+
+  const submit = (e, close) => {
+    e.preventDefault();
+    if (problems.length) return;
+    run(async () => {
+      const fields = { title, date, time, place, details, deadline };
+      if (party) { await updateParty(calId, party.id, fields); toast('Party updated'); close(); return; }
+      const id = await nominateParty(calId, fields);
+      haptic([10, 40, 20]);
+      toast('Nominated! Everyone can vote now.');
+      close();
+      navigate(`/c/${calId}/party/${id}`);
+    });
+  };
+
+  return (
+    <Sheet title={party ? 'Edit party' : 'Nominate a party'} onClose={onClose}>
+      {(close) => (
+        <form class="stack lg" onSubmit={(e) => submit(e, close)}>
+          <div class="field">
+            <label for="np-title">What's the occasion?</label>
+            <input id="np-title" class="input" value={title} maxLength={80} placeholder="Summer barbecue" data-autofocus onInput={(e) => setTitle(e.currentTarget.value)} />
+          </div>
+          <div class="field">
+            <span class="label" id="np-date-label">Date</span>
+            {suggestions.length > 0 && (
+              <>
+                <span class="hint">Best dates for this group:</span>
+                <div class="chips" role="group" aria-labelledby="np-date-label">
+                  {suggestions.map((s) => (
+                    <button key={s.ymd} type="button" class="chip" aria-pressed={date === s.ymd} onClick={() => { haptic(6); pickDate(s.ymd); }}>
+                      {fmtDay(s.ymd)} <span class="tiny" style={{ opacity: 0.85 }}>{s.pct}%</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+            <label class="hint" for="np-date">Or pick any date</label>
+            <input id="np-date" class="input" type="date" min={party ? undefined : today} value={date} onInput={(e) => pickDate(e.currentTarget.value)} />
+          </div>
+          <div class="row" style={{ alignItems: 'flex-start' }}>
+            <div class="field grow">
+              <label for="np-time">Time <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
+              <input id="np-time" class="input" type="time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+            </div>
+            <div class="field grow">
+              <label for="np-deadline">Voting closes</label>
+              <input id="np-deadline" class="input" type="date" min={party ? undefined : today} max={isValidYmd(date) ? date : undefined} value={deadline}
+                onInput={(e) => { setDeadline(e.currentTarget.value); setTouchedDeadline(true); }} />
+            </div>
+          </div>
+          <div class="field">
+            <label for="np-place">Place <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
+            <input id="np-place" class="input" value={place} maxLength={120} placeholder="Our garden, The Crown, the beach…" onInput={(e) => setPlace(e.currentTarget.value)} />
+          </div>
+          <div class="field">
+            <label for="np-details">Details <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
+            <textarea id="np-details" class="textarea" value={details} maxLength={2000} placeholder="What to bring, dress code, who's driving…" onInput={(e) => setDetails(e.currentTarget.value)} />
+          </div>
+          {problems.length > 0 && title && <p class="error-text" role="alert">{problems[0]}</p>}
+          <button class="btn party block" type="submit" disabled={busy || problems.length > 0}>
+            {party ? 'Save changes' : 'Nominate and open voting'}
+          </button>
+        </form>
+      )}
+    </Sheet>
+  );
+}

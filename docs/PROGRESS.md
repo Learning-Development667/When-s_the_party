@@ -10,9 +10,9 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Phase (c) v1.2.0: "My dates" entry (tap, press-and-drag ranges, repeat weekly), Busy / Maybe / Evening only, rolling 12 month year view with tap and pinch zoom, scoring and colour bands with shapes and percentages, day sheet with Free / Maybe / Busy lists
 - Phase (d) v1.3.0: "Top 5 best dates" and "Best months" under the calendar, filters (weekends only, date range, evening, must-have people), "Based on X of Y members"
 - Phase (e) v1.4.0: calendar layers with per-person switches: F1 race weekends, UK bank holidays (all nations, labelled), special days (Christmas, Boxing Day, New Year's Eve, Easter, Mothering Sunday, Father's Day) and members' birthdays
+- Phase (f) v1.5.0: parties (nominate with best-date suggestions, time, place, details), Going / Maybe / Can't votes with a deadline and live names, confirm with confetti and haptics, "Add to my calendar" (.ics), "Share to WhatsApp", party rings on the calendar, home countdown
 
 ## Next
-- Phase (f): parties and votes
 - Phase (g): notifications and GitHub Action
 - Phase (h): settings, delete account, tour, polish, SETUP.md
 - Independent review

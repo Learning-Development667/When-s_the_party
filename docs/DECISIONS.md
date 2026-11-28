@@ -69,3 +69,15 @@ One line per decision: what was decided and why.
 - Each layer has its own marker shape as well as colour (slanted block, circle, diamond, dome), so they can be told apart without colour.
 - Layer choices are saved on the person's account, so they follow you between devices and never affect anyone else.
 - The year view shows up to three markers per day; the day sheet lists every one in words.
+
+## Phase (f): parties and votes
+- Votes live in a map on the party document, so counts and names update live from one read. The rules let each person change only their own entry.
+- The organiser is marked "Going" automatically when they nominate.
+- Voting closes at the end of the chosen day. The default deadline is a week away, or the day before the party if that's sooner.
+- After the deadline nobody can add or change a vote, but a vote can still be withdrawn (plans change). The rules enforce this, not just the app.
+- Only the organiser or an admin can edit, confirm, re-open or delete a party.
+- Everyone gets the confetti once: the person who confirms sees it straight away, and each other member sees it the first time they open the confirmed party on a device.
+- "Add to my calendar" makes a standard .ics file with a reminder the day before. With a time it runs for three hours in local "floating" time; without a time it is an all-day event. On iPhone it goes through the share sheet, which is the reliable route to Calendar from a home screen app.
+- "Share to WhatsApp" uses a wa.me link with the title, date, time, place and a link back to the party.
+- Confirmed parties get a pink ring on the calendar and parties being voted on a purple ring. The home countdown shows the next confirmed party across all my calendars and ticks every second.
+- If an organiser leaves or deletes their account, the party stays for the group with their name removed.

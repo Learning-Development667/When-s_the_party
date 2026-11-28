@@ -6,9 +6,9 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Brand kit and animated loading screen reference (brand/)
 - Plan: docs/PLAN.md
 - Phase (a) v1.0.0: project setup, PWA shell (manifest, icons, offline service worker), brand styles and fonts, animated loading screen, sign in (Apple, Google, email and password, forgot password, account linking), profile (name, photo, birthday), light and dark mode, privacy policy, deploy workflow
+- Phase (b) v1.1.0: calendars (create up to 3, join by invite link or QR), home screen with countdown, people list, admin tools (make admin, remove, rename, background, reset invite), leave, hand over and delete, full Firestore security rules with 64 emulator tests proving non-members can read nothing
 
 ## Next
-- Phase (b): calendars, invites, security rules and tests
 - Phase (c): availability entry and year view with scoring
 - Phase (d): recommendations and filters
 - Phase (e): overlays and birthdays

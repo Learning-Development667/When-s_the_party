@@ -1,0 +1,140 @@
+import { describe, it, expect } from 'vitest';
+import {
+  statusOn, valueOf, levelOf, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+} from '../../src/lib/scoring.js';
+import { rollingMonths } from '../../src/lib/dates.js';
+
+const members = ['a', 'b', 'c', 'd', 'e'].map((uid) => ({ uid }));
+const SAT = '2027-01-09'; // Saturday
+const TUE = '2027-01-12'; // Tuesday
+
+describe('status and value', () => {
+  it('an explicit day beats a repeating weekday', () => {
+    const av = { days: { [TUE]: 'f' }, repeat: { 2: 'b' } };
+    expect(statusOn(av, TUE)).toBe('f');
+    expect(statusOn(av, '2027-01-19')).toBe('b');
+    expect(statusOn(av, SAT)).toBe('f');
+    expect(statusOn(null, SAT)).toBe('f');
+  });
+  it('free 1, maybe 0.5, busy 0', () => {
+    expect(valueOf('f')).toBe(1);
+    expect(valueOf('m')).toBe(0.5);
+    expect(valueOf('b')).toBe(0);
+  });
+  it('evening only counts as free only when the Evening filter is on', () => {
+    expect(valueOf('e', false)).toBe(0.5);
+    expect(valueOf('e', true)).toBe(1);
+  });
+  it('colour bands', () => {
+    expect(levelOf(100, true)).toBe('best');
+    expect(levelOf(90, false)).toBe('good');
+    expect(levelOf(80, false)).toBe('good');
+    expect(levelOf(79, false)).toBe('ok');
+    expect(levelOf(60, false)).toBe('ok');
+    expect(levelOf(59, false)).toBe('low');
+  });
+});
+
+describe('scoreDay', () => {
+  it('counts members with no dates as free and flags them', () => {
+    const s = scoreDay(members, { a: { days: { [SAT]: 'b' }, repeat: {} } }, SAT);
+    expect(s.pct).toBe(80);
+    expect(s.level).toBe('good');
+    expect(s.busy.map((x) => x.uid)).toEqual(['a']);
+    expect(s.free).toHaveLength(4);
+    expect(s.free.every((x) => x.noDates)).toBe(true);
+  });
+  it('everyone free is 100% and "best"', () => {
+    const s = scoreDay(members, {}, SAT);
+    expect(s.everyoneFree).toBe(true);
+    expect(s.level).toBe('best');
+  });
+  it('a maybe stops it being "everyone free"', () => {
+    const s = scoreDay(members, { a: { days: { [SAT]: 'm' }, repeat: {} } }, SAT);
+    expect(s.pct).toBe(90);
+    expect(s.everyoneFree).toBe(false);
+    expect(s.level).toBe('good');
+  });
+  it('evening only moves from maybe to free with the Evening filter', () => {
+    const av = { a: { days: { [SAT]: 'e' }, repeat: {} } };
+    expect(scoreDay(members, av, SAT).pct).toBe(90);
+    expect(scoreDay(members, av, SAT).maybe).toHaveLength(1);
+    const eve = scoreDay(members, av, SAT, { evening: true });
+    expect(eve.pct).toBe(100);
+    expect(eve.everyoneFree).toBe(true);
+  });
+});
+
+describe('filters', () => {
+  const av = { a: { days: { [SAT]: 'b' }, repeat: {} } };
+  it('weekends only', () => {
+    expect(passesFilters(SAT, scoreDay(members, av, SAT), { ...DEFAULT_FILTERS, weekends: true })).toBe(true);
+    expect(passesFilters(TUE, scoreDay(members, av, TUE), { ...DEFAULT_FILTERS, weekends: true })).toBe(false);
+  });
+  it('date range', () => {
+    const f = { ...DEFAULT_FILTERS, from: '2027-01-10', to: '2027-01-31' };
+    expect(passesFilters(SAT, scoreDay(members, av, SAT), f)).toBe(false);
+    expect(passesFilters(TUE, scoreDay(members, av, TUE), f)).toBe(true);
+  });
+  it('must-have people: only days where they are free', () => {
+    const f = { ...DEFAULT_FILTERS, mustHave: ['a'] };
+    expect(passesFilters(SAT, scoreDay(members, av, SAT), f)).toBe(false);
+    expect(passesFilters(TUE, scoreDay(members, av, TUE), f)).toBe(true);
+  });
+  it('a must-have person who is evening only passes when Evening is on', () => {
+    const eveAv = { a: { days: { [SAT]: 'e' }, repeat: {} } };
+    const f = { ...DEFAULT_FILTERS, mustHave: ['a'] };
+    expect(passesFilters(SAT, scoreDay(members, eveAv, SAT), f)).toBe(false);
+    expect(passesFilters(SAT, scoreDay(members, eveAv, SAT, { evening: true }), { ...f, evening: true })).toBe(true);
+  });
+});
+
+describe('recommendations', () => {
+  const months = rollingMonths('2027-01-01', 3);
+  const days = months.flatMap((m) => m.days);
+  // Everyone is busy every weekday in January; February is wide open.
+  const busyWeekdays = { repeat: { 1: 'b', 2: 'b', 3: 'b', 4: 'b', 5: 'b' }, days: {} };
+  const availability = { a: busyWeekdays, b: busyWeekdays, c: busyWeekdays };
+  for (const d of months[1].days.concat(months[2].days)) {
+    for (const u of ['a', 'b', 'c']) availability[u] = { ...availability[u], days: { ...availability[u].days, [d]: 'f' } };
+  }
+  const { byDay, counted, total } = scoreRange(members, availability, days, DEFAULT_FILTERS, '2027-01-01');
+
+  it('reports how many members the result is based on', () => {
+    expect(counted).toBe(3);
+    expect(total).toBe(5);
+  });
+  it('top dates are the highest scores, never today or the past, max two per week', () => {
+    const top = topDates(byDay, { from: '2027-01-01' });
+    expect(top).toHaveLength(5);
+    expect(top.every((s) => s.pct === 100)).toBe(true);
+    expect(top[0].ymd).toBe('2027-01-02'); // first Saturday
+    const weeks = {};
+    for (const s of top) { const k = s.ymd.slice(0, 8) + Math.floor((+s.ymd.slice(8) + 3) / 7); weeks[k] = (weeks[k] || 0) + 1; }
+    expect(Math.max(...Object.values(weeks))).toBeLessThanOrEqual(2);
+  });
+  it('ranks months by great days', () => {
+    const ranked = bestMonths(months, byDay);
+    expect(ranked[0].key).toBe('2027-03'); // 31 perfect days
+    expect(ranked[1].key).toBe('2027-02');
+    expect(ranked[2].key).toBe('2027-01');
+  });
+  it('filters remove days from recommendations', () => {
+    const r = scoreRange(members, availability, days, { ...DEFAULT_FILTERS, weekends: true }, '2027-01-01');
+    const top = topDates(r.byDay, { from: '2027-01-01', limit: 50, perWeek: 7 });
+    expect(top.every((s) => [0, 6].includes(new Date(s.ymd + 'T12:00:00Z').getUTCDay()))).toBe(true);
+  });
+});
+
+describe('cleaning', () => {
+  it('drops past dates, junk values and pointless overrides', () => {
+    const av = cleanAvailability({
+      days: { '2020-01-01': 'b', '2027-01-09': 'b', '2027-01-10': 'dentist', '2027-01-11': 'f', '2027-01-12': 'f', nope: 'b' },
+      repeat: { 2: 'b', 9: 'b', 3: 'x' },
+    }, '2026-11-28');
+    expect(av.days).toEqual({ '2027-01-09': 'b', '2027-01-12': 'f' });
+    expect(av.repeat).toEqual({ 2: 'b' });
+    expect(hasAnyDates(av)).toBe(true);
+    expect(hasAnyDates({ days: {}, repeat: {} })).toBe(false);
+  });
+});

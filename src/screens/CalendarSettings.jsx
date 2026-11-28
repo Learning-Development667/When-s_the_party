@@ -1,0 +1,139 @@
+import { useEffect, useState } from 'preact/hooks';
+import { Icon } from '../ui/icons.jsx';
+import { Avatar, Sheet, toast, confirmDialog, useAction } from '../ui/kit.jsx';
+import { user } from '../store/session.js';
+import { renameCalendar, setBackground, leaveCalendar, deleteCalendar } from '../store/calendarOps.js';
+import { GRADIENTS, builtinImages, backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
+import { makeBackground, pickImage } from '../lib/images.js';
+import { navigate } from '../router.js';
+import { haptic } from '../lib/util.js';
+
+export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClose, onInvite }) {
+  const me = user.value.uid;
+  const isOwner = cal.ownerId === me;
+  const [name, setName] = useState(cal.name);
+  const [choosingOwner, setChoosingOwner] = useState(false);
+  const [busy, run] = useAction();
+  useEffect(() => { loadBuiltins(); }, []);
+  const members = detail.members.value || [];
+  const others = members.filter((m) => m.uid !== me);
+  const bg = cal.background || {};
+
+  const saveName = () => run(async () => { await renameCalendar(calId, name); toast('Calendar renamed'); });
+  const choose = (background) => run(async () => { haptic(8); await setBackground(calId, background); });
+  const upload = async (capture) => {
+    const file = await pickImage({ capture });
+    if (!file) return;
+    run(async () => {
+      let data;
+      try { data = await makeBackground(file); }
+      catch { toast('That photo couldn\'t be used. Try a different one.', { bad: true }); return; }
+      await setBackground(calId, { type: 'custom', data });
+      toast('Background updated');
+    });
+  };
+
+  const leave = async () => {
+    if (isOwner && others.length === 0) { remove(true); return; }
+    if (isOwner) { setChoosingOwner(true); return; }
+    const ok = await confirmDialog({
+      title: `Leave ${cal.name}?`, danger: true, confirmLabel: 'Leave',
+      body: 'Your dates and votes will be removed from this calendar. You can rejoin later with an invite link.',
+    });
+    if (ok) run(async () => { await leaveCalendar(calId); toast(`You've left ${cal.name}.`); navigate('/', { replace: true }); });
+  };
+  const handOver = (newOwnerId, close) => run(async () => {
+    await leaveCalendar(calId, { newOwnerId });
+    close();
+    toast(`You've left ${cal.name}.`);
+    navigate('/', { replace: true });
+  });
+  const remove = async (alone = false) => {
+    const ok = await confirmDialog({
+      title: `Delete ${cal.name}?`, danger: true, confirmLabel: 'Delete for everyone',
+      body: alone
+        ? 'You\'re the only one here, so leaving deletes the calendar and everything in it. This can\'t be undone.'
+        : 'This deletes the calendar for everyone, including all dates and parties. This can\'t be undone.',
+    });
+    if (ok) run(async () => { await deleteCalendar(calId); toast('Calendar deleted.'); navigate('/', { replace: true }); });
+  };
+
+  return (
+    <Sheet title="Calendar settings" onClose={onClose}>
+      <div class="stack lg">
+        {isAdmin ? (
+          <div class="field">
+            <label for="cs-name">Name</label>
+            <div class="row">
+              <input id="cs-name" class="input" value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} />
+              <button class="btn primary" disabled={busy || !name.trim() || name.trim() === cal.name} onClick={saveName}>Save</button>
+            </div>
+          </div>
+        ) : (
+          <p class="notice">Only admins can change the name, background and invite link.</p>
+        )}
+
+        {isAdmin && (
+          <div class="field">
+            <span class="label" id="bg-label">Background</span>
+            <div class="bg-grid" role="group" aria-labelledby="bg-label">
+              {builtinImages().map((b) => (
+                <button key={b.id} class="bg-swatch" aria-pressed={bg.type === 'builtin' && bg.id === b.id} disabled={busy}
+                  onClick={() => choose({ type: 'builtin', id: b.id })} style={{ background: backgroundCss({ type: 'builtin', id: b.id }) }}>
+                  <span>{b.name}{!b.available ? ' (image coming soon)' : ''}</span>
+                </button>
+              ))}
+              {GRADIENTS.map((g) => (
+                <button key={g.id} class="bg-swatch" aria-pressed={bg.type === 'gradient' && bg.id === g.id} disabled={busy}
+                  onClick={() => choose({ type: 'gradient', id: g.id })} style={{ background: g.css }}>
+                  <span>{g.name}</span>
+                </button>
+              ))}
+              {bg.type === 'custom' && customBg && (
+                <button class="bg-swatch" aria-pressed="true" disabled style={{ background: backgroundCss(bg, customBg) }}><span>Your photo</span></button>
+              )}
+            </div>
+            <div class="row wrap">
+              <button class="btn sm" disabled={busy} onClick={() => upload(false)}><Icon name="image" size={16} /> Upload a photo</button>
+              <button class="btn sm" disabled={busy} onClick={() => upload(true)}><Icon name="camera" size={16} /> Take a photo</button>
+            </div>
+          </div>
+        )}
+
+        <div class="list">
+          <button class="list-item" onClick={() => { onClose(); onInvite(); }}>
+            <Icon name="qr" /><span class="grow label">Invite link and QR code</span><Icon name="chevR" class="chev" />
+          </button>
+          <button class="list-item" disabled={busy} onClick={leave}>
+            <Icon name="logout" /><span class="grow label">Leave calendar</span>
+          </button>
+          {isOwner && (
+            <button class="list-item" disabled={busy} onClick={() => remove(false)} style={{ color: 'var(--danger)' }}>
+              <Icon name="trash" /><span class="grow label">Delete calendar</span>
+            </button>
+          )}
+        </div>
+      </div>
+      {choosingOwner && (
+        <Sheet title="Who takes over?" labelledBy="owner-title" onClose={() => setChoosingOwner(false)}>
+          {(close) => (
+            <div class="stack">
+              <p class="muted">You own this calendar, so someone needs to take over before you leave. They'll become an admin.</p>
+              <ul class="list">
+                {[...others].sort((a, b) => (a.role === 'admin' ? -1 : 1) - (b.role === 'admin' ? -1 : 1)).map((m) => (
+                  <li key={m.uid}>
+                    <button class="list-item" disabled={busy} onClick={() => handOver(m.uid, close)}>
+                      <Avatar name={m.displayName} uid={m.uid} photo={detail.photos.value[m.uid]} size={40} />
+                      <span class="grow label">{m.displayName}</span>
+                      {m.role === 'admin' && <span class="tag">Admin</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Sheet>
+      )}
+    </Sheet>
+  );
+}

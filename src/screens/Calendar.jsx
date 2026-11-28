@@ -1,0 +1,82 @@
+import { useEffect, useState } from 'preact/hooks';
+import { Icon } from '../ui/icons.jsx';
+import { Avatar, Empty, Busy } from '../ui/kit.jsx';
+import { InviteSheet } from '../ui/invite.jsx';
+import { user } from '../store/session.js';
+import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
+import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
+import { navigate, back } from '../router.js';
+import { PeopleTab } from './PeopleTab.jsx';
+import { CalendarSettings } from './CalendarSettings.jsx';
+
+const TABS = [['dates', 'Dates', 'calendar'], ['parties', 'Parties', 'party'], ['people', 'People', 'users']];
+const tabKey = (calId) => `gt.tab.${calId}`;
+
+export function CalendarScreen({ calId }) {
+  const entry = calendars.value[calId];
+  const detail = useCalendarDetail(calId);
+  const [tab, setTabState] = useState(() => { try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; } });
+  const [sheet, setSheet] = useState(null);
+  useEffect(() => { loadBuiltins(); }, []);
+  const setTab = (t) => { setTabState(t); try { sessionStorage.setItem(tabKey(calId), t); } catch { /* ignore */ } };
+
+  if (!myCalendarIds().includes(calId) || (entry && entry.status === 'gone')) {
+    return (
+      <div class="screen"><main class="page">
+        <Empty icon="lock" title="You're not in this calendar"
+          action={<button class="btn primary" onClick={() => navigate('/', { replace: true })}>Back to home</button>}>
+          It may have been deleted, or you might need a fresh invite link.
+        </Empty>
+      </main></div>
+    );
+  }
+  if (!entry || !entry.data) return <div class="screen"><Busy label="Opening calendar" /></div>;
+
+  const cal = entry.data;
+  const members = detail.members.value || [];
+  const me = members.find((m) => m.uid === user.value.uid);
+  const isAdmin = !!me && me.role === 'admin';
+  const photos = detail.photos.value;
+
+  return (
+    <div class="screen">
+      <header class="cal-hero" style={{ background: backgroundCss(cal.background, entry.bg) }}>
+        <div class="cal-hero-shade" aria-hidden="true" />
+        <div class="cal-hero-bar">
+          <button class="icon-btn on-image" aria-label="Back to home" onClick={() => back('/')}><Icon name="back" /></button>
+          <span class="grow" />
+          <button class="icon-btn on-image" aria-label="Invite people" onClick={() => setSheet('invite')}><Icon name="qr" /></button>
+          <button class="icon-btn on-image" aria-label="Calendar settings" onClick={() => setSheet('settings')}><Icon name="settings" /></button>
+        </div>
+        <div class="cal-hero-body">
+          <h1>{cal.name}</h1>
+          <button class="cal-hero-people" onClick={() => setTab('people')} aria-label={`${members.length} members. Show people`}>
+            <span class="avatar-stack">
+              {members.slice(0, 6).map((m) => <Avatar key={m.uid} name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={30} />)}
+            </span>
+            <span>{members.length > 6 ? `+${members.length - 6} more` : members.length === 1 ? 'Just you so far' : `${members.length} people`}</span>
+          </button>
+        </div>
+      </header>
+      <nav class="cal-tabs" aria-label="Calendar sections">
+        <div class="seg" role="tablist">
+          {TABS.map(([id, label, icon]) => (
+            <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="cal-panel" onClick={() => setTab(id)}>
+              <Icon name={icon} size={16} /> {label}
+            </button>
+          ))}
+        </div>
+      </nav>
+      <main class="page wide" id="cal-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {tab === 'dates' && <Empty icon="calendar" title="Dates arrive next">Marking your busy days and the year view land in the next update.</Empty>}
+        {tab === 'parties' && <Empty icon="party" title="Parties are coming">Nominating and voting land in a later update.</Empty>}
+        {tab === 'people' && <PeopleTab calId={calId} cal={cal} detail={detail} isAdmin={isAdmin} onInvite={() => setSheet('invite')} />}
+      </main>
+      {sheet === 'invite' && <InviteSheet calId={calId} cal={cal} isAdmin={isAdmin} onClose={() => setSheet(null)} />}
+      {sheet === 'settings' && (
+        <CalendarSettings calId={calId} cal={cal} customBg={entry.bg} detail={detail} isAdmin={isAdmin}
+          onClose={() => setSheet(null)} onInvite={() => setSheet('invite')} />
+      )}
+    </div>
+  );
+}

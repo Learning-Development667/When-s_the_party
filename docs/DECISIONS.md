@@ -22,3 +22,18 @@ One line per decision: what was decided and why.
 - Birthday is optional at sign up, to keep first run friendly; it is day and month only everywhere.
 - Dark mode is saved on the device (no flash on load) and on the account (follows you between devices).
 - robots.txt blocks search engines: this is a private app for invited friends.
+
+## Phase (b): calendars, invites, security
+- The 3 calendar limit is enforced with three "owner slot" documents per person: a calendar can only be created in the same batch that takes a free slot, so the rules (not the app) stop a fourth.
+- Every calendar has one owner (its creator) who is always an admin. Other admins cannot demote or remove the owner, so a calendar can never be left with nobody in charge.
+- The owner can hand the calendar to another member when leaving (that person becomes admin and owner). A handed-over calendar frees the old owner's slot and does not use one of the new owner's.
+- Only the owner can delete a calendar; other admins can do everything else. Deleting a whole group's plans felt too risky to give to every admin.
+- Invites are a 24 character random token (about 139 bits). The calendar stores the current token and joining is checked against it, so resetting it kills old links at once.
+- Invite documents can be fetched by exact token only and show just the calendar name, so a join screen can say what you are joining.
+- Removing a member also resets the invite link, so they cannot walk straight back in with the old one.
+- An invite opened while signed out is remembered and picked up straight after sign in or sign up.
+- "Join calendar" takes a pasted link. QR codes are scanned with the phone's own camera (in-app scanning isn't available on iPhone).
+- Member names, birthdays and photos are copied into each calendar, so only fellow members can ever read them; the private profile is readable by its owner alone.
+- Photos and backgrounds are base64 in their own documents (photos under 60KB, backgrounds under 450KB of text) so lists stay fast and nothing needs Firebase Storage.
+- Built-in backgrounds: five brand gradients plus any image found in brand/backgrounds. "When's the Party" picks its own built-in automatically and shows the brand gradient until whens-the-party.webp is added.
+- My list of calendars is kept on my private profile and heals itself if I am removed or a calendar is deleted.

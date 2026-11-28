@@ -78,3 +78,26 @@
 .settings-group { margin-top: 22px; }
 .settings-group > h2 { font-size: 16px; margin: 0 4px 8px; }
 .version-line { text-align: center; color: var(--text-2); font-size: 13px; margin-top: 28px; }
+
+/* ---------- Invite ---------- */
+.qr-wrap { display: inline-flex; padding: 12px; background: #fff; border-radius: 22px; box-shadow: var(--shadow-1); margin: 0 auto; }
+.qr { display: block; border-radius: 8px; max-width: 60vw; height: auto; }
+.invite-link { word-break: break-all; background: var(--surface-2); padding: 10px 12px; border-radius: var(--radius-sm); user-select: all; -webkit-user-select: all; }
+
+/* ---------- Calendar screen ---------- */
+.cal-hero { position: relative; min-height: 176px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; padding-top: var(--safe-t); background-size: cover; background-position: center; }
+.cal-hero-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(30,11,58,.35) 0%, rgba(30,11,58,.12) 40%, rgba(30,11,58,.82) 100%); pointer-events: none; }
+.cal-hero-bar { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.cal-hero-body { position: relative; padding: 8px 16px 16px; max-width: 1180px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.cal-hero-body h1 { font-size: clamp(26px, 7vw, 40px); text-shadow: 0 2px 12px rgba(0,0,0,.4); overflow-wrap: anywhere; }
+.cal-hero-people { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-size: 14px; font-weight: 500; align-self: flex-start; min-height: 36px; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
+.cal-hero-people .avatar { box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
+.cal-tabs { position: sticky; top: 0; z-index: 15; padding: 10px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.cal-tabs .seg { max-width: 520px; margin: 0 auto; }
+.offline-banner ~ .screen .cal-hero { padding-top: 0; }
+
+.bg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
+.bg-swatch { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; display: flex; align-items: flex-end; align-self: start; color: #fff; text-align: left; background-size: cover; background-position: center; transition: transform .15s var(--ease); }
+.bg-swatch span { position: relative; width: 100%; padding: 14px 8px 6px; font-size: 12px; font-weight: 700; line-height: 1.2; background: linear-gradient(180deg, transparent, rgba(30,11,58,.75)); }
+.bg-swatch[aria-pressed="true"] { outline: 3px solid var(--pink); outline-offset: 2px; }
+.bg-swatch:active { transform: scale(.96); }

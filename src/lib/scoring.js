@@ -1,0 +1,151 @@
+// How availability becomes a score. Pure functions, covered by unit tests.
+import { dowOf, isWeekend, addDays, todayYmd } from './dates.js';
+
+/** b = busy, m = maybe, e = evening only free, f = free (only stored to override a repeating day). */
+export const STATUSES = ['b', 'm', 'e'];
+export const STATUS_LABEL = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free' };
+
+/** Keeps only valid entries and drops dates that have passed. */
+export function cleanAvailability(av, today = todayYmd()) {
+  const days = {};
+  const repeat = {};
+  const src = av || {};
+  const keepFrom = addDays(today, -1);
+  for (const [k, v] of Object.entries(src.days || {})) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm' || v === 'e' || v === 'f')) days[k] = v;
+  }
+  for (const [k, v] of Object.entries(src.repeat || {})) {
+    if (/^[0-6]$/.test(k) && STATUSES.includes(v)) repeat[k] = v;
+  }
+  // An "f" override is only meaningful on a day that repeats.
+  for (const [k, v] of Object.entries(days)) {
+    if (v === 'f' && !repeat[String(dowOf(k))]) delete days[k];
+  }
+  return { days, repeat };
+}
+
+export function hasAnyDates(av) {
+  if (!av) return false;
+  return Object.keys(av.days || {}).length > 0 || Object.keys(av.repeat || {}).length > 0;
+}
+
+/** A member's status on a date: an explicit day wins over a repeating weekday. */
+export function statusOn(av, ymd) {
+  if (!av) return 'f';
+  const explicit = av.days && av.days[ymd];
+  if (explicit) return explicit;
+  const rep = av.repeat && av.repeat[String(dowOf(ymd))];
+  return rep || 'f';
+}
+
+/** free 1, maybe 0.5, busy 0. Evening only is 1 with the Evening filter on, otherwise 0.5. */
+export function valueOf(status, evening = false) {
+  if (status === 'b') return 0;
+  if (status === 'm') return 0.5;
+  if (status === 'e') return evening ? 1 : 0.5;
+  return 1;
+}
+
+/** best = everyone free, good = 80%+, ok = 60 to 79%, low = under 60% */
+export function levelOf(pct, everyoneFree) {
+  if (everyoneFree) return 'best';
+  if (pct >= 80) return 'good';
+  if (pct >= 60) return 'ok';
+  return 'low';
+}
+export const LEVEL_LABEL = { best: 'Everyone free', good: 'Most are free', ok: 'Some are free', low: 'Not recommended' };
+
+/**
+ * Scores one day.
+ * members: [{ uid, ... }], availability: { uid: { days, repeat } }
+ */
+export function scoreDay(members, availability, ymd, { evening = false } = {}) {
+  const free = []; const maybe = []; const busy = [];
+  let total = 0;
+  for (const m of members) {
+    const av = availability ? availability[m.uid] : null;
+    const status = statusOn(av, ymd);
+    const value = valueOf(status, evening);
+    total += value;
+    const entry = { uid: m.uid, status, noDates: !hasAnyDates(av) };
+    if (value === 1) free.push(entry); else if (value === 0) busy.push(entry); else maybe.push(entry);
+  }
+  const count = members.length;
+  const pct = count ? Math.round((total / count) * 100) : 0;
+  const everyoneFree = count > 0 && free.length === count;
+  return { ymd, total, count, pct, everyoneFree, level: levelOf(pct, everyoneFree), free, maybe, busy };
+}
+
+export const DEFAULT_FILTERS = { weekends: false, from: '', to: '', evening: false, mustHave: [] };
+export function activeFilterCount(f) {
+  return (f.weekends ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.evening ? 1 : 0) + (f.mustHave && f.mustHave.length ? 1 : 0);
+}
+
+/** Does this day survive the filters? `score` is the day's scoreDay result. */
+export function passesFilters(ymd, score, filters) {
+  const f = filters || DEFAULT_FILTERS;
+  if (f.weekends && !isWeekend(ymd)) return false;
+  if (f.from && ymd < f.from) return false;
+  if (f.to && ymd > f.to) return false;
+  if (f.mustHave && f.mustHave.length) {
+    const freeIds = new Set(score.free.map((x) => x.uid));
+    for (const id of f.mustHave) {
+      // Someone who has left the calendar no longer blocks anything.
+      const known = freeIds.has(id) || score.maybe.some((x) => x.uid === id) || score.busy.some((x) => x.uid === id);
+      if (known && !freeIds.has(id)) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Scores every day in `days` (from today onwards) and applies the filters.
+ * Returns { byDay: { ymd: score & { pass } }, counted, total }.
+ */
+export function scoreRange(members, availability, days, filters = DEFAULT_FILTERS, today = todayYmd()) {
+  const byDay = {};
+  for (const ymd of days) {
+    const s = scoreDay(members, availability, ymd, { evening: !!filters.evening });
+    s.past = ymd < today;
+    s.pass = !s.past && passesFilters(ymd, s, filters);
+    byDay[ymd] = s;
+  }
+  const counted = members.filter((m) => hasAnyDates(availability ? availability[m.uid] : null)).length;
+  return { byDay, counted, total: members.length };
+}
+
+const weekKey = (ymd) => addDays(ymd, -((dowOf(ymd) + 6) % 7));
+/** Friday and the weekend win ties: they are when parties happen. */
+const dayAppeal = (ymd) => { const w = dowOf(ymd); return w === 6 ? 3 : w === 5 ? 2 : w === 0 ? 1 : 0; };
+
+/** The best dates: highest score first, then party-friendly days, then soonest. No more than two from one week. */
+export function topDates(byDay, { limit = 5, perWeek = 2, from = todayYmd() } = {}) {
+  const ranked = Object.values(byDay)
+    .filter((s) => s.pass && s.ymd > from && s.count > 0)
+    .sort((a, b) => b.pct - a.pct || dayAppeal(b.ymd) - dayAppeal(a.ymd) || (a.ymd < b.ymd ? -1 : 1));
+  const out = []; const weeks = {};
+  for (const s of ranked) {
+    const wk = weekKey(s.ymd);
+    if ((weeks[wk] || 0) >= perWeek) continue;
+    weeks[wk] = (weeks[wk] || 0) + 1;
+    out.push(s);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** Months ranked by how many great days they have. */
+export function bestMonths(months, byDay, { limit = 12 } = {}) {
+  const rows = months.map((month) => {
+    let best = 0; let good = 0; let sum = 0; let n = 0;
+    for (const ymd of month.days) {
+      const s = byDay[ymd];
+      if (!s || !s.pass) continue;
+      n += 1; sum += s.pct;
+      if (s.level === 'best') best += 1; else if (s.level === 'good') good += 1;
+    }
+    return { key: month.key, name: month.name, y: month.y, m: month.m, best, good, days: n, avg: n ? Math.round(sum / n) : 0 };
+  }).filter((r) => r.days > 0);
+  rows.sort((a, b) => (b.best + b.good) - (a.best + a.good) || b.best - a.best || b.avg - a.avg || (a.key < b.key ? -1 : 1));
+  return rows.slice(0, limit);
+}

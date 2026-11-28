@@ -9,6 +9,8 @@ import { ProfileSetup } from './screens/ProfileSetup.jsx';
 import { Home } from './screens/Home.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Privacy } from './screens/Privacy.jsx';
+import { Join } from './screens/Join.jsx';
+import { CalendarScreen } from './screens/Calendar.jsx';
 
 export const online = signal(navigator.onLine !== false);
 window.addEventListener('online', () => { online.value = true; });
@@ -32,8 +34,13 @@ function Screen() {
   }
   if (profile.value === undefined) return null;
   if (profile.value === null || !profile.value.displayName) return <ProfileSetup />;
+  // An invite opened before signing in is picked up again here.
+  const waiting = pendingJoin.get();
+  if (waiting && r.name !== 'join') return <Join token={waiting} onDone={pendingJoin.clear} />;
   switch (r.name) {
     case 'home': return <Home />;
+    case 'join': return <Join key={r.params.token} token={r.params.token} onDone={pendingJoin.clear} />;
+    case 'calendar': return <CalendarScreen key={r.params.calId} calId={r.params.calId} />;
     case 'settings': return <Settings />;
     default:
       return (

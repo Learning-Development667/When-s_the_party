@@ -1,11 +1,324 @@
 rules_version = '2';
+
+// The Get Together: security rules.
+//
+// Principles
+//  1. Nothing is readable or writable unless a rule below says so.
+//  2. A calendar is only visible to its members. Membership is the member
+//     document at calendars/{calId}/members/{uid}.
+//  3. Limits (3 calendars per person, one vote each, day and month only for
+//     birthdays) are enforced here, not just in the app.
+//
+// Proved by the emulator tests in tests/rules.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Phase (a): only my own private profile. Calendars arrive in phase (b).
+
+    /* ---------- Helpers ---------- */
+
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+
+    function calPath(calId) { return /databases/$(database)/documents/calendars/$(calId); }
+    function memberPath(calId, uid) { return /databases/$(database)/documents/calendars/$(calId)/members/$(uid); }
+    function slotPath(uid, slot) { return /databases/$(database)/documents/users/$(uid)/owned/$(slot); }
+
+    function isMember(calId) { return signedIn() && exists(memberPath(calId, me())); }
+    function isAdmin(calId) { return isMember(calId) && get(memberPath(calId, me())).data.role == 'admin'; }
+    // True once this batch has finished (used when a batch creates my membership and other docs together).
+    function willBeMember(calId) { return signedIn() && existsAfter(memberPath(calId, me())); }
+    function willBeAdmin(calId) { return willBeMember(calId) && getAfter(memberPath(calId, me())).data.role == 'admin'; }
+
+    // Birthdays are day and month only. Any other key (such as a year) is rejected.
+    function validBirthday(b) {
+      return b == null || (
+        b is map && b.keys().hasOnly(['d', 'm']) && b.keys().hasAll(['d', 'm'])
+        && b.d is int && b.d >= 1 && b.d <= 31
+        && b.m is int && b.m >= 1 && b.m <= 12
+      );
+    }
+
+    // Dates only ever hold a one letter status. There is no field for a reason.
+    function validAvailability(d) {
+      return d.keys().hasOnly(['days', 'repeat', 'updatedAt'])
+        && d.days is map && d.days.size() <= 800
+        && d.repeat is map && d.repeat.size() <= 7 && d.repeat.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6']);
+    }
+
+    function validPhoto(d) {
+      return d.keys().hasOnly(['data', 'updatedAt']) && d.data is string
+        && d.data.size() < 60000 && d.data.matches('^data:image/(webp|jpeg|png);base64,.*');
+    }
+
+    /* ---------- My private account ---------- */
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      function isOwner() { return signedIn() && me() == userId; }
+      function validUser(d) {
+        return d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
+          && validBirthday(d.get('birthday', null))
+          && d.calendarIds is list && d.calendarIds.size() <= 2000
+          && d.get('fcmTokens', {}) is map && d.get('fcmTokens', {}).size() <= 12;
+      }
+
+      allow get: if isOwner();
+      allow list: if false;
+      allow create: if isOwner() && validUser(request.resource.data);
+      allow update: if isOwner() && validUser(request.resource.data);
+      allow delete: if isOwner();
+
+      // My photo and the master copy of my dates.
       match /private/{docId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner();
+        allow create, update: if isOwner() && (
+          (docId == 'photo' && validPhoto(request.resource.data))
+          || (docId == 'availability' && validAvailability(request.resource.data))
+        );
+      }
+
+      // One slot per calendar I own. There are only three slots, so I can only
+      // own three calendars. A slot can only be made together with its brand
+      // new calendar, and only freed once that calendar is gone or handed over.
+      match /owned/{slot} {
+        allow read: if isOwner();
+        allow create: if isOwner()
+          && slot in ['1', '2', '3']
+          && request.resource.data.keys().hasOnly(['calId']) && request.resource.data.calId is string
+          && !exists(calPath(request.resource.data.calId))
+          && getAfter(calPath(request.resource.data.calId)).data.ownerId == me()
+          && getAfter(calPath(request.resource.data.calId)).data.ownerSlot == slot;
+        allow update: if false;
+        allow delete: if isOwner() && (
+          !existsAfter(calPath(resource.data.calId))
+          || getAfter(calPath(resource.data.calId)).data.ownerId != me()
+        );
+      }
+    }
+
+    /* ---------- Shared reference data (F1, bank holidays) ---------- */
+
+    match /public/{docId} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    /* ---------- Invites ---------- */
+
+    // An invite can only be fetched by someone who already knows the token.
+    // It can never be listed. Joining is checked against the calendar's
+    // current token, so an old invite stops working the moment it is reset.
+    match /invites/{token} {
+      function validInvite(d) {
+        return d.keys().hasOnly(['calId', 'calName', 'createdAt'])
+          && d.calId is string && d.calName is string && d.calName.size() <= 60
+          && willBeAdmin(d.calId)
+          && getAfter(calPath(d.calId)).data.inviteToken == token;
+      }
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if signedIn() && validInvite(request.resource.data);
+      allow update: if signedIn() && validInvite(request.resource.data) && request.resource.data.calId == resource.data.calId;
+      allow delete: if isAdmin(resource.data.calId);
+    }
+
+    /* ---------- Notification requests ---------- */
+
+    // The app asks for a push to be sent. Only the scheduled job reads these.
+    match /outbox/{id} {
+      allow read, update, delete: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['type', 'calId', 'partyId', 'by', 'at'])
+        && request.resource.data.by == me()
+        && request.resource.data.at == request.time
+        && request.resource.data.type in ['party_nominated', 'party_confirmed', 'party_updated']
+        && request.resource.data.calId is string && request.resource.data.partyId is string
+        && isMember(request.resource.data.calId);
+    }
+
+    /* ---------- Calendars ---------- */
+
+    match /calendars/{calId} {
+      function validCalendar(d) {
+        return d.keys().hasOnly(['name', 'ownerId', 'ownerSlot', 'createdAt', 'updatedAt', 'inviteToken', 'background'])
+          && d.name is string && d.name.size() >= 1 && d.name.size() <= 60
+          && d.ownerId is string
+          && d.inviteToken is string && d.inviteToken.size() >= 20 && d.inviteToken.size() <= 64
+          && d.background is map && d.background.keys().hasOnly(['type', 'id', 'v'])
+          && d.background.type in ['gradient', 'builtin', 'custom'];
+      }
+
+      allow get: if isMember(calId);
+      allow list: if false;
+
+      // Creating a calendar must, in the same batch, take one of my three
+      // owner slots and make me its first admin.
+      allow create: if signedIn()
+        && validCalendar(request.resource.data)
+        && request.resource.data.ownerId == me()
+        && request.resource.data.ownerSlot in ['1', '2', '3']
+        && !exists(slotPath(me(), request.resource.data.ownerSlot))
+        && getAfter(slotPath(me(), request.resource.data.ownerSlot)).data.calId == calId
+        && willBeAdmin(calId);
+
+      // Admins can rename, change the background and reset the invite.
+      // Only the owner can hand the calendar to another admin.
+      allow update: if isAdmin(calId)
+        && validCalendar(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (request.resource.data.ownerId == resource.data.ownerId && request.resource.data.ownerSlot == resource.data.ownerSlot)
+          || (
+            resource.data.ownerId == me()
+            && request.resource.data.ownerId != me()
+            && request.resource.data.ownerSlot == ''
+            && getAfter(memberPath(calId, request.resource.data.ownerId)).data.role == 'admin'
+          )
+        );
+
+      allow delete: if isAdmin(calId) && resource.data.ownerId == me();
+
+      /* ----- Members ----- */
+      match /members/{memberId} {
+        function validMember(d) {
+          return d.keys().hasOnly(['uid', 'displayName', 'photoV', 'birthday', 'role', 'joinedAt', 'inviteToken', 'hasDates', 'datesUpdatedAt'])
+            && d.uid == memberId
+            && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
+            && validBirthday(d.get('birthday', null))
+            && d.role in ['admin', 'member']
+            && d.get('photoV', 0) is number
+            && d.get('hasDates', false) is bool;
+        }
+        function ownerId() { return get(calPath(calId)).data.ownerId; }
+
+        allow read: if isMember(calId);
+
+        allow create: if signedIn() && memberId == me() && validMember(request.resource.data) && (
+          // Joining with the calendar's current invite token.
+          (
+            request.resource.data.role == 'member'
+            && request.resource.data.inviteToken is string
+            && request.resource.data.inviteToken == get(calPath(calId)).data.inviteToken
+          )
+          // Or I am creating the calendar in this same batch.
+          || (
+            request.resource.data.role == 'admin'
+            && !exists(calPath(calId))
+            && getAfter(calPath(calId)).data.ownerId == me()
+          )
+        );
+
+        allow update: if isMember(calId) && validMember(request.resource.data)
+          && request.resource.data.joinedAt == resource.data.joinedAt
+          && (
+            // I can update my own profile copy, but never my role.
+            (
+              memberId == me()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoV', 'birthday', 'hasDates', 'datesUpdatedAt'])
+            )
+            // Admins can change roles (but not the owner's).
+            || (
+              isAdmin(calId)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+              && memberId != ownerId()
+            )
+          );
+
+        allow delete: if signedIn() && (
+          // Leaving. The owner must hand over or delete the calendar in the same batch.
+          (
+            memberId == me()
+            && (
+              !exists(calPath(calId))
+              || ownerId() != me()
+              || !existsAfter(calPath(calId))
+              || getAfter(calPath(calId)).data.ownerId != me()
+            )
+          )
+          // Admins can remove anyone except the owner.
+          || (memberId != me() && isAdmin(calId) && memberId != ownerId())
+        );
+      }
+
+      /* ----- Profile photo copies ----- */
+      match /photos/{memberId} {
+        allow read: if isMember(calId);
+        allow create, update: if signedIn() && memberId == me() && willBeMember(calId) && validPhoto(request.resource.data);
+        allow delete: if signedIn() && (memberId == me() || isAdmin(calId));
+      }
+
+      /* ----- Availability ----- */
+      match /availability/{memberId} {
+        allow read: if isMember(calId);
+        allow create, update: if signedIn() && memberId == me() && willBeMember(calId) && validAvailability(request.resource.data);
+        allow delete: if signedIn() && (memberId == me() || isAdmin(calId));
+      }
+
+      /* ----- Background image ----- */
+      match /assets/{assetId} {
+        allow read: if isMember(calId);
+        allow create, update: if isAdmin(calId) && assetId == 'background'
+          && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+          && request.resource.data.data is string && request.resource.data.data.size() < 450000
+          && request.resource.data.data.matches('^data:image/(webp|jpeg|png);base64,.*');
+        allow delete: if isAdmin(calId);
+      }
+
+      /* ----- Parties and votes ----- */
+      match /parties/{partyId} {
+        function validParty(d) {
+          return d.keys().hasOnly(['title', 'date', 'time', 'place', 'details', 'voteDeadline', 'status', 'createdBy', 'createdAt', 'updatedAt', 'confirmedBy', 'confirmedAt', 'votes'])
+            && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
+            && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+            && d.time is string && (d.time == '' || d.time.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'))
+            && d.place is string && d.place.size() <= 120
+            && d.details is string && d.details.size() <= 2000
+            && d.voteDeadline is timestamp
+            && d.status in ['proposed', 'confirmed']
+            && d.votes is map && d.votes.size() <= 500;
+        }
+        // I may only ever touch my own entry in the votes map.
+        function onlyMyVoteChanged() {
+          return request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()]);
+        }
+        function myVoteValid() {
+          return !(me() in request.resource.data.votes)
+            || request.resource.data.votes[me()] in ['going', 'maybe', 'cant'];
+        }
+
+        allow read: if isMember(calId);
+
+        allow create: if isMember(calId)
+          && validParty(request.resource.data)
+          && request.resource.data.createdBy == me()
+          && request.resource.data.status == 'proposed'
+          && request.resource.data.get('confirmedBy', null) == null
+          && request.resource.data.votes.keys().hasOnly([me()])
+          && myVoteValid();
+
+        allow update: if isMember(calId)
+          && validParty(request.resource.data)
+          && request.resource.data.createdAt == resource.data.createdAt
+          && onlyMyVoteChanged() && myVoteValid()
+          && (
+            // Voting: only the votes map changes, and only before the deadline
+            // (removing my vote is always allowed).
+            (
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])
+              && (!(me() in request.resource.data.votes) || request.time < resource.data.voteDeadline)
+            )
+            // The organiser or an admin can edit and confirm.
+            || (
+              (resource.data.createdBy == me() || isAdmin(calId))
+              && (
+                request.resource.data.createdBy == resource.data.createdBy
+                // An organiser who leaves can take their name off the party.
+                || (resource.data.createdBy == me() && request.resource.data.createdBy == null)
+              )
+              && (!(me() in request.resource.data.votes) || request.resource.data.votes[me()] == resource.data.votes.get(me(), null) || request.time < resource.data.voteDeadline)
+            )
+          );
+
+        allow delete: if isMember(calId) && (resource.data.createdBy == me() || isAdmin(calId));
       }
     }
   }

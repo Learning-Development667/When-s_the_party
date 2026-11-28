@@ -4,7 +4,7 @@ App by Mark 1 Apps. Tagline: "Find the date. Throw the party."
 
 ## Rules
 - **Icon and loading screen use the 3D (embossed) calendar.** Everything inside the app (headings, buttons, cards) is **flat**. Never emboss text.
-- The wordmark is always **flat**: "THE" small and spaced, "GET" on its own line, "TOGETHER" with "TOGET" purple and "HER" pink.
+- The wordmark is always **flat**: "THE" small and spaced, "GET" on its own line, "TOGETHER" all in pink (#FF3D8B). Never split TOGETHER into two colours: "HER" on its own reads as "GET HER" (Mark's call, v1.11.11).
 - Use `wordmark-on-light` on light backgrounds and `wordmark-on-dark` on dark ones. Don't recolour or stretch either.
 - Wordmark SVGs have the lettering converted to shapes, so they don't need fonts installed.
 

@@ -198,3 +198,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - iPhone Duo screen sizes in the sweep are estimates from Apple's published resolutions, until a simulator for it is available on GitHub's Macs.
 - Calendar links can now open a particular tab or view (?tab=, ?mode=mine, ?zoom=, ?day=), which the simulator check uses and which can be used in notifications later.
 - A test-only sign in (?demo=) exists only in builds made with VITE_DEMO_SIGNIN=1 and only talks to the local emulators. The real website build doesn't contain it (checked).
+
+## Wordmark colours (v1.11.11)
+- "TOGETHER" is now all pink. With "HER" alone in pink, the logo could read "GET HER", which Mark rightly said looked creepy. All pink keeps the party feel, keeps it one word, and still contrasts with the purple "THE" and white (or night) "GET".
+- Changed everywhere it appears: the animated loading screen, sign in, the home page header, the logo files (SVG and PNG) and the iPhone startup pictures.

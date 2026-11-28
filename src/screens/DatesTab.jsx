@@ -17,9 +17,9 @@ import { isNative, readPhoneCalendar } from '../native.js';
 import { navigate } from '../router.js';
 import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
-const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['e', 'Evening', 'Evening only free'], ['clear', 'Free', 'Free']];
+const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['clear', 'Free', 'Free']];
 // When someone marks the days they're free, Free comes first.
-const FREE_BRUSHES = [['clear', 'Free', 'Free'], ['e', 'Evening', 'Evening only free'], ['m', 'Maybe', 'Maybe'], ['b', 'Busy', 'Busy']];
+const FREE_BRUSHES = [['clear', 'Free', 'Free'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['m', 'Maybe', 'Maybe'], ['b', 'Busy', 'Busy']];
 const brushesFor = (way) => (way === 'free' ? FREE_BRUSHES : BRUSHES);
 
 /** My dates: edits are kept locally and saved a moment after the last change. */
@@ -444,7 +444,7 @@ function ImportSheet({ today, last, draft, onApply, onClose }) {
             <div class="list">
               {row('allDay', 'All-day events', 'Marked as Busy', found.allDay.length)}
               {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', found.evening.length)}
-              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as Evening only free', found.daytime.length)}
+              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as PM free', found.daytime.length)}
             </div>
             <p class="small muted">Days you've already marked yourself are left as they are. You can import again whenever your calendar changes.</p>
           </div>
@@ -508,7 +508,7 @@ function RepeatSheet({ draft, setDraft, way, onClose }) {
   );
 }
 
-const STATUS_NAME = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free' };
+const STATUS_NAME = { b: 'Busy', m: 'Maybe', e: 'PM free', a: 'AM free', f: 'Free' };
 
 /** The dates of a weekday from 4 weeks ago to 12 weeks ahead, to start a cycle on. */
 function weekdayDates(dow) {
@@ -523,7 +523,7 @@ function RepeatRow({ dow, draft, setDraft, free }) {
   const every = draft.repeat && draft.repeat[String(dow)];
   const status = c ? c.s : (every || '');
   const blankName = free ? 'busy' : 'free';
-  const options = free ? [['', 'Busy'], ['f', 'Free'], ['e', 'Evening only'], ['m', 'Maybe']] : [['', 'Free'], ['b', 'Busy'], ['m', 'Maybe'], ['e', 'Evening only']];
+  const options = free ? [['', 'Busy'], ['f', 'Free'], ['a', 'AM free'], ['e', 'PM free'], ['m', 'Maybe']] : [['', 'Free'], ['b', 'Busy'], ['m', 'Maybe'], ['a', 'AM free'], ['e', 'PM free']];
   const dates = weekdayDates(dow);
   const nextDate = dates[4];
   const changeStatus = (v) => {
@@ -603,7 +603,8 @@ function Who({ title, kind, entries, byUid, photos, evening, party }) {
           const vote = party && party.status === 'confirmed' && party.votes ? party.votes[e.uid] : null;
           if (kind !== 'free' && (vote === 'going' || vote === 'maybe')) note = `${vote === 'going' ? 'Going' : 'Might go'} to ${party.title}`;
           else if (e.noDates && kind === 'free') note = 'Hasn\'t added any dates yet';
-          else if (e.status === 'e') note = evening ? 'Evening only (counted as free)' : 'Evening only';
+          else if (e.status === 'e') note = evening ? 'Free in the afternoon and evening (counted as free)' : 'Free in the afternoon and evening only';
+          else if (e.status === 'a') note = evening ? 'Free in the morning only (busy in the evening)' : 'Free in the morning only';
           return (
             <li key={e.uid} class="who-row">
               <Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={36} />

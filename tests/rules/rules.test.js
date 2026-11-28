@@ -238,6 +238,11 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: 'Off to Spain' }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: true }));
   });
+  it('half days are a status letter too', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: { '2027-01-01': 'a', '2027-01-02': 'e' }, repeat: { 3: 'a' }, cycle: { 2: { s: 'a', on: 1, off: 1, from: '2026-12-01' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: { '2027-01-01': 'am' }, repeat: {} }));
+  });
   it('a repeating cycle is only a status, two week counts and a start date', async () => {
     const db = as('bob');
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 3, off: 1, from: '2026-12-01' } } }));

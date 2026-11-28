@@ -105,7 +105,7 @@ export function FilterSheet({ filters, setFilters, members, photos, minDate, max
             <Switch checked={filters.weekends} onChange={(v) => setFilters({ ...filters, weekends: v })} label="Weekends only" />
           </label>
           <label class="list-item">
-            <span class="grow"><span class="label">Evening</span><span class="sub" style={{ display: 'block' }}>Planning an evening do? Count "Evening only" people as free</span></span>
+            <span class="grow"><span class="label">Evening</span><span class="sub" style={{ display: 'block' }}>Planning an evening do? Count people who are free in the afternoon and evening (PM free) as free</span></span>
             <Switch checked={filters.evening} onChange={(v) => setFilters({ ...filters, evening: v })} label="Evening" />
           </label>
         </div>

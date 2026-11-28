@@ -282,3 +282,8 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Christmas Day is both a bank holiday and a special day: it shows once.
 - Bug fixed: when the weekly job hasn't yet saved F1 and bank holiday data to Firebase, the app is meant to fetch it directly, but on a phone that had visited before it never did (Firestore doesn't send a second "from the server" answer for a missing document). It now always falls back.
 - Home: calendar names sit at the top of their cards (Mark's call), with the shading moved to the top so they stay readable on photos.
+
+## Half days: AM free and PM free (v1.11.34)
+- Mark: a day where you're free in the morning should be split into triangles showing AM free or busy and PM free or busy. Two half-day statuses now: AM free (new, "a": free in the morning only) and PM free (the old "Evening only", "e": free in the afternoon and evening). A half day is split corner to corner: top left is the morning, bottom right the afternoon and evening, green for free and pink for busy, on the calendar, the brush buttons and the repeat preview. Five brushes: Busy, Maybe, AM free, PM free, Free (Free first when marking free days). Half days work in repeats and cycles too.
+- Scoring: a half day counts as half. With the Evening filter on (planning an evening do), PM free counts as free and AM free as busy.
+- Security rules accept the new letter "a" in dates, repeats and cycles (tested). Privacy page and filter wording updated.

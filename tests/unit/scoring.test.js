@@ -326,3 +326,19 @@ describe('repeating cycles (busy 3 weeks, free the 4th)', () => {
     expect(setMarkingMode(av, 'busy').cycle).toBeUndefined();
   });
 });
+
+describe('half days (AM free, PM free)', () => {
+  it('count as half, and the Evening filter treats them sensibly', () => {
+    expect(valueOf('a')).toBe(0.5);
+    expect(valueOf('e')).toBe(0.5);
+    expect(valueOf('e', true)).toBe(1);
+    expect(valueOf('a', true)).toBe(0);
+  });
+  it('can be marked, repeated and kept by cleaning', () => {
+    let av = applyBrush({ days: {}, repeat: {}, auto: {} }, '2030-01-04', 'a');
+    av = setRepeat(av, 2, 'a');
+    const clean = cleanAvailability(av, '2030-01-01');
+    expect(clean.days['2030-01-04']).toBe('a');
+    expect(clean.repeat['2']).toBe('a');
+  });
+});

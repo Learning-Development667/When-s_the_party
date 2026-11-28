@@ -71,7 +71,9 @@ button.yg-cell:active { transform: scale(.9); }
 /* My dates */
 .my-b { background: var(--pink); color: #1E0B3A; }
 .my-m { background: var(--sun) repeating-linear-gradient(135deg, transparent 0 4px, rgba(30,11,58,.16) 4px 6px); color: #1E0B3A; }
-.my-e { background: var(--purple); color: #fff; box-shadow: inset 0 -4px 0 var(--sun); }
+/* Half days: split corner to corner. Top left is the morning, bottom right the afternoon and evening. Green free, pink busy. */
+.my-e { background: linear-gradient(135deg, var(--pink) 0 49.5%, var(--mint) 50.5% 100%); color: #1E0B3A; }
+.my-a { background: linear-gradient(135deg, var(--mint) 0 49.5%, var(--pink) 50.5% 100%); color: #1E0B3A; }
 .yg-cell.rep { box-shadow: inset 0 0 0 2px rgba(30,11,58,.55); }
 /* Marking free days: a free day is mint, a blank day (counted as busy) is faded and faintly striped. */
 .my-yes { background: var(--mint); color: #1E0B3A; }
@@ -102,11 +104,12 @@ button.yg-cell:active { transform: scale(.9); }
 /* Brush dock (My dates) */
 .dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; padding: 10px 12px calc(10px + var(--safe-b)); background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line); animation: sheetIn .3s var(--ease) backwards; }
 .dock-inner { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
-.brushes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.brushes { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
 .brush { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 54px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--line); font-size: 12px; font-weight: 700; color: var(--text); padding: 4px 2px; }
 .brush .sw { width: 22px; height: 22px; border-radius: 7px; display: block; }
 .brush .sw.my-f { background: var(--mint); box-shadow: none; }
-.brush .sw.my-e { background: var(--purple); box-shadow: inset 0 -4px 0 var(--sun); }
+.brush .sw.my-e { background: linear-gradient(135deg, var(--pink) 0 49.5%, var(--mint) 50.5% 100%); }
+.brush .sw.my-a { background: linear-gradient(135deg, var(--mint) 0 49.5%, var(--pink) 50.5% 100%); }
 .brush[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--purple); background: var(--surface-2); }
 .dock-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .dock-tools { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
@@ -230,7 +233,8 @@ input[type="date"].input { min-width: 0; }
 .repeat-preview li b { display: block; font-size: 12px; color: inherit; }
 .repeat-preview li.on.my-b { background: var(--pink); color: #1E0B3A; }
 .repeat-preview li.on.my-m { background: var(--sun); color: #1E0B3A; }
-.repeat-preview li.on.my-e { background: var(--purple); color: #fff; }
+.repeat-preview li.on.my-e { background: linear-gradient(135deg, var(--pink) 0 49.5%, var(--mint) 50.5% 100%); color: #1E0B3A; }
+.repeat-preview li.on.my-a { background: linear-gradient(135deg, var(--mint) 0 49.5%, var(--pink) 50.5% 100%); color: #1E0B3A; }
 .repeat-preview li.on.my-yes { background: var(--mint); color: #1E0B3A; }
 .repeat-preview li.soft-free { background: color-mix(in srgb, var(--mint) 38%, var(--cell)); color: #1E0B3A; }
 

@@ -212,7 +212,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       if (!(mine.days && mine.days[ymd]) && status !== blank && !blankBusy) cls += ' rep';
     } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';
     const partyDay = mode === 'mine' && !past && isAutoDay(mine, ymd);
-    const label = mode === 'mine' && status !== blank ? (partyDay ? 'Party' : status === 'e' ? 'Eve' : STATUS_LABEL[status]) : null;
+    const label = mode === 'mine' && status !== blank ? (partyDay ? 'Party' : STATUS_LABEL[status]) : null;
     if (ymd === today) cls += ' today';
     if (party) cls += party.status === 'confirmed' ? ' has-party' : ' has-vote';
     if (selMin && ymd >= selMin && ymd <= selMax) cls += ' sel';

@@ -63,7 +63,7 @@ service cloud.firestore {
     // A repeating cycle on a weekday: status letter, weeks on, weeks off, start date. Nothing else.
     function validCycle(c) {
       return c is map && c.keys().hasOnly(['s', 'on', 'off', 'from']) && c.keys().hasAll(['s', 'on', 'off', 'from'])
-        && c.s in ['b', 'm', 'e', 'f']
+        && c.s in ['b', 'm', 'e', 'a', 'f']
         && c.on is int && c.on >= 1 && c.on <= 12
         && c.off is int && c.off >= 1 && c.off <= 12
         && c.from is string && c.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
@@ -82,11 +82,11 @@ service cloud.firestore {
         && d.get('mode', 'busy') in ['busy', 'free']
         && validAuto(d.get('auto', {}))
         && d.days is map && d.days.size() <= 420
-        && d.days.values().hasOnly(['b', 'm', 'e', 'f'])
+        && d.days.values().hasOnly(['b', 'm', 'e', 'a', 'f'])
         && d.days.keys().join('').size() == d.days.size() * 10
         && d.days.keys().join('').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})*$')
         && d.repeat is map && d.repeat.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
-        && d.repeat.values().hasOnly(['b', 'm', 'e', 'f'])
+        && d.repeat.values().hasOnly(['b', 'm', 'e', 'a', 'f'])
         && timeOrNull(d.get('updatedAt', null));
     }
 

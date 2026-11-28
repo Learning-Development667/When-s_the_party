@@ -17,7 +17,7 @@ export function Privacy() {
         <ul>
           <li><strong>Your account:</strong> your email address and how you sign in (Apple, Google or email and password). This is handled by Google Firebase Authentication.</li>
           <li><strong>Your profile:</strong> your display name, an optional photo and an optional birthday (day and month only, never the year).</li>
-          <li><strong>Your dates:</strong> the days you've marked as Busy, Maybe or Evening only. We never ask for, store or show a reason.</li>
+          <li><strong>Your dates:</strong> the days you've marked as Busy, Maybe, AM free, PM free or Free. We never ask for, store or show a reason.</li>
           <li><strong>Days at a party:</strong> if you say you're going to a confirmed party, that day shows as Busy in your other calendars. They only ever see "Busy", never which party or which calendar.</li>
           <li><strong>Calendars and parties:</strong> calendar names and backgrounds, party details and your votes.</li>
           <li><strong>Notifications:</strong> if you turn them on, a device token so we can send them, and your notification choices.</li>

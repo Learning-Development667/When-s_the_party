@@ -15,8 +15,9 @@ import { dowOf, isWeekend, addDays, todayYmd, daysBetween, isValidYmd } from './
  *           'free': I mark the days I'm free, so a blank day is busy
  *           (only once I've marked something, so choosing it never blanks out the group).
  */
-export const STATUSES = ['b', 'm', 'e'];
-export const STATUS_LABEL = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free' };
+export const STATUSES = ['b', 'm', 'e', 'a'];
+// e = free in the afternoon and evening only (busy in the morning), a = free in the morning only.
+export const STATUS_LABEL = { b: 'Busy', m: 'Maybe', e: 'PM free', a: 'AM free', f: 'Free' };
 
 const freeMode = (av) => !!av && av.mode === 'free';
 /** What a blank day means for my own editing: busy when I mark my free days, otherwise free. */
@@ -34,7 +35,7 @@ export function cleanAvailability(av, today = todayYmd()) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm')) auto[k] = v;
   }
   for (const [k, v] of Object.entries(src.days || {})) {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm' || v === 'e' || v === 'f')) days[k] = v;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm' || v === 'e' || v === 'a' || v === 'f')) days[k] = v;
   }
   for (const [k, v] of Object.entries(src.repeat || {})) {
     if (/^[0-6]$/.test(k) && (STATUSES.includes(v) || (free && v === 'f'))) repeat[k] = v;
@@ -200,11 +201,15 @@ export function sameMap(a, b) {
   return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
 }
 
-/** free 1, maybe 0.5, busy 0. Evening only is 1 with the Evening filter on, otherwise 0.5. */
+/**
+ * free 1, maybe 0.5, busy 0. Half days count 0.5, except with the Evening filter on
+ * (planning an evening do): PM free counts as free and AM free as busy.
+ */
 export function valueOf(status, evening = false) {
   if (status === 'b') return 0;
   if (status === 'm') return 0.5;
   if (status === 'e') return evening ? 1 : 0.5;
+  if (status === 'a') return evening ? 0 : 0.5;
   return 1;
 }
 

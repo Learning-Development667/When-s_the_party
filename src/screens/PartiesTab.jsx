@@ -138,7 +138,8 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   };
 
   return (
-    <Sheet title={party ? 'Edit party' : 'Nominate a party'} onClose={onClose}>
+    <Sheet title={party ? 'Edit party' : 'Nominate a party'} onClose={onClose}
+      dirty={() => title.trim() !== ((party && party.title) || '').trim() || place.trim() !== ((party && party.place) || '').trim() || details.trim() !== ((party && party.details) || '').trim()}>
       {(close) => (
         <form class="stack lg" onSubmit={(e) => submit(e, close)}>
           <div class="field">

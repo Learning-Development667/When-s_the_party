@@ -11,7 +11,9 @@ const ROUTES = [
   ['privacy', /^\/privacy\/?$/],
 ];
 
-export function parse(path) {
+export function parse(full) {
+  // Ignore anything after ? or # (e.g. /me?from=abc): routes match the path only.
+  const path = String(full || '/').split(/[?#]/)[0] || '/';
   for (const [name, re, ...keys] of ROUTES) {
     const m = re.exec(path);
     if (m) {
@@ -26,7 +28,7 @@ export function parse(path) {
 export const route = signal(parse(location.pathname));
 
 export function navigate(path, { replace = false } = {}) {
-  if (path === location.pathname) return;
+  if (path === location.pathname + location.search) return;
   if (replace) history.replaceState({}, '', path); else history.pushState({}, '', path);
   route.value = parse(path);
   window.scrollTo(0, 0);
@@ -43,7 +45,8 @@ history.pushState = (...args) => { window.__gtNavCount += 1; return push(...args
 
 window.addEventListener('popstate', () => {
   window.__gtNavCount = Math.max(0, window.__gtNavCount - 1);
-  route.value = parse(location.pathname);
+  // A pop-up's own history step (see Sheet) doesn't change the address: nothing to do here.
+  if (location.pathname !== route.value.path) route.value = parse(location.pathname);
 });
 
 // Let ordinary <a href="/..."> links navigate without a page reload.

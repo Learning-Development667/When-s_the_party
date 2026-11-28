@@ -18,9 +18,10 @@ export function FeedbackSheet({ onClose }) {
   const [mood, setMood] = useState(0);
   const [topic, setTopic] = useState('');
   const [text, setText] = useState('');
-  const [contact, setContact] = useState(true);
+  const [contact, setContact] = useState(false);
   const [busy, run] = useAction();
-  const ok = mood > 0 && topic && text.trim().length > 0;
+  // Only the message is needed; the face and the topic are optional.
+  const ok = text.trim().length > 0;
 
   const send = (close) => run(async () => {
     const u = user.value;
@@ -28,7 +29,7 @@ export function FeedbackSheet({ onClose }) {
       uid: u.uid,
       name: ((profile.value && profile.value.displayName) || '').slice(0, 40),
       email: contact && u.email ? u.email.slice(0, 200) : null,
-      mood, topic, text: text.trim().slice(0, 3000),
+      mood: mood || 3, topic: topic || 'other', text: text.trim().slice(0, 3000),
       page: location.pathname.slice(0, 200),
       version: VERSION,
       device: navigator.userAgent.slice(0, 300),
@@ -41,12 +42,12 @@ export function FeedbackSheet({ onClose }) {
   }, () => toast('That didn\'t send. Please check your connection and try again.', { bad: true }));
 
   return (
-    <Sheet title="Give feedback" onClose={onClose}
+    <Sheet title="Give feedback" onClose={onClose} dirty={() => text.trim().length > 0}
       footer={(close) => <button class="btn primary block" disabled={!ok || busy} onClick={() => send(close)}>{busy ? 'Sending...' : 'Send feedback'}</button>}>
       <div class="stack lg">
         <p class="muted">You're helping make The Get Together better. Be honest: what's good, what's confusing, what's broken.</p>
         <div class="field">
-          <span class="label" id="fb-mood">How's it going so far?</span>
+          <span class="label" id="fb-mood">How's it going so far? <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></span>
           <div class="moods" role="radiogroup" aria-labelledby="fb-mood">
             {MOODS.map(([v, l], i) => (
               <button key={v} type="button" role="radio" aria-checked={mood === v} aria-label={l} class="mood" onClick={() => { haptic(6); setMood(v); }}>
@@ -56,7 +57,7 @@ export function FeedbackSheet({ onClose }) {
           </div>
         </div>
         <div class="field">
-          <span class="label" id="fb-topic">What's it about?</span>
+          <span class="label" id="fb-topic">What's it about? <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></span>
           <div class="chips" role="group" aria-labelledby="fb-topic">
             {TOPICS.map(([v, l]) => <button key={v} type="button" class="chip" aria-pressed={topic === v} onClick={() => { haptic(6); setTopic(v); }}>{l}</button>)}
           </div>

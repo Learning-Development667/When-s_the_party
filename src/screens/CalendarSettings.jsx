@@ -69,7 +69,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
   };
 
   return (
-    <Sheet title="Calendar settings" onClose={onClose}>
+    <Sheet title="Calendar settings" onClose={onClose} dirty={() => isAdmin && name.trim() !== cal.name && name.trim() !== ''}>
       {camera && <CameraSheet title="Background photo" shape="wide" facing="environment" onCapture={save} onLibrary={fromLibrary} onClose={() => setCamera(false)} />}
       <div class="stack lg">
         {isAdmin ? (

@@ -318,3 +318,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - A Create account / Sign in switch sits at the top of the form. New devices and invite links start on Create account; a device that has signed in before starts on Sign in. The heading and button change with it ("Creating your account..." while it works). Wrong email or password: "We couldn't sign you in with that email and password. New here? Create an account instead, or reset your password."
 - Loading screen: the full 2.8 second animation plays on the first launch of each version only. After that it stays only while loading (at least 0.7s, so it doesn't flash), a tap skips it, and with Reduce Motion it doesn't wait at all. Second visit measured at 1.4s, was nearly 4.
 - The "Try again" button on the "That didn't load" screen used an inline onclick, which the site's security header blocks; it's wired up properly now.
+
+## Agent fixes, batch 2: pop-ups (v1.12.2)
+- The phone's Back gesture (and the browser's Back button) closes the open pop-up and stays on the screen underneath. Each pop-up adds one history step, only the top one answers, and a pop-up closed by its own button takes its step off again (unless the screen has moved on).
+- Pop-ups holding something typed or picked ask "Discard this?" (Discard / Keep editing) before closing by a tap outside, Escape, the X or Back: the feedback panel, Nominate or Edit a party, and the calendar name in Calendar settings. Buttons that save then close aren't asked.
+- Feedback panel: only the message is needed (the face and topic are optional) and "fine to email me" starts unticked.
+- Bug found while testing: addresses with extra details (/me?from=...&day=...) didn't open any screen, so "Edit my dates" from a group showed nothing. The router now matches the path only.

@@ -31,14 +31,61 @@ export function Toasts() {
 
 /* ---------- Sheet (bottom sheet on phones, dialog on desktop) ---------- */
 let openSheets = 0;
-export function Sheet({ title, onClose, children, footer, labelledBy }) {
+const sheetStack = []; // the open pop-ups' history steps, newest last
+let sheetSeq = 0;
+/**
+ * dirty: true (or a function returning true) when the pop-up holds something the person has
+ * typed or picked. Closing it then (tapping outside, Escape, the X or the phone's Back) asks
+ * first. Buttons inside that call close() after saving are not asked.
+ */
+export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
   const ref = useRef(null);
   const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const close = () => {
-    if (closing) return;
+    if (closingRef.current) return;
+    closingRef.current = true;
     setClosing(true);
     setTimeout(() => onClose && onClose(), 170);
   };
+  const isDirty = () => (typeof dirtyRef.current === 'function' ? dirtyRef.current() : !!dirtyRef.current);
+  const askingRef = useRef(false);
+  /** Close by tapping outside, Escape, the X or Back: ask first if something would be lost. */
+  const requestClose = async () => {
+    if (closingRef.current || askingRef.current) return false;
+    if (isDirty()) {
+      askingRef.current = true;
+      const ok = await confirmDialog({ title: 'Discard this?', body: 'What you\'ve typed or picked here will be lost.', confirmLabel: 'Discard', cancelLabel: 'Keep editing', danger: true });
+      askingRef.current = false;
+      if (!ok) return false;
+    }
+    close();
+    return true;
+  };
+  // The phone's Back gesture closes the pop-up, not the screen underneath.
+  useEffect(() => {
+    const token = `s${++sheetSeq}`;
+    const path = location.pathname;
+    sheetStack.push(token);
+    history.pushState({ ...(history.state || {}), gtSheet: token }, '');
+    const onPop = async () => {
+      if (sheetStack[sheetStack.length - 1] !== token) return; // only the top pop-up answers
+      if (history.state && history.state.gtSheet === token) return;
+      if (location.pathname !== path) return;
+      const closed = await requestClose();
+      if (!closed) history.pushState({ ...(history.state || {}), gtSheet: token }, ''); // stayed open: put the step back
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      const i = sheetStack.indexOf(token);
+      if (i >= 0) sheetStack.splice(i, 1);
+      // Closed by a button: take our history step off again (unless the screen moved on).
+      if (history.state && history.state.gtSheet === token && location.pathname === path) history.back();
+    };
+  }, []);
   useEffect(() => {
     const previous = document.activeElement;
     openSheets += 1;
@@ -48,7 +95,7 @@ export function Sheet({ title, onClose, children, footer, labelledBy }) {
     const first = node.querySelector('[data-autofocus]') || node;
     first.focus({ preventScroll: true });
     const onKey = (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); close(); }
+      if (e.key === 'Escape') { e.stopPropagation(); requestClose(); }
       if (e.key === 'Tab') {
         const items = focusable();
         if (!items.length) return;
@@ -68,12 +115,12 @@ export function Sheet({ title, onClose, children, footer, labelledBy }) {
   const id = labelledBy || 'sheet-title';
   // Rendered straight into <body> so it always sits over the whole screen.
   return createPortal(
-    <div class={`overlay${closing ? ' closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div class={`overlay${closing ? ' closing' : ''}`} onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose(); }}>
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
         <div class="sheet-grip" aria-hidden="true" />
         <div class="sheet-head">
           <h2 id={id}>{title}</h2>
-          <button class="icon-btn" onClick={close} aria-label="Close"><Icon name="x" /></button>
+          <button class="icon-btn" onClick={requestClose} aria-label="Close"><Icon name="x" /></button>
         </div>
         <div class="sheet-body">{typeof children === 'function' ? children(close) : children}</div>
         {footer && <div class="sheet-foot">{typeof footer === 'function' ? footer(close) : footer}</div>}

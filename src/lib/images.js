@@ -5,27 +5,45 @@ function loadImage(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const img = new Image();
+    img.decoding = 'async';
     img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image-unreadable')); };
     img.src = url;
   });
 }
 
-async function decode(file) {
-  if (typeof createImageBitmap === 'function') {
-    try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { /* fall through */ }
-  }
-  return loadImage(file);
-}
-
-function draw(source, sx, sy, sw, sh, w, h) {
+/**
+ * Opens a photo and immediately shrinks it, so the full-size picture (up to 48
+ * megapixels on new iPhones, around 200MB once opened) is never copied. Copying
+ * it is what ran phones out of memory and made Safari close the page.
+ * `fit(w, h)` says which part of the photo to keep and how big the result is.
+ */
+async function shrink(file, fit) {
+  const img = await loadImage(file); // the browser turns the photo the right way up
+  const w = img.naturalWidth; const h = img.naturalHeight;
+  if (!w || !h) throw new Error('image-unreadable');
+  const { sx, sy, sw, sh, tw, th } = fit(w, h);
   const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
+  canvas.width = tw; canvas.height = th;
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, w, h);
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
+  img.src = ''; // let the phone free the big picture straight away
   return canvas;
 }
+
+/** A smaller copy of an already small canvas (for when a photo still needs to be lighter). */
+function smaller(canvas, scale) {
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(canvas.width * scale));
+  out.height = Math.max(1, Math.round(canvas.height * scale));
+  const ctx = out.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, out.width, out.height);
+  return out;
+}
+
+const free = (canvas) => { canvas.width = 0; canvas.height = 0; };
 
 function encode(canvas, quality) {
   // WebP where the browser can make it (older iPhones fall back to JPEG).
@@ -38,41 +56,45 @@ const bytesOf = (dataUrl) => Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 
 
 /** Square profile photo, 256px. */
 export async function makeProfilePhoto(file) {
-  const src = await decode(file);
-  const side = Math.min(src.width, src.height);
-  const canvas = draw(src, (src.width - side) / 2, (src.height - side) / 2, side, side, 256, 256);
+  const canvas = await shrink(file, (w, h) => {
+    const side = Math.min(w, h);
+    return { sx: (w - side) / 2, sy: (h - side) / 2, sw: side, sh: side, tw: 256, th: 256 };
+  });
   let q = 0.82;
   let url = encode(canvas, q);
   while (bytesOf(url) > 38000 && q > 0.4) { q -= 0.1; url = encode(canvas, q); }
+  free(canvas);
   return url;
 }
 
 /** Calendar background: longest side up to 1600px, under 300KB. */
 export async function makeBackground(file, maxBytes = 290000) {
-  const src = await decode(file);
-  let max = 1600;
+  let canvas = await shrink(file, (w, h) => {
+    const scale = Math.min(1, 1600 / Math.max(w, h));
+    return { sx: 0, sy: 0, sw: w, sh: h, tw: Math.max(1, Math.round(w * scale)), th: Math.max(1, Math.round(h * scale)) };
+  });
   let url = '';
   for (let pass = 0; pass < 5; pass++) {
-    const scale = Math.min(1, max / Math.max(src.width, src.height));
-    const w = Math.max(1, Math.round(src.width * scale));
-    const h = Math.max(1, Math.round(src.height * scale));
-    const canvas = draw(src, 0, 0, src.width, src.height, w, h);
     let q = 0.8;
     url = encode(canvas, q);
     while (bytesOf(url) > maxBytes && q > 0.45) { q -= 0.08; url = encode(canvas, q); }
-    if (bytesOf(url) <= maxBytes) return url;
-    max = Math.round(max * 0.8);
+    if (bytesOf(url) <= maxBytes) break;
+    const next = smaller(canvas, 0.8);
+    free(canvas);
+    canvas = next;
   }
+  free(canvas);
   if (bytesOf(url) > maxBytes) throw new Error('image-too-large');
   return url;
 }
 
-export function pickImage({ capture = false } = {}) {
+// No "capture" setting: forcing a camera made iPhones black out when switching to the
+// selfie camera. Without it the phone offers Take Photo or the library, with both cameras.
+export function pickImage() {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/*';
-    if (capture) input.capture = 'environment';
     input.style.display = 'none';
     input.addEventListener('change', () => { resolve(input.files && input.files[0] ? input.files[0] : null); input.remove(); });
     input.addEventListener('cancel', () => { resolve(null); input.remove(); });

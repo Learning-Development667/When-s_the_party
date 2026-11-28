@@ -21,8 +21,8 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
 
   const saveName = () => run(async () => { await renameCalendar(calId, name); toast('Calendar renamed'); });
   const choose = (background) => run(async () => { haptic(8); await setBackground(calId, background); });
-  const upload = async (capture) => {
-    const file = await pickImage({ capture });
+  const upload = async () => {
+    const file = await pickImage();
     if (!file) return;
     run(async () => {
       let data;
@@ -94,8 +94,8 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
               )}
             </div>
             <div class="row wrap">
-              <button class="btn sm" disabled={busy} onClick={() => upload(false)}><Icon name="image" size={16} /> Upload a photo</button>
-              <button class="btn sm" disabled={busy} onClick={() => upload(true)}><Icon name="camera" size={16} /> Take a photo</button>
+              {/* One button: the phone offers Take Photo or the photo library itself, with front and back cameras. */}
+              <button class="btn sm" disabled={busy} onClick={upload}><Icon name="camera" size={16} /> {busy ? 'Preparing your photo...' : 'Take or choose a photo'}</button>
             </div>
           </div>
         )}

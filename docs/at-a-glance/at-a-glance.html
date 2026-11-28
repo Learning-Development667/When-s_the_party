@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>The Get Together at a glance</title>
+<style>
+  @font-face { font-family: 'Archivo Black'; src: url('../../brand/fonts/ArchivoBlack-Regular.ttf'); }
+  @font-face { font-family: 'Poppins'; font-weight: 400; src: url('../../brand/fonts/Poppins-Regular.ttf'); }
+  @font-face { font-family: 'Poppins'; font-weight: 500; src: url('../../brand/fonts/Poppins-Medium.ttf'); }
+  @font-face { font-family: 'Poppins'; font-weight: 700; src: url('../../brand/fonts/Poppins-Bold.ttf'); }
+  :root {
+    --night: #1E0B3A; --purple: #7B2FF7; --purple-2: #9B5CFF; --pink: #FF3D8B; --pink-text: #C2185B;
+    --sun: #FFC531; --mint: #22E1A5; --paper: #F7F3FD; --lilac: #EDE6FA; --text-2: #4A3D63;
+  }
+  @page { size: 1456px 819px; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: var(--paper); }
+  body { font-family: 'Poppins', sans-serif; color: var(--night); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .page {
+    width: 1456px; height: 819px; position: relative; overflow: hidden; page-break-after: always;
+    background:
+      radial-gradient(900px 520px at 88% 30%, rgba(155, 92, 255, .20), transparent 70%),
+      radial-gradient(700px 420px at 100% 100%, rgba(255, 61, 139, .12), transparent 70%),
+      radial-gradient(600px 400px at 0% 0%, rgba(255, 255, 255, .9), transparent 70%),
+      var(--paper);
+  }
+  .page:last-child { page-break-after: auto; }
+  /* confetti flecks, kept to the edges */
+  .fleck { position: absolute; width: 10px; height: 18px; border-radius: 3px; opacity: .85; }
+
+  /* ---------- page 1 ---------- */
+  .brand { position: absolute; left: 96px; top: 56px; display: flex; align-items: center; gap: 26px; }
+  .brand .icon { width: 128px; height: 128px; border-radius: 30px; box-shadow: 0 14px 30px rgba(123, 47, 247, .30); }
+  .brand .wm { height: 132px; width: auto; display: block; }
+  .eyebrow { font-family: 'Archivo Black'; letter-spacing: .32em; font-size: 15px; color: var(--purple); text-transform: uppercase; }
+  h1.headline { position: absolute; left: 96px; top: 222px; font-family: 'Archivo Black'; font-weight: 400; font-size: 40px; line-height: 1.18; letter-spacing: -.005em; }
+  h1.headline span { color: var(--pink); }
+  .intro { position: absolute; left: 96px; top: 330px; width: 780px; font-size: 19px; line-height: 1.55; color: var(--text-2); }
+  .steps { position: absolute; left: 96px; top: 438px; display: flex; gap: 18px; }
+  .step { width: 254px; height: 172px; border-radius: 22px; background: rgba(255, 255, 255, .82); border: 2px solid #D9C8F7; padding: 20px 22px; box-shadow: 0 10px 24px rgba(30, 11, 58, .06); }
+  .step h3 { display: flex; align-items: center; gap: 10px; font-size: 17.5px; white-space: nowrap; font-weight: 700; margin-bottom: 10px; }
+  .step h3 i { flex: none; width: 32px; height: 32px; border-radius: 50%; background: var(--purple); color: #fff; font-style: normal; font-size: 16px; display: grid; place-items: center; box-shadow: 0 0 0 3px #E3D3FF; }
+  .step:nth-child(2) h3 i { background: var(--pink); box-shadow: 0 0 0 3px #FFD3E4; }
+  .step:nth-child(3) h3 i { background: var(--night); box-shadow: 0 0 0 3px #D9C8F7; }
+  .step p { font-size: 15px; line-height: 1.5; color: var(--text-2); }
+  .quote { position: absolute; left: 96px; top: 640px; padding-left: 20px; border-left: 4px solid var(--pink); font-size: 17.5px; line-height: 1.6; color: var(--night); }
+  .maker { position: absolute; left: 96px; bottom: 34px; display: flex; align-items: center; gap: 14px; font-size: 13px; color: var(--text-2); }
+  .maker img { height: 56px; width: auto; }
+  .platforms { position: absolute; right: 96px; bottom: 30px; z-index: 6; font-family: 'Archivo Black'; font-size: 18px; color: var(--purple); letter-spacing: .02em; }
+
+  /* ---------- phones ---------- */
+  .phone { position: absolute; width: 300px; border-radius: 46px; padding: 11px; background: linear-gradient(160deg, #3B1C70, var(--night)); box-shadow: 0 30px 60px rgba(30, 11, 58, .30), inset 0 0 0 2px rgba(255, 255, 255, .12); }
+  .phone .screen { border-radius: 36px; overflow: hidden; background: #F3F0FB; height: 590px; position: relative; padding-top: 44px; }
+  .phone .screen img { width: 100%; display: block; }
+  .phone .notch { position: absolute; top: 20px; left: 50%; width: 92px; height: 26px; margin-left: -46px; border-radius: 14px; background: #120626; z-index: 2; }
+  .chip { position: absolute; z-index: 5; padding: 12px 20px; border-radius: 16px; font-weight: 700; font-size: 16.5px; color: #fff; background: var(--night); box-shadow: 0 10px 24px rgba(30, 11, 58, .28); white-space: nowrap; }
+  .chip.pink { background: var(--pink); color: #fff; }
+  .chip b { color: var(--sun); }
+
+  /* ---------- page 2 ---------- */
+  .p2 .eyebrow { position: absolute; left: 96px; top: 60px; }
+  .p2 h2 { position: absolute; left: 96px; top: 88px; font-family: 'Archivo Black'; font-weight: 400; font-size: 40px; line-height: 1.15; }
+  .p2 h2 span { color: var(--pink); }
+  .features { position: absolute; left: 96px; top: 160px; width: 900px; display: grid; grid-template-columns: 1fr 1fr; gap: 14px 16px; }
+  .feat { display: flex; gap: 18px; padding: 18px 22px; border-radius: 20px; background: rgba(255, 255, 255, .85); border: 2px solid #D9C8F7; }
+  .feat svg { flex: none; width: 30px; height: 30px; margin-top: 2px; stroke: var(--purple); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .feat:nth-child(even) svg { stroke: var(--pink); }
+  .feat h3 { font-size: 18.5px; font-weight: 700; margin-bottom: 4px; }
+  .feat p { font-size: 15px; line-height: 1.5; color: var(--text-2); }
+  .band { position: absolute; left: 96px; right: 96px; top: 562px; height: 134px; border-radius: 24px; padding: 26px 36px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px;
+    background: radial-gradient(500px 200px at 100% 0%, rgba(255, 61, 139, .35), transparent 70%), linear-gradient(120deg, #2A1252, var(--night)); box-shadow: 0 18px 40px rgba(30, 11, 58, .25); }
+  .band h4 { font-family: 'Archivo Black'; font-weight: 400; font-size: 20px; color: #FF8FBA; margin-bottom: 8px; }
+  .band div:nth-child(2) h4 { color: var(--mint); }
+  .band div:nth-child(3) h4 { color: var(--sun); }
+  .band p { font-size: 15.5px; line-height: 1.5; color: #E9E0FA; }
+  .p2 .maker { bottom: 32px; }
+  .p2 .maker span { font-size: 15px; }
+</style>
+</head>
+<body>
+
+<!-- ================= PAGE 1 ================= -->
+<section class="page">
+  <i class="fleck" style="left:1404px;top:40px;background:var(--sun);transform:rotate(24deg)"></i>
+  <i class="fleck" style="left:1380px;top:96px;background:var(--mint);transform:rotate(-30deg)"></i>
+  <i class="fleck" style="left:900px;top:52px;background:var(--pink);transform:rotate(60deg)"></i>
+  <i class="fleck" style="left:1420px;top:520px;background:var(--purple-2);transform:rotate(-12deg)"></i>
+  <i class="fleck" style="left:960px;top:740px;background:var(--sun);transform:rotate(40deg)"></i>
+
+  <div class="brand">
+    <img class="icon" src="../../brand/icons/icon-1024.png" alt="">
+    <img class="wm" src="../../brand/logo/wordmark-on-light.svg" alt="The Get Together">
+  </div>
+
+  <h1 class="headline">Everyone marks when they're busy.<br><span>The app finds the date.</span></h1>
+  <p class="intro">A shared party calendar for friends, family and teams. Instead of a long group chat asking "when are you free?", everyone fills in their own dates and the calendar shows the days most people can make.</p>
+
+  <div class="steps">
+    <div class="step"><h3><i>1</i>Mark your dates</h3><p>Tap the days you're busy, a maybe, or free only in the evening. It takes a minute.</p></div>
+    <div class="step"><h3><i>2</i>See the best days</h3><p>The calendar lights up the dates most people can make, with who's free on each.</p></div>
+    <div class="step"><h3><i>3</i>Pick it together</h3><p>Nominate a date, everyone votes, and the party is confirmed for all.</p></div>
+  </div>
+
+  <p class="quote">Private by design: only "busy" or "free" is ever shared, never what you're doing.<br>Free to use, with reminders so nobody misses the vote.</p>
+
+  <div class="maker"><img src="../../brand/logo/mark1apps-on-light.svg" alt="Mark 1 Apps"></div>
+  <div class="platforms">iPhone · Android · Web</div>
+
+  <div class="phone" style="left:930px;top:92px;transform:rotate(-7deg)"><i class="notch"></i><div class="screen"><img src="month.jpg" alt=""></div></div>
+  <div class="phone" style="left:1118px;top:150px;transform:rotate(5deg)"><i class="notch"></i><div class="screen" style="background:#766E83"><img src="day.jpg" alt=""></div></div>
+  <div class="chip" style="left:884px;top:560px">Green means <b>everyone's free</b></div>
+  <div class="chip pink" style="left:1100px;top:676px">Tap a day, nominate it</div>
+</section>
+
+<!-- ================= PAGE 2 ================= -->
+<section class="page p2">
+  <i class="fleck" style="left:1410px;top:40px;background:var(--pink);transform:rotate(-24deg)"></i>
+  <i class="fleck" style="left:1040px;top:44px;background:var(--mint);transform:rotate(30deg)"></i>
+  <i class="fleck" style="left:1424px;top:470px;background:var(--sun);transform:rotate(12deg)"></i>
+
+  <p class="eyebrow">What it does</p>
+  <h2>From "when?" to <span>"see you there"</span></h2>
+
+  <div class="features">
+    <div class="feat">
+      <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/><path d="M8 14l2.5 2.5L16 12"/></svg>
+      <div><h3>Who's free, at a glance</h3><p>A colour-coded calendar of the whole group, from everyone free to under 60%.</p></div>
+    </div>
+    <div class="feat">
+      <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <div><h3>Your dates, your way</h3><p>Busy, maybe or evenings only. Repeat weekly plans or add a whole holiday at once.</p></div>
+    </div>
+    <div class="feat">
+      <svg viewBox="0 0 24 24"><path d="M5.8 11.3 2 22l10.7-3.8"/><path d="M4 3h.01M22 8h.01M15 2h.01M22 20h.01"/><path d="m22 2-2.2.8a2.9 2.9 0 0 0-1.9 3.2c.1.9-.6 1.6-1.4 1.6h-.4c-.9 0-1.6.8-1.4 1.6"/><path d="M11 13c1.9 1.9 2.4 4.3 1.1 5.6s-3.7.8-5.6-1.1-2.4-4.3-1.1-5.6 3.7-.8 5.6 1.1Z"/></svg>
+      <div><h3>Parties and votes</h3><p>Nominate a date, everyone votes, then add the confirmed party to your calendar.</p></div>
+    </div>
+    <div class="feat">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 17h4v4"/></svg>
+      <div><h3>Invite in seconds</h3><p>Share a link or a QR code. Everyone gets their own Get Together and can join others.</p></div>
+    </div>
+    <div class="feat">
+      <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
+      <div><h3>Reminders that help</h3><p>Nudges when a party is suggested, before a vote closes, and ahead of birthdays.</p></div>
+    </div>
+    <div class="feat">
+      <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="M9 12l2 2 4-4"/></svg>
+      <div><h3>Private by design</h3><p>Only busy or free is shared, never event details. Delete your account any time.</p></div>
+    </div>
+  </div>
+
+  <div class="phone" style="left:1026px;top:52px;transform:rotate(-6deg);width:250px"><i class="notch" style="top:18px"></i><div class="screen" style="height:470px;padding-top:38px;background:#5C22B5"><img src="parties.jpg" alt=""></div></div>
+  <div class="phone" style="left:1166px;top:84px;transform:rotate(5deg);width:250px"><i class="notch" style="top:18px"></i><div class="screen" style="height:470px;padding-top:38px"><img src="home.jpg" alt=""></div></div>
+
+  <div class="band">
+    <div><h4>No more group chat chaos</h4><p>One link and one calendar, instead of hundreds of messages asking who can make it.</p></div>
+    <div><h4>A date that works</h4><p>Pick the day most people can actually make, and see who's still to fill in.</p></div>
+    <div><h4>Free and private</h4><p>Nothing to pay and no adverts. Only busy or free is ever shared.</p></div>
+  </div>
+
+  <div class="maker"><img src="../../brand/logo/mark1apps-on-light.svg" alt="Mark 1 Apps"><span>Made by Mark 1 Apps. Works today on iPhone, Android and computers, straight from the web, with App Store and Google Play versions on the way.</span></div>
+</section>
+
+</body>
+</html>

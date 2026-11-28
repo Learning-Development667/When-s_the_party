@@ -32,7 +32,6 @@ These could not be fixed or fully checked without the live site and real phones.
 7. **Old parties:** parties older than six months are no longer loaded, but are not yet deleted.
 
 ## Decisions waiting for Mark
-- **Connect Google Calendar (busy times only)?** It would let Google Calendar users import with two taps instead of a file. It is free, but Google must verify the app first (a privacy policy on a public web address and a review that can take days or weeks), or it only works for up to 100 people you name by hand. There is no equivalent for Apple Calendar in a web app.
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
 ## Mark needs to do

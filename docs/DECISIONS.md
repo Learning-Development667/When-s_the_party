@@ -154,3 +154,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Import only fills days that are free. Days already marked by hand are never overwritten, and the toast offers Undo.
 - Not built yet, on purpose: a "Connect Google Calendar" button. Google can return busy times only (no details), which fits the privacy promise, but it needs Google to verify the app first, or it is limited to 100 named testers. Apple offers no equivalent for web apps. This needs Mark's go-ahead.
 - "Sending the invite to everyone's app" is done by sharing the invite link (for example in the WhatsApp group). Inviting a named person inside the app would mean searching for people by email, which the app deliberately does not allow.
+
+## Import becomes "coming soon", and the store plan (v1.10.0 onwards)
+- Mark's rule for calendar import: it must work on iPhone and Android, be done entirely by the user, and need nothing from him. The file import met "nothing from him" but not "works on iPhone" (Apple offers no export on the phone), so it is withdrawn from the web app and shown as "Coming soon". The file reader stays in the code because the store apps reuse its day-sorting rules.
+- "Connect Google Calendar" on the web is dropped for good: it needs Google to verify the app, which needs Mark. In the store apps it isn't needed, because the phone's own calendar already includes any Google, iCloud or Outlook calendars the person has added to their phone.

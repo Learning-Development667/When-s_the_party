@@ -24,8 +24,8 @@ export function Privacy() {
           <li><strong>Settings:</strong> things like dark mode and which calendar layers you show.</li>
         </ul>
 
-        <h2>Importing from your own calendar</h2>
-        <p>You can choose to import busy days from a calendar file. If you do, the file is read on your own device and is never uploaded. We keep only which days have something on. We never read, store or show what the events are: no titles, places, people, notes or links. You can change or clear the imported days at any time.</p>
+        <h2>Importing from your own calendar (coming soon)</h2>
+        <p>When The Get Together is available from the App Store and Google Play, you will be able to choose to import busy days from your phone's calendar. It will only happen if you ask for it and allow it on your phone. The app will only ask your phone when you are busy. It will never read, store or show what your events are: no titles, places, people, notes or links. You will be able to change or clear the imported days at any time.</p>
 
         <h2>Who can see it</h2>
         <ul>

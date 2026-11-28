@@ -106,7 +106,7 @@ button.yg-cell:active { transform: scale(.9); }
 .dock-tools::-webkit-scrollbar { display: none; }
 .dock-tools .btn { padding: 0 11px; flex: none; }
 .dock .save-state { justify-content: center; min-height: 16px; font-size: 12px; }
-input[type="file"].input { padding: 10px; }
+.tag.soon { padding: 1px 7px; font-size: 10px; }
 .dock-spacer { height: 176px; }
 
 /* Day sheet */

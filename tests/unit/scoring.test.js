@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, applyBrush, setMarkingMode, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
 import { rollingMonths } from '../../src/lib/dates.js';
 
@@ -278,5 +278,51 @@ describe('marking free days instead of busy days', () => {
     av = applyBrush(av, FRI, 'clear', { toggle: true });
     expect(av.days[FRI]).toBeUndefined();
     expect(cleanAvailability({ days: { [FRI]: 'f' }, repeat: {}, mode: 'busy' }, today)).toEqual({ days: {}, repeat: {}, auto: {} });
+  });
+});
+
+describe('repeating cycles (busy 3 weeks, free the 4th)', () => {
+  // Tuesdays from 1 December 2026
+  const TUE = ['2026-12-01', '2026-12-08', '2026-12-15', '2026-12-22', '2026-12-29', '2027-01-05', '2027-01-12', '2027-01-19'];
+  const base = { days: {}, repeat: {}, auto: {} };
+  it('Evening only for 3 weeks, then free for 1, starting a chosen Tuesday, repeating', () => {
+    const av = setCycle(base, 2, { s: 'e', on: 3, off: 1, from: '2026-12-01' });
+    expect(TUE.map((d) => statusOn(av, d))).toEqual(['e', 'e', 'e', 'f', 'e', 'e', 'e', 'f']);
+  });
+  it('nothing before the start date, and other weekdays untouched', () => {
+    const av = setCycle(base, 2, { s: 'b', on: 3, off: 1, from: '2026-12-15' });
+    expect(statusOn(av, '2026-12-08')).toBe('f');
+    expect(statusOn(av, '2026-12-15')).toBe('b');
+    expect(statusOn(av, '2026-12-16')).toBe('f');
+  });
+  it('a single day can still be changed by tapping it', () => {
+    let av = setCycle(base, 2, { s: 'b', on: 3, off: 1, from: '2026-12-01' });
+    av = applyBrush(av, '2026-12-08', 'clear');
+    expect(statusOn(av, '2026-12-08')).toBe('f');
+    expect(statusOn(av, '2026-12-15')).toBe('b');
+  });
+  it('every week and a cycle replace each other on the same weekday', () => {
+    let av = setRepeat(base, 2, 'b');
+    av = setCycle(av, 2, { s: 'e', on: 2, off: 2, from: '2026-12-01' });
+    expect(av.repeat['2']).toBeUndefined();
+    expect(av.cycle['2'].s).toBe('e');
+    av = setRepeat(av, 2, 'm');
+    expect(av.cycle).toBeUndefined();
+    expect(weeklyOn(av, '2026-12-22')).toBe('m');
+  });
+  it('cleaning keeps a good cycle and drops broken ones', () => {
+    const av = cleanAvailability({ days: {}, repeat: { 2: 'b' }, cycle: {
+      2: { s: 'e', on: 3, off: 1, from: '2026-12-01' },
+      3: { s: 'b', on: 0, off: 1, from: '2026-12-02' },
+      4: { s: 'b', on: 2, off: 1, from: '2026-12-01' }, // not a Thursday
+    } }, '2026-11-28');
+    expect(av.cycle).toEqual({ 2: { s: 'e', on: 3, off: 1, from: '2026-12-01' } });
+    expect(av.repeat['2']).toBeUndefined();
+  });
+  it('works when marking free days too ("free every other Friday")', () => {
+    let av = setMarkingMode(base, 'free');
+    av = setCycle(av, 5, { s: 'f', on: 1, off: 1, from: '2026-12-04' });
+    expect(['2026-12-04', '2026-12-11', '2026-12-18'].map((d) => statusOn(av, d))).toEqual(['f', 'b', 'f']);
+    expect(setMarkingMode(av, 'busy').cycle).toBeUndefined();
   });
 });

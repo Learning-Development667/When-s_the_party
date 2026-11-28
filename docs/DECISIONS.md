@@ -269,3 +269,10 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Birthdays show as a little cake in the marker row (the first try put it over the day number).
 - Green means available everywhere, so in My dates free days are green too: soft green when free because nothing is marked, full green when marked Free. The Free button's swatch is green.
 - "My dates" now comes before "Everyone" in the switch (Mark's call).
+
+## Repeating patterns: "3 weeks in 4" (v1.11.31)
+- Mark wants "busy every Tuesday evening for 3 weeks, free the 4th, then repeat, starting on a date I choose". Repeat weekly now offers, for each weekday, "Every week" or "Some weeks". Some weeks reads as a sentence: "Evening only for [3 weeks], then free for [1 week], starting [Tue 1 Dec]. Then it repeats." Weeks on and off go from 1 to 12, so it also covers every other week, 2 on 2 off, and so on. The start can be any of that weekday's dates from 4 weeks ago to 12 weeks ahead. A preview shows the next 8 weeks in colour so it's obvious it's right.
+- Stored as cycle[weekday] = { s, on, off, from } next to the existing every-week repeat (a weekday has one or the other). Works in both ways of marking ("free every other Friday" too). Tapping a single day still overrides it. The security rules accept only a status letter, two week counts from 1 to 12 and a date, and nothing else (tested). 6 new unit tests, 1 new rules test.
+- Welcome tour: "Mark when you can and can't", mentioning free days and patterns.
+- Leaflet: headline "Mark when you can, and when you can't", steps and cards mention 3 weeks in 4, and a "Coming soon: import busy times from your own phone calendar" label.
+- WhatsApp: sharing an invite already opens WhatsApp's own chooser, where you can pick any existing group or several people. A website (or app) can't create a new WhatsApp group or read phone contacts on iPhone, so that stays with WhatsApp.

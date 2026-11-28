@@ -1,5 +1,5 @@
 // How availability becomes a score. Pure functions, covered by unit tests.
-import { dowOf, isWeekend, addDays, todayYmd } from './dates.js';
+import { dowOf, isWeekend, addDays, todayYmd, daysBetween, isValidYmd } from './dates.js';
 
 /**
  * b = busy, m = maybe, e = evening only free, f = free (only stored to override a day that would otherwise be marked).
@@ -7,7 +7,9 @@ import { dowOf, isWeekend, addDays, todayYmd } from './dates.js';
  * An availability record has three layers. The first that has an answer wins:
  *   days    what I marked myself, date by date
  *   auto    days I'm at a confirmed party in any of my calendars (kept in step by the app)
- *   repeat  my weekly pattern
+ *   repeat  my weekly pattern, either every week (repeat) or in a cycle (cycle):
+ *           cycle[dow] = { s, on, off, from } means "s for `on` weeks, then blank for
+ *           `off` weeks, starting on the date `from` (a date on that weekday), and repeat".
  * and then a default for days with no answer at all:
  *   mode    absent: I mark the days I'm busy, so a blank day is free.
  *           'free': I mark the days I'm free, so a blank day is busy
@@ -37,21 +39,49 @@ export function cleanAvailability(av, today = todayYmd()) {
   for (const [k, v] of Object.entries(src.repeat || {})) {
     if (/^[0-6]$/.test(k) && (STATUSES.includes(v) || (free && v === 'f'))) repeat[k] = v;
   }
+  const cycle = {};
+  for (const [k, c] of Object.entries(src.cycle || {})) {
+    if (!/^[0-6]$/.test(k) || !c || typeof c !== 'object') continue;
+    const okStatus = STATUSES.includes(c.s) || (free && c.s === 'f');
+    const n = (v) => Number.isInteger(v) && v >= 1 && v <= 12;
+    if (okStatus && n(c.on) && n(c.off) && isValidYmd(c.from) && dowOf(c.from) === Number(k)) {
+      cycle[k] = { s: c.s, on: c.on, off: c.off, from: c.from };
+      delete repeat[k]; // a weekday is either every week or in a cycle
+    }
+  }
   // A "free" mark is only kept where the day would otherwise be something else.
   for (const [k, v] of Object.entries(days)) {
-    if (v === 'f' && (auto[k] || repeat[String(dowOf(k))] || (free ? 'b' : 'f')) === 'f') delete days[k];
+    if (v === 'f' && (auto[k] || weeklyOn({ repeat, cycle }, k) || (free ? 'b' : 'f')) === 'f') delete days[k];
   }
-  return free ? { days, repeat, auto, mode: 'free' } : { days, repeat, auto };
+  const out = { days, repeat, auto };
+  if (Object.keys(cycle).length) out.cycle = cycle;
+  if (free) out.mode = 'free';
+  return out;
 }
 
 export function hasAnyDates(av) {
   if (!av) return false;
-  return Object.keys(av.days || {}).length > 0 || Object.keys(av.repeat || {}).length > 0;
+  return Object.keys(av.days || {}).length > 0 || Object.keys(av.repeat || {}).length > 0 || Object.keys(av.cycle || {}).length > 0;
+}
+
+/** Is a cycle "on" for this date? Weeks are counted from its start date; before it, it's off. */
+export function cycleOnFor(c, ymd) {
+  if (!c || ymd < c.from) return false;
+  const week = Math.floor(daysBetween(c.from, ymd) / 7);
+  return week % (c.on + c.off) < c.on;
+}
+
+/** My weekly pattern for a date: a cycle if that weekday has one, otherwise every week. */
+export function weeklyOn(av, ymd) {
+  const dow = String(dowOf(ymd));
+  const c = av.cycle && av.cycle[dow];
+  if (c) return cycleOnFor(c, ymd) ? c.s : null;
+  return (av.repeat && av.repeat[dow]) || null;
 }
 
 /** What a day falls back to when I haven't marked it myself: a party I'm at, then my weekly pattern. */
 function baseOn(av, ymd) {
-  return (av.auto && av.auto[ymd]) || (av.repeat && av.repeat[String(dowOf(ymd))]) || null;
+  return (av.auto && av.auto[ymd]) || weeklyOn(av, ymd) || null;
 }
 
 /**
@@ -75,9 +105,12 @@ export const markingMode = (av) => (freeMode(av) ? 'free' : 'busy');
  * and any that no longer change anything are tidied away.
  */
 export function setMarkingMode(av, mode) {
-  const next = { days: { ...(av.days || {}) }, repeat: { ...(av.repeat || {}) }, auto: av.auto || {} };
+  const next = { days: { ...(av.days || {}) }, repeat: { ...(av.repeat || {}) }, auto: av.auto || {}, cycle: { ...(av.cycle || {}) } };
   if (mode === 'free') next.mode = 'free';
-  else for (const [k, v] of Object.entries(next.repeat)) if (v === 'f') delete next.repeat[k];
+  else {
+    for (const [k, v] of Object.entries(next.repeat)) if (v === 'f') delete next.repeat[k];
+    for (const [k, c] of Object.entries(next.cycle)) if (c.s === 'f') delete next.cycle[k];
+  }
   return cleanAvailability(next, '1970-01-02');
 }
 
@@ -96,12 +129,13 @@ export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
   const repeat = av.repeat || {};
   const auto = av.auto || {};
   const blank = modeDefault(av);
-  const base = baseOn({ repeat, auto }, ymd) || blank;
+  const base = baseOn({ repeat, auto, cycle: av.cycle }, ymd) || blank;
   const current = days[ymd] || base;
   let target = brush === 'clear' ? 'f' : brush;
   if (toggle && target !== blank && current === target) target = blank;
   if (target === base) delete days[ymd]; else days[ymd] = target;
   const out = { days, repeat, auto };
+  if (av.cycle) out.cycle = av.cycle;
   if (freeMode(av)) out.mode = 'free';
   return out;
 }
@@ -109,16 +143,38 @@ export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
 /** Sets or clears a repeating weekday (0 = Sunday). Overrides that no longer do anything are dropped. */
 export function setRepeat(av, dow, status) {
   const repeat = { ...(av.repeat || {}) };
+  const cycle = { ...(av.cycle || {}) };
+  delete cycle[String(dow)]; // every week replaces any cycle on that weekday
   const auto = av.auto || {};
   const blank = modeDefault(av);
   const allowed = status && status !== blank && (STATUSES.includes(status) || (status === 'f' && freeMode(av)));
   if (allowed) repeat[String(dow)] = status; else delete repeat[String(dow)];
+  return tidyWeekday(av, dow, { repeat, cycle, auto, blank });
+}
+
+/**
+ * Sets a cycle on a weekday: { s, on, off, from }, for example Evening only for 3 weeks,
+ * then blank for 1 week, starting Tuesday 1 December. null removes it.
+ */
+export function setCycle(av, dow, c) {
+  const repeat = { ...(av.repeat || {}) };
+  const cycle = { ...(av.cycle || {}) };
+  delete repeat[String(dow)];
+  const blank = modeDefault(av);
+  if (c && c.s && c.s !== blank) cycle[String(dow)] = { s: c.s, on: c.on, off: c.off, from: c.from };
+  else delete cycle[String(dow)];
+  return tidyWeekday(av, dow, { repeat, cycle, auto: av.auto || {}, blank });
+}
+
+/** Drops my own marks on that weekday that no longer change anything. */
+function tidyWeekday(av, dow, { repeat, cycle, auto, blank }) {
   const days = { ...(av.days || {}) };
   for (const [k, v] of Object.entries(days)) {
     if (dowOf(k) !== Number(dow)) continue;
-    if (v === (baseOn({ repeat, auto }, k) || blank)) delete days[k];
+    if (v === (baseOn({ repeat, auto, cycle }, k) || blank)) delete days[k];
   }
   const out = { days, repeat, auto };
+  if (Object.keys(cycle).length) out.cycle = cycle;
   if (freeMode(av)) out.mode = 'free';
   return out;
 }

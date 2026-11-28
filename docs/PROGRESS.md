@@ -41,6 +41,10 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## v1.11.31
+- Repeating patterns ("3 weeks in 4", start date of your choice), month notes naming every marker, green free days, My dates first, in-app camera, photo memory fix, Saved on rename, cake on birthdays. Leaflet reworded with Coming soon.
+- Apple sign in confirmed working. Google confirmed on Android.
+
 ## v1.11.25
 - Apple sign in on the website switched to Apple's own sign in code (no private key step, no grey Firebase page). CONFIRMED WORKING by Mark on his iPhone (28 Nov 2026).
 - Sign in page: lively hero, hopping week, welcome heading.
@@ -49,7 +53,6 @@ These could not be fixed or fully checked without the live site and real phones.
 ## v1.11.19
 - Apple and Google sign in on iPhone and iPad use a full page hop, not a pop-up (fixes the Apple loop, to be confirmed by Mark).
 - "A new version of the app is available" bar at the top with Update now; the app checks for updates every 30 minutes and on reopening.
-- Leaflet to do later (Mark): reword around marking when you can AND when you can't, and add "Import your own calendar: coming soon".
 
 ## v1.11.17
 - Copyright line on the loading screen, sign in page and Settings. Leaflet headline updated.

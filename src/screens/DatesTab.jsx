@@ -7,9 +7,9 @@ import { f1Races, bankRows } from '../store/overlays.js';
 import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
-import { DAYS, WEEK_ORDER, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
+import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, markingMode, scoreRange, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport } from '../lib/icsImport.js';
@@ -498,32 +498,95 @@ function RepeatSheet({ draft, setDraft, way, onClose }) {
     <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
       <div class="stack">
         <p class="muted">{free
-          ? 'Free every Friday? Set it once here. You can still change a single day by tapping it.'
-          : 'Busy every Tuesday? Set it once here. You can still free up a single day by tapping it.'}</p>
+          ? 'Free every Friday, or every other Friday? Set it once here. You can still change a single day by tapping it.'
+          : 'Busy every Tuesday, or 3 Tuesdays out of 4? Set it once here. You can still free up a single day by tapping it.'}</p>
         <div class="list">
-          {WEEK_ORDER.map((dow) => (
-            <label key={dow} class="list-item" style={{ gap: '12px' }}>
-              <span class="grow label">Every {DAYS[dow]}</span>
-              <select class="select" style={{ width: 'auto', minWidth: '150px', minHeight: '44px' }} value={(draft.repeat && draft.repeat[String(dow)]) || ''}
-                aria-label={`Every ${DAYS[dow]}`}
-                onChange={(e) => { haptic(8); setDraft(setRepeat(draft, dow, e.currentTarget.value || null)); }}>
-                {free ? <>
-                  <option value="">Busy</option>
-                  <option value="f">Free</option>
-                  <option value="e">Evening only</option>
-                  <option value="m">Maybe</option>
-                </> : <>
-                  <option value="">Free</option>
-                  <option value="b">Busy</option>
-                  <option value="m">Maybe</option>
-                  <option value="e">Evening only</option>
-                </>}
-              </select>
-            </label>
-          ))}
+          {WEEK_ORDER.map((dow) => <RepeatRow key={dow} dow={dow} draft={draft} setDraft={setDraft} free={free} />)}
         </div>
       </div>
     </Sheet>
+  );
+}
+
+const STATUS_NAME = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free' };
+
+/** The dates of a weekday from 4 weeks ago to 12 weeks ahead, to start a cycle on. */
+function weekdayDates(dow) {
+  const today = todayYmd();
+  let d = today;
+  while (dowOf(d) !== dow) d = addDays(d, 1);
+  return Array.from({ length: 17 }, (_, i) => addDays(d, (i - 4) * 7));
+}
+
+function RepeatRow({ dow, draft, setDraft, free }) {
+  const c = draft.cycle && draft.cycle[String(dow)];
+  const every = draft.repeat && draft.repeat[String(dow)];
+  const status = c ? c.s : (every || '');
+  const blankName = free ? 'busy' : 'free';
+  const options = free ? [['', 'Busy'], ['f', 'Free'], ['e', 'Evening only'], ['m', 'Maybe']] : [['', 'Free'], ['b', 'Busy'], ['m', 'Maybe'], ['e', 'Evening only']];
+  const dates = weekdayDates(dow);
+  const nextDate = dates[4];
+  const changeStatus = (v) => {
+    haptic(8);
+    if (!v) setDraft(setRepeat(draft, dow, null));
+    else if (c) setDraft(setCycle(draft, dow, { ...c, s: v }));
+    else setDraft(setRepeat(draft, dow, v));
+  };
+  const changePattern = (v) => {
+    haptic(8);
+    if (v === 'some') setDraft(setCycle(draft, dow, { s: status, on: 3, off: 1, from: nextDate }));
+    else setDraft(setRepeat(draft, dow, status));
+  };
+  const changeCycle = (patch) => { haptic(6); setDraft(setCycle(draft, dow, { ...c, ...patch })); };
+  const weeks = (n) => `${n} ${n === 1 ? 'week' : 'weeks'}`;
+  const nums = Array.from({ length: 12 }, (_, i) => i + 1);
+  const sel = { width: 'auto', minHeight: '40px', padding: '0 34px 0 10px' };
+  return (
+    <div class="list-item repeat-row">
+      <div class="row" style={{ gap: '12px' }}>
+        <span class="grow label">Every {DAYS[dow]}</span>
+        <select class="select" style={{ width: 'auto', minWidth: '150px', minHeight: '44px' }} value={status} aria-label={`Every ${DAYS[dow]}`}
+          onChange={(e) => changeStatus(e.currentTarget.value)}>
+          {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+      </div>
+      {status && (
+        <div class="repeat-more">
+          <select class="select" style={sel} value={c ? 'some' : 'every'} aria-label={`How often on ${DAYS[dow]}s`} onChange={(e) => changePattern(e.currentTarget.value)}>
+            <option value="every">Every week</option>
+            <option value="some">Some weeks</option>
+          </select>
+          {c && (
+            <>
+              <p class="repeat-sentence">
+                {STATUS_NAME[c.s]} for{' '}
+                <select class="select" style={sel} value={String(c.on)} aria-label="Weeks on" onChange={(e) => changeCycle({ on: Number(e.currentTarget.value) })}>
+                  {nums.map((n) => <option key={n} value={String(n)}>{weeks(n)}</option>)}
+                </select>
+                , then {blankName} for{' '}
+                <select class="select" style={sel} value={String(c.off)} aria-label={`Weeks ${blankName}`} onChange={(e) => changeCycle({ off: Number(e.currentTarget.value) })}>
+                  {nums.map((n) => <option key={n} value={String(n)}>{weeks(n)}</option>)}
+                </select>
+                , starting{' '}
+                <select class="select" style={sel} value={c.from} aria-label="Starting on" onChange={(e) => changeCycle({ from: e.currentTarget.value })}>
+                  {!dates.includes(c.from) && <option value={c.from}>{fmtDay(c.from)}</option>}
+                  {dates.map((d) => <option key={d} value={d}>{fmtDay(d)}</option>)}
+                </select>
+                . Then it repeats.
+              </p>
+              <ul class="repeat-preview" aria-label="The next few weeks">
+                {Array.from({ length: 8 }, (_, i) => {
+                  let d = c.from > todayYmd() ? c.from : nextDate;
+                  d = addDays(d, i * 7);
+                  const on = cycleOnFor(c, d);
+                  return <li key={d} class={on ? `on my-${c.s === 'f' ? 'yes' : c.s}` : free ? 'off' : 'off soft-free'}><b>{fmtDay(d, { weekday: '' }).trim()}</b><span>{on ? STATUS_NAME[c.s] : blankName[0].toUpperCase() + blankName.slice(1)}</span></li>;
+                })}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 

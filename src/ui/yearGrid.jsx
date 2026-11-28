@@ -2,7 +2,7 @@
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DAYS, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
-import { LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay } from '../lib/scoring.js';
+import { LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay, weeklyOn } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
 
@@ -207,7 +207,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     if (past) cls += ' past';
     else if (mode === 'mine') {
       // Marking free days: free days stand out, blank (busy) days step back.
-      const blankBusy = freeWay && status === 'b' && !(mine.days && mine.days[ymd]) && !isAutoDay(mine, ymd) && !(mine.repeat && mine.repeat[String(dowOf(ymd))]);
+      const blankBusy = freeWay && status === 'b' && !(mine.days && mine.days[ymd]) && !isAutoDay(mine, ymd) && !weeklyOn(mine, ymd);
       cls += blankBusy ? ' my-off' : freeWay && status === 'f' ? ' my-yes' : ` my-${status}`;
       if (!(mine.days && mine.days[ymd]) && status !== blank && !blankBusy) cls += ' rep';
     } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';

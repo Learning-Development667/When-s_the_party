@@ -238,6 +238,14 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: 'Off to Spain' }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: true }));
   });
+  it('a repeating cycle is only a status, two week counts and a start date', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 3, off: 1, from: '2026-12-01' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 3, off: 1, from: '2026-12-01', why: 'Pub quiz' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'Pub quiz', on: 3, off: 1, from: '2026-12-01' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 50, off: 1, from: '2026-12-01' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 9: { s: 'e', on: 3, off: 1, from: '2026-12-01' } } }));
+  });
   it('the "at a party" layer is a status letter too, never the party itself', async () => {
     const db = as('bob');
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'b', '2027-06-13': 'm' } }));

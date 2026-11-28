@@ -205,3 +205,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 
 ## Safari "Response served by service worker has redirections" (v1.11.12)
 - Firebase Hosting forwards /index.html to / (clean addresses), so the offline copy of the app page was saved as a forwarded response. Chrome accepts that; Safari refuses to open the page. The offline cache now fetches the page from / and rebuilds anything forwarded as a plain response before saving or serving it. Tested behind a server that forwards exactly like Firebase, online and offline.
+
+## Device check fixes (v1.11.13)
+- The size sweep (27 sizes, 11 screens each) passed on 25 sizes. The two failures were both 320 wide (original iPhone SE, narrow windows): the round Layers, Filters and Zoom buttons sat on top of "My dates". On screens under 360 wide the switch now gets its own row and the tools share the row below, with their labels back.
+- Spotted by eye, not by the automatic checks: in My dates, the Import button was half hidden behind Done on most phones (it scrolled sideways, which nobody would guess). On phones Repeat, Range and Import now share the width without icons, and "Soon" sits as a small badge on Import.
+- Settings at 320 wide: the Match phone / Light / Dark switch spilled off the side. Switches inside cards drop their icons on the smallest screens.
+- Rechecked: every screen clean on 320, 360 and 375 wide and both folding phone cover screens.

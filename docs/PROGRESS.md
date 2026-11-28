@@ -42,7 +42,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
 ## v1.11.25
-- Apple sign in on the website switched to Apple's own sign in code (no private key step, no grey Firebase page). Waiting on Mark to confirm it works.
+- Apple sign in on the website switched to Apple's own sign in code (no private key step, no grey Firebase page). CONFIRMED WORKING by Mark on his iPhone (28 Nov 2026).
 - Sign in page: lively hero, hopping week, welcome heading.
 - To do: SETUP.md Part 5c needs updating for Apple's new "Website URLs" screen.
 
@@ -75,7 +75,6 @@ These could not be fixed or fully checked without the live site and real phones.
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 
 ## Mark needs to do
-0. Fix Sign in with Apple: in Firebase, Authentication, Sign-in method, Apple, the **Key ID** box must be just the 10 letters and numbers (for example `52V32C829J`), not the file name `AuthKey_52V32C829J.p8`. Then click **Save**.
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.
 3. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.

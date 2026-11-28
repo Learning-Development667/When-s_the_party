@@ -43,7 +43,7 @@
         "headers": [
           {
             "key": "Content-Security-Policy",
-            "value": "default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://*.googleapis.com https://*.google.com https://api.jolpi.ca https://www.gov.uk; frame-src 'self' https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://appleid.apple.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self' https://appleid.apple.com https://accounts.google.com; frame-ancestors 'self'; object-src 'none'"
+            "value": "default-src 'self'; script-src 'self' https://apis.google.com https://appleid.cdn-apple.com; style-src 'self' 'unsafe-inline' https://appleid.cdn-apple.com; img-src 'self' data: blob: https://appleid.cdn-apple.com; font-src 'self'; connect-src 'self' https://appleid.apple.com https://*.googleapis.com https://*.google.com https://api.jolpi.ca https://www.gov.uk; frame-src 'self' https://*.firebaseapp.com https://*.web.app https://accounts.google.com https://appleid.apple.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'self' https://appleid.apple.com https://accounts.google.com; frame-ancestors 'self'; object-src 'none'"
           }
         ]
       },

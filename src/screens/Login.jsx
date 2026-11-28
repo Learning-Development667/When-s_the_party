@@ -1,4 +1,6 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { prepareAppleWeb } from '../lib/appleWeb.js';
+import { isNative } from '../native.js';
 import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
 import { Sheet, toast, useAction } from '../ui/kit.jsx';
 import { InstallHelp } from '../ui/install.jsx';
@@ -16,6 +18,8 @@ export function Login({ joining }) {
   const [forgot, setForgot] = useState(false);
   const [busy, run] = useAction();
   const link = pendingLink.value;
+  // Load Apple's sign in in advance, so tapping the button opens it at once.
+  useEffect(() => { if (!isNative) prepareAppleWeb().catch((e) => console.warn('Apple sign in not ready', e)); }, []);
 
   const fail = (err) => {
     if (err && err.code === 'gt/account-exists') { setError(''); return; }

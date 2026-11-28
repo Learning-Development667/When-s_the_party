@@ -8,6 +8,7 @@ import {
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, wipeLocalData } from '../firebase.js';
 import { platform } from '../lib/util.js';
+import { appleWebReady, appleWebSignIn } from '../lib/appleWeb.js';
 import { isNative, nativeCredential, nativeSignOut } from '../native.js';
 import { toast } from '../ui/kit.jsx';
 
@@ -156,6 +157,16 @@ export function clearPendingLink() {
 export async function signInWith(name) {
   if (isNative) {
     const cred = credentialFrom(await nativeCredential(name));
+    try { await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
+    return;
+  }
+  // Apple on the website: Apple's own sign in hands back a signed token for Firebase to check.
+  // appleWebSignIn() must run straight from the tap, before anything is awaited.
+  if (name === 'apple' && appleWebReady()) {
+    const got = await appleWebSignIn();
+    if (!got) return; // they closed Apple's window
+    if (!got.idToken) { const e = new Error('Apple sent back no sign in token.'); e.code = 'apple/no-token'; throw e; }
+    const cred = new OAuthProvider('apple.com').credential({ idToken: got.idToken, rawNonce: got.rawNonce });
     try { await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
     return;
   }

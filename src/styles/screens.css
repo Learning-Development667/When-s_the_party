@@ -31,9 +31,25 @@
 .login-confetti i:nth-child(13) { left: 10%; animation-delay: -11s; animation-duration: 14s; } .login-confetti i:nth-child(14) { left: 82%; animation-delay: -12s; animation-duration: 14s; }
 @keyframes loginFall { from { transform: translateY(0) rotate(0); } to { transform: translateY(560px) rotate(620deg); } }
 @keyframes loginFallTall { from { transform: translateY(0) rotate(0); } to { transform: translateY(110vh) rotate(720deg); } }
+/* The week's days hop now and then, each on its own rhythm, as if someone is picking a day.
+   Uses "translate", so it adds to Saturday's own lift rather than replacing it. */
+.lw { animation: lwHop 6.1s ease-in-out infinite; }
+.lw:nth-child(1) { animation-duration: 6.7s; animation-delay: -1.3s; }
+.lw:nth-child(2) { animation-duration: 5.3s; animation-delay: -4.1s; }
+.lw:nth-child(3) { animation-duration: 7.9s; animation-delay: -2.6s; }
+.lw:nth-child(4) { animation-duration: 4.7s; animation-delay: -0.4s; }
+.lw:nth-child(5) { animation-duration: 8.3s; animation-delay: -5.9s; }
+.lw:nth-child(6) { animation: lwHop 5.9s ease-in-out -3.3s infinite, loginGlow 2.4s ease-in-out infinite; }
+.lw:nth-child(7) { animation-duration: 7.1s; animation-delay: -6.4s; }
+@keyframes lwHop {
+  0%, 84%, 100% { translate: 0 0; scale: 1; }
+  88% { translate: 0 -7px; scale: 1.08; }
+  92% { translate: 0 0; scale: .97; }
+  95% { translate: 0 -2px; scale: 1; }
+}
 @keyframes loginBob { 50% { transform: translateY(-6px) rotate(-3deg); } }
 @keyframes loginGlow { 50% { box-shadow: 0 0 0 4px rgba(34, 225, 165, .25), 0 0 32px rgba(34, 225, 165, .85); } }
-@media (prefers-reduced-motion: reduce) { .login-confetti { display: none; } .login-icon, .lw-best { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .login-confetti { display: none; } .login-icon, .lw, .lw-best { animation: none !important; } }
 .login-welcome h1 { font-family: var(--display); font-size: 24px; line-height: 1.2; text-align: center; }
 .login-welcome p { margin-top: 4px; text-align: center; color: var(--text-2); }
 .login .btn.primary.block[type="submit"] { background: var(--grad-text); }

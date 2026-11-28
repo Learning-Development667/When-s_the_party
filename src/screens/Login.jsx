@@ -40,11 +40,25 @@ export function Login({ joining }) {
   return (
     <div class="screen login">
       <div class="login-hero">
-        <img class="login-wordmark" src="/brand/logo/wordmark-on-dark.svg" alt="The Get Together" width="597" height="280" />
+        <div class="login-confetti" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} />)}</div>
+        <img class="login-icon" src="/brand/icons/icon-master.svg" alt="" width="96" height="96" />
+        {/* Centred lettering, as on the loading screen (the logo file itself is left-aligned). */}
+        <p class="login-wordmark" role="img" aria-label="The Get Together"><span class="w1">THE</span><span class="w2">GET</span><span class="w3">TOGETHER</span></p>
         <p class="login-tag">Find the date. Throw the party.</p>
+        {/* A little taste of the app: a week where Saturday is the one everyone can make. */}
+        <div class="login-week" aria-hidden="true">
+          {[['M', 'low'], ['T', 'ok'], ['W', 'low'], ['T', 'good'], ['F', 'good'], ['S', 'best'], ['S', 'ok']].map(([d, lv], i) => (
+            <span key={i} class={`lw lw-${lv}`}>{d}</span>
+          ))}
+        </div>
+        <p class="login-pill" aria-hidden="true">Saturday: everyone's free</p>
       </div>
       <main class="login-panel">
         <div class="login-inner stack lg">
+          <header class="login-welcome">
+            <h1>{joining ? 'You\'re invited!' : 'Let\'s get everyone together'}</h1>
+            <p>Sign in or create a free account in seconds.</p>
+          </header>
           {joining && <p class="notice" role="status"><strong>You've been invited to a calendar.</strong> Sign in or create an account to join.</p>}
           {link && (
             <div class="notice warn" role="alert">
@@ -135,7 +149,10 @@ function providerError(name, err) {
   const plain = friendlyError(err);
   if (plain === '') return ''; // they closed the window
   const known = err && ['auth/network-request-failed', 'auth/too-many-requests', 'auth/unauthorized-domain', 'auth/operation-not-allowed'].includes(err.code);
-  const reason = String((err && err.message) || '').replace(/^Firebase:\s*/, '').trim();
+  const full = String((err && err.message) || '').replace(/^Firebase:\s*/, '').trim();
+  // Apple and Google can send back a very long technical message: keep just its short error code.
+  const short = full.match(/error=([a-z_]+)/i);
+  const reason = short ? `${short[1]}${err && err.code ? `, ${err.code}` : ''}` : full.slice(0, 160);
   console.error(`${label} sign in failed`, err);
   return known ? plain : `${label} sign in didn't work. Please try again, or use another way to sign in. (${reason || (err && err.code) || 'unknown reason'})`;
 }

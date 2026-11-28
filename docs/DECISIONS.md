@@ -182,3 +182,6 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - On the loading screen the logo sits under "by" and above the version, sized to the screen height (52 to 92 pixels tall) so "MARK 1 APPS" stays readable.
 - The middle of the loading screen now centres in the space above the footer, so the bigger logo can never overlap the loading bar, even on the smallest iPhone.
 - A navy version is kept for light backgrounds (store listings, documents); the original file is kept alongside for reference.
+
+## Privacy contact (v1.11.6)
+- The privacy policy's contact address is support@mark1apps.co.uk, as Mark chose. Both app stores need a working contact on the policy, so that inbox should be monitored.

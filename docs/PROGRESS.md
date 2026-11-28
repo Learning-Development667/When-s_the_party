@@ -44,7 +44,6 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Mark needs to do
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.
-3. Add your contact email to the privacy policy (SETUP.md, Part 12). It currently shows a clear placeholder.
-4. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.
-5. Read STORE.md and do parts 3 to 5 when you're ready for the store apps (your Google Play account is already set up): https://github.com/Learning-Development667/When-s_the_party/blob/main/STORE.md
-6. Keep the GitHub repository public (that is what keeps the reminders free) and never click "Upgrade" in Firebase.
+3. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.
+4. Read STORE.md and do parts 3 to 5 when you're ready for the store apps (your Google Play account is already set up): https://github.com/Learning-Development667/When-s_the_party/blob/main/STORE.md
+5. Keep the GitHub repository public (that is what keeps the reminders free) and never click "Upgrade" in Firebase.

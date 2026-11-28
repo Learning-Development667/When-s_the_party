@@ -107,7 +107,7 @@ So "as soon as possible" is realistically two to four weeks from the day the acc
 - **Apple can turn down apps that are "just a website in a wrapper".** This app has real phone features (calendar import, push notifications, Sign in with Apple), which is what they look for, but I can't promise the first review passes.
 - **Apple requires Sign in with Apple** when Google sign in is offered. It is already there.
 - **Both stores require a way to delete your account inside the app.** It is already there, in Settings.
-- **Both stores require a privacy policy on a public web address.** It is at `/privacy` on the website. Your contact email must be in it before you submit (SETUP.md Part 12).
+- **Both stores require a privacy policy on a public web address.** It is at `/privacy` on the website. Its contact address is support@mark1apps.co.uk, so make sure that inbox is checked.
 
 ## Test checklist for the first builds
 

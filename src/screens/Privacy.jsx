@@ -1,7 +1,7 @@
 import { TopBar } from '../ui/kit.jsx';
 
-// Mark: replace the placeholder below with the real contact email before launch.
-export const CONTACT_EMAIL = '[CONTACT EMAIL TO BE ADDED]';
+// The contact address shown in the privacy policy.
+export const CONTACT_EMAIL = 'support@mark1apps.co.uk';
 
 export function Privacy() {
   return (

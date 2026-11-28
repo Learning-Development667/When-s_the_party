@@ -245,7 +245,7 @@ Work down this list. Tick each one off.
 - [ ] Go to **Parties**, nominate a party, then confirm it. Enjoy the confetti.
 - [ ] On the second device, check a notification arrives within about 15 minutes. (You never get a notification for something you did yourself, which is why the second device needs its own account.)
 
-## Part 12: Two things to finish later
+## Part 12: One thing to finish later
 
 **Add the "When's the Party" background picture**
 
@@ -254,13 +254,6 @@ Work down this list. Tick each one off.
 3. Drag the picture onto the page.
 4. Click **Commit changes**.
 5. Wait about 3 minutes. The calendar called "When's the Party" picks it up by itself. Any other picture you add to that folder appears as a choice in a calendar's settings.
-
-**Add your contact email to the privacy policy**
-
-1. Go to https://github.com/Learning-Development667/When-s_the_party/edit/main/src/screens/Privacy.jsx
-2. Near the top, find `[CONTACT EMAIL TO BE ADDED]`
-3. Replace it with your contact email, keeping the quote marks around it. For example: `'hello@mark1apps.co.uk'`
-4. Click **Commit changes**, then **Commit changes** again.
 
 **Optional: your own web address.** If you later want an address like `gettogether.mark1apps.co.uk`, add it in https://console.firebase.google.com/project/_/hosting/sites (click **Add custom domain**). You must then also add the new address to the Google list (Part 4, steps 19 and 20) and the Apple lists (Part 5c, steps 9 and 10), and to **Authorised domains** (Part 4, step 15).
 

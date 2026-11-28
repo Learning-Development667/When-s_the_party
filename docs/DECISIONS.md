@@ -331,3 +331,11 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Best dates first: a "Best dates" strip with the top 3 sits at the top of the group view, so the answer comes before twelve months of calendar.
 - Honest numbers: the day details lead with people ("3/5" and "3 of 5 free, 1 maybe, 1 busy", or "All 4 can make it"), and Top 5 rows do the same, instead of a percentage where a maybe counts as half (so "80%" could mean only 3 of 5 free). The percentage still ranks the days. Named days show in Top 5 and the strip ("Boxing Day", "F1 Abu Dhabi GP").
 - Best months are ranked by the share of good days, not the count, so the current part-month isn't penalised.
+
+## Agent fixes, batch 4: camera and accessibility (v1.12.4)
+- Camera: after a shot or a library pick the photo shows in its final shape with Retake and Use photo, and nothing is saved until Use photo (closing with a photo waiting asks first). Library now opens from inside the camera with the same preview. Focus goes to the shutter when it opens (it's never a disabled button, so keyboard and screen reader users land on it), Escape closes it, and the Library / Flip / Retake / Use photo buttons are 48px tall. Calendar backgrounds get a Remove photo button.
+- WCAG 2.2.2: the sign in page's confetti, bobbing icon and hopping days stop after 8 seconds.
+- WCAG 2.4.7: a white focus ring with a dark halo on buttons over photos and purple headers, and a clear ring on text boxes.
+- WCAG 2.4.11: the page keeps the focused item clear of the sticky top bars and the bottom marking bar (scroll padding).
+- WCAG 3.3.1: the sign in error is linked to the email field.
+- Checked with axe-core on sign in, home, feedback, My dates, a group and the invite sheet, light and dark: no serious or critical failures (most of these screens had failures in the agents' review). A real VoiceOver / TalkBack check on phones is still needed before claiming full compliance.

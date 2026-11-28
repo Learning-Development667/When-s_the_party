@@ -26,6 +26,9 @@ export function Login({ joining }) {
   const link = pendingLink.value;
   // Load Apple's sign in in advance, so tapping the button opens it at once.
   useEffect(() => { if (!isNative) prepareAppleWeb().catch((e) => console.warn('Apple sign in not ready', e)); }, []);
+  // Moving decoration stops after 8 seconds (WCAG 2.2.2 Pause, Stop, Hide).
+  const [still, setStill] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setStill(true), 8000); return () => clearTimeout(t); }, []);
 
   const fail = (err) => {
     if (err && err.code === 'gt/account-exists') { setError(''); return; }
@@ -54,7 +57,7 @@ export function Login({ joining }) {
   const signup = mode === 'signup';
 
   return (
-    <div class="screen login">
+    <div class={`screen login${still ? ' still' : ''}`}>
       <div class="login-hero">
         <div class="login-confetti" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} />)}</div>
         <img class="login-icon" src="/brand/icons/icon-master.svg" alt="" width="96" height="96" />
@@ -102,6 +105,7 @@ export function Login({ joining }) {
             <div class="field">
               <label for="email">Email</label>
               <input id="email" class="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellcheck={false}
+                aria-invalid={shownError ? 'true' : undefined} aria-describedby={shownError ? 'login-error' : undefined}
                 required value={email} onInput={(e) => setEmail(e.currentTarget.value)} placeholder="you@example.com" />
             </div>
             <div class="field">
@@ -111,7 +115,7 @@ export function Login({ joining }) {
                 aria-describedby={mode === 'signup' ? 'pw-hint' : undefined} />
               {mode === 'signup' && <span id="pw-hint" class="hint">At least 8 characters.</span>}
             </div>
-            {shownError && <p class="error-text" role="alert">{shownError}</p>}
+            {shownError && <p class="error-text" id="login-error" role="alert">{shownError}</p>}
             <button class="btn primary block" type="submit" disabled={busy || !email || !password}>
               {busy ? (signup ? 'Creating your account...' : 'Signing in...') : signup ? 'Create account' : 'Sign in'}
             </button>

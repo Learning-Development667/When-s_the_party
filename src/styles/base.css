@@ -275,3 +275,10 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 @keyframes updateIn { from { opacity: 0; transform: translate(-50%, -16px); } }
 
 .btn.primary.saved { background: var(--mint); color: var(--night); }
+
+/* Focus you can always see (WCAG 2.4.7), including on photos and purple headers. */
+.on-image:focus-visible, .cal-hero :focus-visible, .update-bar :focus-visible, .invitation :focus-visible, .feedback-big:focus-visible {
+  outline: 3px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(30, 11, 58, .65); }
+.input:focus-visible, .select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* Keep the focused day clear of the sticky bars and the bottom marking bar (WCAG 2.4.11). */
+html { scroll-padding-top: calc(130px + var(--safe-t)); scroll-padding-bottom: calc(190px + var(--safe-b)); }

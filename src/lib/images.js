@@ -55,6 +55,19 @@ function encode(canvas, quality) {
 
 const bytesOf = (dataUrl) => Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
 
+/**
+ * A photo from the library, cropped from the middle to a shape (1 = square, 4/3 = wide)
+ * and at most 1600px across: for the Retake / Use photo preview.
+ */
+export function fileToCanvas(file, ratio = 1) {
+  return shrink(file, (w, h) => {
+    let sw = w; let sh = Math.round(w / ratio);
+    if (sh > h) { sh = h; sw = Math.round(h * ratio); }
+    const scale = Math.min(1, 1600 / Math.max(sw, sh));
+    return { sx: (w - sw) / 2, sy: (h - sh) / 2, sw, sh, tw: Math.round(sw * scale), th: Math.round(sh * scale) };
+  });
+}
+
 /** Square profile photo, 256px. */
 export async function makeProfilePhoto(file) {
   const canvas = await shrink(file, (w, h) => {

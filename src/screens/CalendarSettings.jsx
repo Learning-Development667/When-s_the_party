@@ -107,6 +107,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
             <div class="row wrap">
               {/* One button: the phone offers Take Photo or the photo library itself, with front and back cameras. */}
               <button class="btn sm" disabled={busy} onClick={upload}><Icon name="camera" size={16} /> {busy ? 'Preparing your photo...' : 'Take or choose a photo'}</button>
+              {bg.type === 'custom' && <button class="btn sm" disabled={busy} onClick={() => choose({ type: 'gradient', id: GRADIENTS[0].id })}><Icon name="trash" size={16} /> Remove photo</button>}
             </div>
           </div>
         )}

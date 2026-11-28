@@ -41,6 +41,13 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## v1.12.1 to v1.12.4: the agent review's fix list
+- Sign in: problems shown under the buttons in plain words, Create account first for new people, quicker loading screen, Try again fixed.
+- Pop-ups: Back closes them, typed text is protected, simpler feedback panel.
+- Groups: labelled Invite with WhatsApp, Get started steps, Best dates first with honest people-first numbers.
+- Camera: Retake / Use photo, focus, Remove photo. Accessibility: animations stop, visible focus, focus kept clear of bars; axe-core clean on the main screens in both themes.
+- Still to do: a real-phone VoiceOver / TalkBack check; optional second agent review to confirm the fixes.
+
 ## v1.12.0
 - My dates is its own screen, from the home page; groups show everyone's view only. Includes the review's marking fixes (instant saving, Undo, switch warning, half-day explanation, room on small phones, contrast).
 - Agent review (10 agents) done: report https://claude.ai/artifact/FLer2ipoC4sBTxWf8ekevq, data in docs/reviews/2026-11-28-agent-review.json. Next: the rest of its fix list (sign in errors visible, Create account first, labelled Invite button, honest best-date numbers moved up, Back gesture, outside-tap not discarding typing, camera Retake, remaining WCAG items).

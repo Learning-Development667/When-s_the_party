@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { Sheet } from './kit.jsx';
 import { haptic } from '../lib/util.js';
+import { fileToCanvas, pickImage } from '../lib/images.js';
 
 export const canUseCamera = () => !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 
@@ -19,6 +20,16 @@ export function CameraSheet({ title = 'Take a photo', shape = 'square', facing: 
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const [flash, setFlash] = useState(false);
+  // After a shot (or a library pick) the photo is shown in its final shape with Retake and
+  // Use photo; nothing is saved until Use photo.
+  const [shot, setShot] = useState(null); // { canvas, url }
+  const showShot = (canvas) => setShot({ canvas, url: canvas.toDataURL('image/jpeg', 0.88) });
+  const fromLibrary = async () => {
+    const file = await pickImage();
+    if (!file) return;
+    try { showShot(await fileToCanvas(file, shape === 'square' ? 1 : 4 / 3)); }
+    catch { setError('That photo couldn\'t be opened. Try a different one.'); }
+  };
 
   useEffect(() => {
     let stream = null; let gone = false;
@@ -42,9 +53,9 @@ export function CameraSheet({ title = 'Take a photo', shape = 'square', facing: 
   }, [facing]);
 
   const mirror = facing === 'user';
-  const snap = (close) => {
+  const snap = () => {
     const v = video.current;
-    if (!v || !v.videoWidth) return;
+    if (!ready || !v || !v.videoWidth) return;
     const vw = v.videoWidth; const vh = v.videoHeight;
     // Keep the same part of the picture that the preview shows.
     const ratio = shape === 'square' ? 1 : 4 / 3;
@@ -58,24 +69,31 @@ export function CameraSheet({ title = 'Take a photo', shape = 'square', facing: 
     ctx.drawImage(v, sx, sy, sw, sh, 0, 0, sw, sh);
     haptic(12);
     setFlash(true);
-    setTimeout(() => { onCapture(canvas); close(); }, 160);
+    setTimeout(() => { setFlash(false); showShot(canvas); }, 160);
   };
 
   return (
-    <Sheet title={title} onClose={onClose}
-      footer={(close) => (
+    <Sheet title={title} onClose={onClose} dirty={() => !!shot}
+      footer={(close) => (shot ? (
         <div class="camera-controls">
-          <button type="button" class="btn sm" onClick={() => { close(); setTimeout(onLibrary, 200); }}><Icon name="image" size={16} /> Library</button>
-          <button type="button" class="shutter" aria-label="Take the photo" disabled={!ready} onClick={() => snap(close)} data-autofocus><span /></button>
-          <button type="button" class="btn sm" aria-label={facing === 'user' ? 'Switch to the back camera' : 'Switch to the selfie camera'}
+          <button type="button" class="btn" onClick={() => { haptic(6); setShot(null); }}><Icon name="refresh" size={16} /> Retake</button>
+          <button type="button" class="btn primary" data-autofocus onClick={() => { haptic([10, 30, 10]); onCapture(shot.canvas); close(); }}><Icon name="check" size={16} /> Use photo</button>
+        </div>
+      ) : (
+        <div class="camera-controls">
+          <button type="button" class="btn" onClick={fromLibrary}><Icon name="image" size={16} /> Library</button>
+          <button type="button" class="shutter" aria-label={ready ? 'Take the photo' : 'Take the photo (the camera is starting)'} aria-disabled={!ready} onClick={snap} data-autofocus><span /></button>
+          <button type="button" class="btn" aria-label={facing === 'user' ? 'Flip to the back camera' : 'Flip to the selfie camera'}
             onClick={() => { haptic(8); setFacing(facing === 'user' ? 'environment' : 'user'); }}><Icon name="repeat" size={16} /> Flip</button>
         </div>
-      )}>
-      <div class={`camera ${shape}${mirror ? ' mirror' : ''}${flash ? ' flash' : ''}`}>
-        <video ref={video} playsInline muted autoPlay />
-        {!ready && !error && <p class="camera-note">Starting the camera...</p>}
-        {error && <p class="camera-note">{error}</p>}
+      ))}>
+      <div class={`camera ${shape}${mirror && !shot ? ' mirror' : ''}${flash ? ' flash' : ''}`}>
+        <video ref={video} playsInline muted autoPlay style={shot ? { visibility: 'hidden' } : undefined} />
+        {shot && <img class="camera-shot" src={shot.url} alt="Your photo, as it will look" />}
+        {!shot && !ready && !error && <p class="camera-note">Starting the camera...</p>}
+        {!shot && error && <p class="camera-note">{error}</p>}
       </div>
+      {shot && <p class="small muted center" style={{ marginTop: '10px' }}>This is how it will look. Happy with it?</p>}
     </Sheet>
   );
 }

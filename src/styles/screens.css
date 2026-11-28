@@ -271,3 +271,11 @@
 .pill-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 999px; font-weight: 700; font-size: 15px; }
 .pill-btn.on-image { background: rgba(255, 255, 255, .92); color: #1E0B3A; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
 .btn.whatsapp { background: #0F7A40; color: #fff; text-decoration: none; }
+
+.camera .camera-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.camera-controls .btn { min-height: 48px; }
+.shutter[aria-disabled="true"] { opacity: .4; }
+
+/* The sign in page's decoration settles after 8 seconds (WCAG 2.2.2). */
+.login.still .login-confetti { display: none; }
+.login.still .login-icon, .login.still .lw, .login.still .lw-best { animation: none !important; }

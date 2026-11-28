@@ -212,8 +212,8 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
     <div>
       <div class="dates-bar">
         <div class="seg" role="group" aria-label="What to show">
-          <button aria-pressed={mode === 'group'} onClick={() => switchMode('group')}><Icon name="users" size={16} /> Everyone</button>
           <button aria-pressed={mode === 'mine'} onClick={() => switchMode('mine')}><Icon name="edit" size={16} /> My dates</button>
+          <button aria-pressed={mode === 'group'} onClick={() => switchMode('group')}><Icon name="users" size={16} /> Everyone</button>
         </div>
         <div class="tools">
           <button class="tool-btn" onClick={() => setSheet('layers')} aria-label="Layers: choose which markers to show">

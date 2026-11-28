@@ -222,9 +222,10 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         <span class="n">{day}</span>
         {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
         {zoomed && !past && label && <span class="pct">{label}</span>}
-        {zoomed && marks && marks.some((m) => m.type === 'birthday') && <span class="bday-badge" aria-hidden="true">🎂</span>}
         {marks && marks.length > 0 && (
-          <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => <i key={k} class={`mk mk-${m.type}`} />)}</span>
+          <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => (zoomed && m.type === 'birthday'
+            ? <span key={k} class="mk-cake">🎂</span> // a birthday is easy to spot as a little cake
+            : <i key={k} class={`mk mk-${m.type}`} />))}</span>
         )}
       </>
     );
@@ -252,9 +253,40 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       )}
       <div class="yg-week" aria-hidden="true">{WEEK_LETTERS.map((l, i) => <span key={i}>{l}</span>)}</div>
       <div class="yg-days" onClick={zoomed ? undefined : () => onZoom(month.key)}>{cells}</div>
+      {zoomed && marksFor && <MonthNotes days={month.days} marksFor={marksFor} />}
     </section>
   );
 }
+
+/** Names what the markers in a month are, e.g. "20 Sun · Father's Day" or "11 to 13 · F1 Canadian Grand Prix". */
+function MonthNotes({ days, marksFor }) {
+  const groups = [];
+  const open = {};
+  for (const ymd of days) {
+    for (const m of marksFor(ymd) || []) {
+      const key = `${m.type}|${m.label}`;
+      const g = open[key];
+      // A run of days with the same label (an F1 weekend) becomes one line.
+      if (g && g.last && daysApart(g.last, ymd) === 1) { g.last = ymd; continue; }
+      const ng = { type: m.type, label: m.label, first: ymd, last: ymd };
+      open[key] = ng; groups.push(ng);
+    }
+  }
+  if (!groups.length) return null;
+  const short = (ymd) => fmtDay(ymd).split(' ').slice(0, 2).join(' '); // "Sun 20"
+  return (
+    <ul class="month-notes">
+      {groups.map((g, i) => (
+        <li key={i}>
+          <i class={`mk mk-${g.type} lg`} aria-hidden="true" />
+          <span class="when">{g.first === g.last ? short(g.first) : `${short(g.first)} to ${short(g.last)}`}</span>
+          <span class="what">{g.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+const daysApart = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8))) / 86400000);
 
 /**
  * props:

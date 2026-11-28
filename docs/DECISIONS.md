@@ -263,3 +263,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Birthdays easier to spot, rename confirmation (v1.11.29)
 - Mark thought his birthday hadn't reached the calendar. It had (checked: the day is marked and named "Skidz's birthday"), but only as a tiny pink dot among the green days. In the month view a birthday now also gets a small cake in the corner.
 - Renaming a calendar worked, but the "Calendar renamed" message sits at the bottom of the screen, behind the phone's keyboard. The Save button now turns into a mint "Saved" tick for a moment and the keyboard closes.
+
+## Naming the markers, green free days, My dates first (v1.11.30)
+- Under each month in the month view there's now a short list naming its markers, for example "Sun 20 Father's Day", "Fri 11 to Sun 13 F1 Canadian Grand Prix" or "Mon 14 Skidz's birthday", so nobody has to guess what a diamond or dot means. A run of days with the same name (an F1 weekend) is one line.
+- Birthdays show as a little cake in the marker row (the first try put it over the day number).
+- Green means available everywhere, so in My dates free days are green too: soft green when free because nothing is marked, full green when marked Free. The Free button's swatch is green.
+- "My dates" now comes before "Everyone" in the switch (Mark's call).

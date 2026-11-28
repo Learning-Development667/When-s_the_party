@@ -3,7 +3,7 @@
 // Run by .github/workflows/check-apple.yml.
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { createPrivateKey, sign } from 'node:crypto';
+import { createPrivateKey, generateKeyPairSync, sign } from 'node:crypto';
 
 const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
 if (!raw) { console.log('FIREBASE_SERVICE_ACCOUNT is not set.'); process.exit(0); }
@@ -45,7 +45,7 @@ if (apple) {
 if (apple) {
   const flow = (apple.appleSignInConfig && apple.appleSignInConfig.codeFlowConfig) || {};
   console.log('--- Asking Apple whether it accepts the key ---');
-  let key = null;
+  let key = null; // replaced briefly by a random key for the control test
   try { key = createPrivateKey(flow.privateKey || ''); show('Private key can be read', `yes (${key.asymmetricKeyType}, ${key.asymmetricKeyDetails && key.asymmetricKeyDetails.namedCurve})`); }
   catch (e) { show('Private key can be read', `NO: ${e.message}`); }
   if (key) {
@@ -55,6 +55,18 @@ if (apple) {
       const body = `${b64({ alg: 'ES256', kid: flow.keyId })}.${b64({ iss: flow.teamId, iat: now, exp: now + 300, aud: 'https://appleid.apple.com', sub })}`;
       return `${body}.${sign('sha256', Buffer.from(body), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
     };
+    // Control: the same request signed with a brand new random key must be rejected,
+    // otherwise this test can't tell a good key from a bad one.
+    {
+      const { privateKey: fake } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+      const real = key; key = fake;
+      const id = apple.clientId;
+      const form = new URLSearchParams({ client_id: id, client_secret: secretFor(id), code: 'made-up-test-code', grant_type: 'authorization_code', redirect_uri: `https://${project}.web.app/__/auth/handler` });
+      const r = await fetch('https://appleid.apple.com/auth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+      const out = await r.json().catch(() => ({}));
+      show('Control (random wrong key)', out.error === 'invalid_client' ? 'rejected, as it should be: the test is reliable' : `NOT rejected (${out.error || r.status}): the test can't be trusted`);
+      key = real;
+    }
     for (const id of [apple.clientId, 'uk.co.mark1apps.gettogether']) {
       const form = new URLSearchParams({ client_id: id, client_secret: secretFor(id), code: 'made-up-test-code', grant_type: 'authorization_code', redirect_uri: `https://${project}.web.app/__/auth/handler` });
       const r = await fetch('https://appleid.apple.com/auth/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });

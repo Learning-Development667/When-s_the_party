@@ -8,7 +8,7 @@ import {
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, wipeLocalData } from '../firebase.js';
 import { platform } from '../lib/util.js';
-import { appleWebReady, appleWebSignIn } from '../lib/appleWeb.js';
+import { appleWebFailed, appleWebReady, appleWebSignIn, prepareAppleWeb } from '../lib/appleWeb.js';
 import { isNative, nativeCredential, nativeSignOut } from '../native.js';
 import { toast } from '../ui/kit.jsx';
 
@@ -43,6 +43,7 @@ export function startSession() {
     user.value = u;
     userTick.value += 1;
     if (!u) { profile.value = null; myPhoto.value = null; authReady.value = true; return; }
+    try { localStorage.setItem('gt.hadAccount', '1'); } catch { /* ignore */ }
     profile.value = undefined;
     stopProfile = onSnapshot(doc(db, 'users', u.uid), (snap) => {
       profile.value = snap.exists() ? snap.data() : null;
@@ -162,7 +163,16 @@ export async function signInWith(name) {
   }
   // Apple on the website: Apple's own sign in hands back a signed token for Firebase to check.
   // appleWebSignIn() must run straight from the tap, before anything is awaited.
-  if (name === 'apple' && appleWebReady()) {
+  // Not ready yet: get it ready and ask for another tap, rather than using Firebase's own
+  // route, which needs a private key and failed for Mark (invalid_client).
+  if (name === 'apple' && !appleWebReady()) {
+    const blocked = appleWebFailed();
+    prepareAppleWeb().catch(() => {});
+    const e = new Error(blocked ? 'apple-blocked' : 'apple-loading');
+    e.code = blocked ? 'gt/apple-blocked' : 'gt/apple-loading';
+    throw e;
+  }
+  if (name === 'apple') {
     const got = await appleWebSignIn();
     if (!got) return; // they closed Apple's window
     if (!got.idToken) { const e = new Error('Apple sent back no sign in token.'); e.code = 'apple/no-token'; throw e; }

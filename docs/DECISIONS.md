@@ -311,3 +311,10 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
   - Half days explained: a line under the switch ("the top-left corner is the morning"), and a "How it works" section with the colour key and "Busy in the evening? Choose AM free".
   - Room: opens on this month's month view with no group header; on the original iPhone SE a full month now fits above the buttons (before, no day was visible). Whole year is a button in the title bar.
   - Contrast: soft green free days in dark mode and past days everywhere now pass WCAG 1.4.3 (My dates: 19 contrast failures to 0 in both themes).
+
+## Agent fixes, batch 1: sign in and first run (v1.12.1)
+- Apple and Google problems now show right under their buttons (and scroll into view), in one plain sentence with a next step ("Try again, or use your email instead"); the technical code is small underneath, for support. Coming back from Apple or Google with no answer is treated as cancelled. This was very likely part of Mark's "loop" feeling: the old message appeared off-screen below the form.
+- Apple on the website never falls back to Firebase's own route (the one that failed with invalid_client): if Apple's script isn't ready yet it says so and asks for another tap; if it can't load at all (offline or a content blocker) it says that.
+- A Create account / Sign in switch sits at the top of the form. New devices and invite links start on Create account; a device that has signed in before starts on Sign in. The heading and button change with it ("Creating your account..." while it works). Wrong email or password: "We couldn't sign you in with that email and password. New here? Create an account instead, or reset your password."
+- Loading screen: the full 2.8 second animation plays on the first launch of each version only. After that it stays only while loading (at least 0.7s, so it doesn't flash), a tap skips it, and with Reduce Motion it doesn't wait at all. Second visit measured at 1.4s, was nearly 4.
+- The "Try again" button on the "That didn't load" screen used an inline onclick, which the site's security header blocks; it's wired up properly now.

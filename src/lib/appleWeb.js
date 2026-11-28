@@ -16,6 +16,7 @@ const SCRIPT = 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/e
 const CLIENT_ID = 'uk.co.mark1apps.gettogether.web';
 
 let loading = null;
+let failed = false; // Apple's script couldn't load (offline, or blocked by a content blocker)
 let nonce = null; // { raw, hashed }, ready before the tap
 
 function loadScript() {
@@ -26,7 +27,7 @@ function loadScript() {
     s.src = SCRIPT;
     s.async = true;
     s.onload = () => (window.AppleID ? resolve() : reject(new Error('Apple sign in did not load')));
-    s.onerror = () => { loading = null; reject(new Error('Apple sign in did not load')); };
+    s.onerror = () => { loading = null; failed = true; reject(new Error('Apple sign in did not load')); };
     document.head.appendChild(s);
   });
   return loading;
@@ -42,6 +43,7 @@ async function makeNonce() {
 
 /** Gets Apple's sign in ready, so a tap can open it straight away. Safe to call more than once. */
 export async function prepareAppleWeb() {
+  failed = false;
   await loadScript();
   const next = await makeNonce();
   window.AppleID.auth.init({
@@ -57,6 +59,8 @@ export async function prepareAppleWeb() {
 
 /** True once prepareAppleWeb() has finished. */
 export const appleWebReady = () => !!(window.AppleID && nonce);
+/** True if Apple's script couldn't be loaded at all. */
+export const appleWebFailed = () => failed && !window.AppleID;
 
 /**
  * Opens Apple's sign in. Call it straight from the tap, with nothing awaited first.

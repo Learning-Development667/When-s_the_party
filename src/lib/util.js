@@ -59,9 +59,9 @@ export function friendlyError(err) {
   const map = {
     'auth/invalid-email': 'That email address doesn\'t look right.',
     'auth/missing-password': 'Please enter your password.',
-    'auth/invalid-credential': 'That email and password don\'t match. Try again, or tap "Forgot password".',
+    'auth/invalid-credential': 'We couldn\'t sign you in with that email and password. New here? Create an account instead, or reset your password.',
     'auth/wrong-password': 'That email and password don\'t match. Try again, or tap "Forgot password".',
-    'auth/user-not-found': 'That email and password don\'t match. Try again, or create an account.',
+    'auth/user-not-found': 'We couldn\'t sign you in with that email and password. New here? Create an account instead, or reset your password.',
     'auth/email-already-in-use': 'There is already an account with that email. Try signing in instead.',
     'auth/weak-password': 'Please choose a longer password (at least 8 characters).',
     'auth/too-many-requests': 'Too many tries. Please wait a few minutes and try again.',

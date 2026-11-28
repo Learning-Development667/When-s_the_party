@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { prepareAppleWeb } from '../lib/appleWeb.js';
 import { isNative } from '../native.js';
 import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
@@ -10,8 +10,14 @@ import {
 import { friendlyError } from '../lib/util.js';
 import { VERSION, COPYRIGHT } from '../version.js';
 
+// New people (and anyone opening an invite) start on Create account; a device that has
+// signed in before starts on Sign in.
+const hadAccount = () => { try { return localStorage.getItem('gt.hadAccount') === '1'; } catch { return false; } };
+
 export function Login({ joining }) {
-  const [mode, setMode] = useState('signin');
+  const [mode, setMode] = useState(() => (joining || !hadAccount() ? 'signup' : 'signin'));
+  const [providerMsg, setProviderMsg] = useState(null); // { text, code }
+  const providerBox = useRef(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -27,11 +33,12 @@ export function Login({ joining }) {
   };
   // Apple and Google failures get their own wording, plus Firebase's own reason,
   // so a setup problem is easy to spot (it is never about an email or password).
+  // Apple and Google problems show right under their buttons, in plain words, scrolled into view.
   const failProvider = (name) => (err) => {
-    if (err && err.code === 'gt/account-exists') { setError(''); return; }
-    setError(providerError(name, err));
+    if (err && err.code === 'gt/account-exists') { setProviderMsg(null); return; }
+    setProviderMsg(providerError(name, err));
   };
-  const provider = (name) => { setError(''); authError.value = null; run(() => signInWith(name), failProvider(name)); };
+  const provider = (name) => { setError(''); setProviderMsg(null); authError.value = null; run(() => signInWith(name), failProvider(name)); };
   const submit = (e) => {
     e.preventDefault();
     setError('');
@@ -39,7 +46,12 @@ export function Login({ joining }) {
     run(() => (mode === 'signup' ? signUpWithEmail(email, password) : signInWithEmail(email, password)), fail);
   };
   const ae = authError.value;
-  const shownError = error || (ae && ae.code !== 'gt/account-exists' ? (ae.gtProvider ? providerError(ae.gtProvider, ae) : friendlyError(ae)) : '');
+  const shownError = error || (ae && ae.code !== 'gt/account-exists' && !ae.gtProvider ? friendlyError(ae) : '');
+  const shownProvider = providerMsg || (ae && ae.gtProvider ? providerError(ae.gtProvider, ae) : null);
+  useEffect(() => {
+    if (shownProvider && shownProvider.text && providerBox.current) providerBox.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [shownProvider && shownProvider.text]);
+  const signup = mode === 'signup';
 
   return (
     <div class="screen login">
@@ -60,8 +72,8 @@ export function Login({ joining }) {
       <main class="login-panel">
         <div class="login-inner stack lg">
           <header class="login-welcome">
-            <h1>{joining ? 'You\'re invited!' : 'Let\'s get everyone together'}</h1>
-            <p>Sign in or create a free account in seconds.</p>
+            <h1>{joining ? 'You\'re invited!' : signup ? 'Create your free account' : 'Welcome back'}</h1>
+            <p>{signup ? 'It takes a few seconds. Then find a date that works for everyone.' : 'Sign in to see your groups and dates.'}</p>
           </header>
           {joining && <p class="notice" role="status"><strong>You've been invited to a calendar.</strong> Sign in or create an account to join.</p>}
           {link && (
@@ -71,9 +83,19 @@ export function Login({ joining }) {
               <div><button class="link-btn" onClick={clearPendingLink}>Dismiss</button></div>
             </div>
           )}
-          <div class="stack">
+          <div class="seg auth-switch" role="group" aria-label="Create an account or sign in">
+            <button aria-pressed={signup} onClick={() => { setMode('signup'); setError(''); }}>Create account</button>
+            <button aria-pressed={!signup} onClick={() => { setMode('signin'); setError(''); }}>Sign in</button>
+          </div>
+          <div class="stack" ref={providerBox}>
             <button class="btn apple block" onClick={() => provider('apple')} disabled={busy}><AppleLogo /> Continue with Apple</button>
             <button class="btn google block" onClick={() => provider('google')} disabled={busy}><GoogleLogo /> Continue with Google</button>
+            {shownProvider && shownProvider.text && (
+              <div class="provider-error" role="alert">
+                <p>{shownProvider.text}</p>
+                {shownProvider.code && <p class="small muted">Error code: {shownProvider.code}</p>}
+              </div>
+            )}
           </div>
           <div class="divider"><span>or use your email</span></div>
           <form class="stack" onSubmit={submit} noValidate>
@@ -91,12 +113,9 @@ export function Login({ joining }) {
             </div>
             {shownError && <p class="error-text" role="alert">{shownError}</p>}
             <button class="btn primary block" type="submit" disabled={busy || !email || !password}>
-              {mode === 'signup' ? 'Create account' : 'Sign in'}
+              {busy ? (signup ? 'Creating your account...' : 'Signing in...') : signup ? 'Create account' : 'Sign in'}
             </button>
             <div class="row wrap" style={{ justifyContent: 'space-between', gap: '0 12px' }}>
-              <button type="button" class="link-btn" onClick={() => { setMode(mode === 'signup' ? 'signin' : 'signup'); setError(''); }}>
-                {mode === 'signup' ? 'I already have an account' : 'New here? Create an account'}
-              </button>
               {mode === 'signin' && <button type="button" class="link-btn" onClick={() => setForgot(true)}>Forgot password?</button>}
             </div>
           </form>
@@ -143,20 +162,23 @@ function ForgotPassword({ email: initial, onClose }) {
   );
 }
 
-/** Apple and Google failures get their own wording, plus Firebase's own reason,
-    so a setup problem is easy to spot (it is never about an email or password). */
+/**
+ * Apple and Google problems in plain words with a next step. The technical code is shown
+ * small underneath (it helps with support) and logged, never as the main message.
+ */
 function providerError(name, err) {
   const label = name === 'apple' ? 'Apple' : 'Google';
-  if (err && err.code === 'gt/redirect-lost') {
-    return `${label} sign in didn't finish: the page came back without an answer from ${label}. If you opened The Get Together inside another app, open it in Safari or Chrome instead and try again.`;
-  }
+  const code = (err && err.code) || '';
+  if (code === 'gt/apple-loading') return { text: 'Apple sign in is just getting ready. Please tap Continue with Apple again in a moment.' };
+  if (code === 'gt/apple-blocked') return { text: 'Apple sign in couldn\'t load. Check your connection (or any content blocker) and try again, or use your email instead.' };
+  // Coming back from Apple or Google with no answer usually means they pressed Back: treat it as cancelled.
+  if (code === 'gt/redirect-lost') return { text: `${label} sign in was cancelled. Try again whenever you're ready, or use your email instead.` };
   const plain = friendlyError(err);
-  if (plain === '') return ''; // they closed the window
-  const known = err && ['auth/network-request-failed', 'auth/too-many-requests', 'auth/unauthorized-domain', 'auth/operation-not-allowed'].includes(err.code);
+  if (plain === '') return null; // they closed the window
+  const known = ['auth/network-request-failed', 'auth/too-many-requests', 'auth/unauthorized-domain', 'auth/operation-not-allowed'].includes(code);
   const full = String((err && err.message) || '').replace(/^Firebase:\s*/, '').trim();
-  // Apple and Google can send back a very long technical message: keep just its short error code.
   const short = full.match(/error=([a-z_]+)/i);
-  const reason = short ? `${short[1]}${err && err.code ? `, ${err.code}` : ''}` : full.slice(0, 160);
   console.error(`${label} sign in failed`, err);
-  return known ? plain : `${label} sign in didn't work. Please try again, or use another way to sign in. (${reason || (err && err.code) || 'unknown reason'})`;
+  if (known) return { text: plain };
+  return { text: `${label} sign in didn't work. Try again, or use your email instead.`, code: short ? `${short[1]}, ${code}` : code || 'unknown' };
 }

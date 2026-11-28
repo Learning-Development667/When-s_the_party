@@ -7,8 +7,12 @@ import { initFirebase } from './firebase.js';
 import { VERSION } from './version.js';
 import { isNative, startNativeShell } from './native.js';
 
-// Long enough for the whole sequence to land, including the Mark 1 Apps logo, which fades in at 1.6s.
-const MIN_SPLASH_MS = 2800;
+// The full animation (2.8s, so the Mark 1 Apps logo has landed) plays on the first launch of
+// each version. After that the loading screen only stays while loading (at least 0.7s, so it
+// doesn't flash), a tap skips it once the app is ready, and with Reduce Motion it never waits.
+const firstOfVersion = (() => { try { const seen = localStorage.getItem('gt.splashSeen') === VERSION; localStorage.setItem('gt.splashSeen', VERSION); return !seen; } catch { return true; } })();
+const calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const MIN_SPLASH_MS = calm ? 0 : firstOfVersion ? 2800 : 700;
 const splash = document.getElementById('gt-splash');
 const root = document.getElementById('app');
 
@@ -16,10 +20,15 @@ function hideSplash() {
   if (!splash || splash.dataset.done) return;
   splash.dataset.done = '1';
   const wait = Math.max(0, MIN_SPLASH_MS - (Date.now() - (window.__gtStart || Date.now())));
-  setTimeout(() => {
+  let gone = false;
+  const go = () => {
+    if (gone) return;
+    gone = true;
     splash.classList.add('gt-exit');
-    setTimeout(() => splash.remove(), 500);
-  }, wait);
+    setTimeout(() => splash.remove(), calm ? 0 : 500);
+  };
+  splash.addEventListener('click', go);
+  setTimeout(go, wait);
 }
 
 function setupNeeded() {
@@ -82,10 +91,13 @@ start().catch((err) => {
       <div class="empty">
         <h1>That didn't load</h1>
         <p>Please check your connection, then try again.</p>
-        <p><button class="btn primary" onclick="location.reload()">Try again</button></p>
+        <p><button class="btn primary" id="gt-retry">Try again</button></p>
         <p class="small muted">v${VERSION}</p>
       </div>
     </main></div>`;
+  // Wired up here: the site's security rules block inline onclick handlers.
+  const retry = document.getElementById('gt-retry');
+  if (retry) retry.addEventListener('click', () => location.reload());
   hideSplash();
 });
 setTimeout(() => { try { sessionStorage.removeItem('gt.retry'); } catch { /* ignore */ } }, 15000);

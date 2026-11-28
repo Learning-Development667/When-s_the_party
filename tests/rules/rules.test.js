@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it, beforeAll, beforeEach, afterAll } from 'vitest';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import {
+  addDoc,
   doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, collection, collectionGroup, writeBatch, query, where,
   serverTimestamp, Timestamp, deleteField, arrayUnion,
 } from 'firebase/firestore';
@@ -617,5 +618,22 @@ describe('notification requests and shared data', () => {
   it('anything not listed in the rules is closed', async () => {
     await assertFails(setDoc(doc(as('bob'), 'somewhere/else'), { a: 1 }));
     await assertFails(getDoc(doc(as('bob'), 'somewhere/else')));
+  });
+});
+
+describe('feedback', () => {
+  const fb = (uid, extra = {}) => ({ uid, name: 'Bob', email: null, mood: 4, topic: 'idea', text: 'Love it', page: '/', version: '1.0.0', device: 'test', screen: '390x844', at: serverTimestamp(), ...extra });
+  it('a signed in person can send it, about themselves only', async () => {
+    await assertSucceeds(addDoc(collection(as('bob'), 'feedback'), fb('bob')));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('alice')));
+    await assertFails(addDoc(collection(anon(), 'feedback'), fb('bob')));
+  });
+  it('only the expected fields, sensible sizes', async () => {
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('bob', { mood: 9 })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('bob', { text: '' })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('bob', { extra: 'x' })));
+  });
+  it('nobody can read it through the app', async () => {
+    await assertFails(getDocs(collection(as('bob'), 'feedback')));
   });
 });

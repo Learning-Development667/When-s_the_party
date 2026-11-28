@@ -9,6 +9,7 @@ import { applyTheme, currentTheme, updateSettings, DEFAULT_NOTIFY, DEFAULT_OVERL
 import { pushState, refreshPushState, enablePush, disablePush } from '../store/push.js';
 import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWithPassword, confirmWithProvider } from '../store/account.js';
 import { LayerSwitches } from './DatesTab.jsx';
+import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { friendlyError, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
 import { VERSION, COPYRIGHT } from '../version.js';
@@ -251,8 +252,10 @@ export function Settings() {
           </div>
         </section>
 
+        <FeedbackButton onClick={() => setSheet('feedback')} />
         <p class="version-line">The Get Together v{VERSION}<br />{COPYRIGHT}. All rights reserved.</p>
       </main>
+      {sheet === 'feedback' && <FeedbackSheet onClose={() => setSheet(null)} />}
       {sheet === 'profile' && (
         <Sheet title="Your profile" onClose={() => setSheet(null)}>
           {(close) => <ProfileForm onSaved={() => { toast('Profile saved'); close(); }} />}

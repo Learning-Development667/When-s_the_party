@@ -203,3 +203,17 @@
 .shutter span { width: 56px; height: 56px; border-radius: 50%; background: var(--grad-text); transition: transform .12s; }
 .shutter:active span { transform: scale(.9); }
 .shutter[disabled] { opacity: .4; }
+
+/* ---------- Feedback ---------- */
+.feedback-big { display: flex; align-items: center; gap: 14px; width: 100%; margin: 28px 0 8px; padding: 18px 18px; border-radius: 22px; text-align: left;
+  background: var(--grad-text); color: #fff; box-shadow: 0 12px 28px rgba(123, 47, 247, .28); transition: transform .15s var(--ease); }
+.feedback-big:active { transform: scale(.98); }
+.feedback-big .fb-icon { flex: none; width: 46px; height: 46px; border-radius: 14px; display: grid; place-items: center; background: rgba(255, 255, 255, .18); }
+.feedback-big .fb-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.feedback-big strong { font-family: var(--display); font-weight: 400; font-size: 19px; }
+.feedback-big .fb-text span { font-size: 14px; opacity: .92; }
+.moods { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.mood { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 2px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--line); }
+.mood span { font-size: 26px; line-height: 1; }
+.mood small { font-size: 11px; font-weight: 700; color: var(--text-2); }
+.mood[aria-checked="true"] { box-shadow: inset 0 0 0 3px var(--purple); background: var(--surface-2); }

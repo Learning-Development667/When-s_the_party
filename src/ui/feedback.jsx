@@ -1,0 +1,88 @@
+// "Give feedback": testers say how it's going, what it's about, and anything else.
+// Saved privately in Firestore (feedback collection). Only Mark reads it, in the
+// Firebase console; nobody can read it through the app, not even the sender.
+import { useState } from 'preact/hooks';
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { db } from '../firebase.js';
+import { user, profile } from '../store/session.js';
+import { VERSION } from '../version.js';
+import { Icon } from './icons.jsx';
+import { Sheet, toast, useAction } from './kit.jsx';
+import { haptic } from '../lib/util.js';
+
+const MOODS = [[1, 'Not good'], [2, 'Meh'], [3, 'OK'], [4, 'Good'], [5, 'Love it']];
+const FACES = ['😣', '😕', '🙂', '😀', '🤩'];
+const TOPICS = [['bug', 'Something\'s broken'], ['hard', 'Hard to use'], ['looks', 'Looks and feel'], ['idea', 'An idea'], ['other', 'Something else']];
+
+export function FeedbackSheet({ onClose }) {
+  const [mood, setMood] = useState(0);
+  const [topic, setTopic] = useState('');
+  const [text, setText] = useState('');
+  const [contact, setContact] = useState(true);
+  const [busy, run] = useAction();
+  const ok = mood > 0 && topic && text.trim().length > 0;
+
+  const send = (close) => run(async () => {
+    const u = user.value;
+    await addDoc(collection(db, 'feedback'), {
+      uid: u.uid,
+      name: ((profile.value && profile.value.displayName) || '').slice(0, 40),
+      email: contact && u.email ? u.email.slice(0, 200) : null,
+      mood, topic, text: text.trim().slice(0, 3000),
+      page: location.pathname.slice(0, 200),
+      version: VERSION,
+      device: navigator.userAgent.slice(0, 300),
+      screen: `${window.innerWidth}x${window.innerHeight}`,
+      at: serverTimestamp(),
+    });
+    haptic([10, 30, 10]);
+    toast('Thank you! Your feedback has been sent.');
+    close();
+  }, () => toast('That didn\'t send. Please check your connection and try again.', { bad: true }));
+
+  return (
+    <Sheet title="Give feedback" onClose={onClose}
+      footer={(close) => <button class="btn primary block" disabled={!ok || busy} onClick={() => send(close)}>{busy ? 'Sending...' : 'Send feedback'}</button>}>
+      <div class="stack lg">
+        <p class="muted">You're helping make The Get Together better. Be honest: what's good, what's confusing, what's broken.</p>
+        <div class="field">
+          <span class="label" id="fb-mood">How's it going so far?</span>
+          <div class="moods" role="radiogroup" aria-labelledby="fb-mood">
+            {MOODS.map(([v, l], i) => (
+              <button key={v} type="button" role="radio" aria-checked={mood === v} aria-label={l} class="mood" onClick={() => { haptic(6); setMood(v); }}>
+                <span aria-hidden="true">{FACES[i]}</span><small>{l}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+        <div class="field">
+          <span class="label" id="fb-topic">What's it about?</span>
+          <div class="chips" role="group" aria-labelledby="fb-topic">
+            {TOPICS.map(([v, l]) => <button key={v} type="button" class="chip" aria-pressed={topic === v} onClick={() => { haptic(6); setTopic(v); }}>{l}</button>)}
+          </div>
+        </div>
+        <label class="field">
+          <span class="label">Tell us more</span>
+          <textarea class="input" rows={5} maxLength={3000} value={text} onInput={(e) => setText(e.currentTarget.value)}
+            placeholder="What were you trying to do, and what happened?" />
+        </label>
+        <label class="row" style={{ gap: '10px', alignItems: 'flex-start' }}>
+          <input type="checkbox" checked={contact} onChange={(e) => setContact(e.currentTarget.checked)} style={{ marginTop: '4px', width: '20px', height: '20px' }} />
+          <span class="small">It's fine to email me about this{user.value && user.value.email ? ` (${user.value.email})` : ''}.</span>
+        </label>
+        <p class="small muted">We also send the app version ({VERSION}), your device type and screen size, to help track down problems. Nothing else.</p>
+      </div>
+    </Sheet>
+  );
+}
+
+/** The big button at the bottom of the home page. */
+export function FeedbackButton({ onClick }) {
+  return (
+    <button type="button" class="feedback-big" onClick={onClick}>
+      <span class="fb-icon" aria-hidden="true"><Icon name="sparkles" size={22} /></span>
+      <span class="fb-text"><strong>Give feedback</strong><span>Tell us what works and what doesn't</span></span>
+      <Icon name="chevR" size={18} />
+    </button>
+  );
+}

@@ -78,6 +78,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 
 ## Mark needs to do
+- Read testers' feedback here: https://console.firebase.google.com/project/the-get-together-74db2/firestore/databases/-default-/data/~2Ffeedback
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.
 3. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.

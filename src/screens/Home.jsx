@@ -8,6 +8,7 @@ import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate } from '../router.js';
 import { countdownParts, fmtDay, fmtTime, partyMoment, relativeDay } from '../lib/dates.js';
 import { haptic, plural } from '../lib/util.js';
+import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 
 /** The next confirmed party across all my calendars. */
 function nextParty(all) {
@@ -199,7 +200,9 @@ export function Home() {
             <button class="btn outline block" style={{ marginTop: '14px' }} onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join another calendar</button>
           </>
         )}
+        <FeedbackButton onClick={() => setSheet('feedback')} />
       </main>
+      {sheet === 'feedback' && <FeedbackSheet onClose={() => setSheet(null)} />}
       {sheet === 'add' && <AddCalendar onClose={() => setSheet(null)} />}
       {sheet === 'join' && <JoinCalendar onClose={() => setSheet(null)} />}
     </div>

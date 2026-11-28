@@ -2,10 +2,10 @@
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Sheet, Switch } from '../ui/kit.jsx';
 import { fmtDay, relativeDay } from '../lib/dates.js';
-import { activeFilterCount, bestMonths, topDates, DEFAULT_FILTERS, LEVEL_LABEL } from '../lib/scoring.js';
+import { activeFilterCount, bestMonths, peopleLine, topDates, DEFAULT_FILTERS, LEVEL_LABEL } from '../lib/scoring.js';
 import { haptic, plural } from '../lib/util.js';
 
-export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters }) {
+export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters, marksFor }) {
   const dates = topDates(scored.byDay, { limit: 5, from: today });
   const ranked = bestMonths(months, scored.byDay, { limit: 5 });
   const basedOn = `Based on ${scored.counted} of ${scored.total} ${scored.total === 1 ? 'member' : 'members'}`;
@@ -28,10 +28,10 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
           {dates.map((s, i) => (
             <button key={s.ymd} class="top-date" onClick={() => onPickDate(s.ymd)}>
               <span class="rank" aria-hidden="true">{i + 1}</span>
-              <span class={`dot lv-${s.level}`} aria-hidden="true">{s.pct}</span>
+              <span class={`dot lv-${s.level}`} aria-hidden="true">{s.free.length}/{s.count}</span>
               <span class="grow">
                 <span class="when">{fmtDay(s.ymd, { weekday: 'long', month: 'long' })}</span>
-                <span class="sub">{s.everyoneFree ? 'Everyone free' : `${s.free.length} of ${s.count} free, ${s.pct}%`} · {relativeDay(s.ymd, today)}</span>
+                <span class="sub">{peopleLine(s)} · {relativeDay(s.ymd, today)}{dayNames(marksFor, s.ymd)}</span>
               </span>
               <Icon name="chevR" class="chev" size={18} />
             </button>
@@ -133,5 +133,32 @@ export function FilterSheet({ filters, setFilters, members, photos, minDate, max
         </div>
       </div>
     </Sheet>
+  );
+}
+
+/** " · Boxing Day" for a day that has a name (bank holiday, special day, F1, birthday). */
+function dayNames(marksFor, ymd) {
+  const m = marksFor ? marksFor(ymd) || [] : [];
+  const names = [...new Set(m.map((x) => x.bar || x.label))];
+  return names.length ? ` · ${names.slice(0, 2).join(', ')}` : '';
+}
+
+/** The top 3 dates as a strip at the top of the group view, so the answer comes first. */
+export function BestStrip({ scored, today, onPickDate, marksFor }) {
+  const dates = topDates(scored.byDay, { limit: 3, from: today });
+  if (!dates.length || !scored.counted) return null;
+  return (
+    <section class="best-strip" aria-labelledby="best-strip-title">
+      <h2 id="best-strip-title"><Icon name="star" size={16} /> Best dates</h2>
+      <div class="best-row">
+        {dates.map((s) => (
+          <button key={s.ymd} class={`best-chip lv-${s.level}`} onClick={() => onPickDate(s.ymd)}>
+            <strong>{fmtDay(s.ymd, { weekday: 'short', month: 'short' })}</strong>
+            <span>{s.everyoneFree ? `Everyone free (${s.count})` : `${s.free.length} of ${s.count} free`}{s.maybe.length ? `, ${s.maybe.length} maybe` : ''}</span>
+            {dayNames(marksFor, s.ymd) && <span class="best-name">{dayNames(marksFor, s.ymd).slice(3)}</span>}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

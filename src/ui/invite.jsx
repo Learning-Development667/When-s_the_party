@@ -69,6 +69,9 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
         <p class="invite-link small" aria-label="Invite link">{url}</p>
         <div class="row" style={{ justifyContent: 'center' }}>
           <button class="btn primary" onClick={copy} data-autofocus><Icon name="copy" size={18} /> Copy link</button>
+          <a class="btn whatsapp" href={`https://wa.me/?text=${encodeURIComponent(`Join "${cal.name}" on The Get Together so we can find a date: ${url}`)}`} target="_blank" rel="noopener">
+            <Icon name="share" size={18} /> Send on WhatsApp
+          </a>
           {navigator.share && <button class="btn" onClick={share}><Icon name="share" size={18} /> Share</button>}
         </div>
         {isAdmin && (

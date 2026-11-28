@@ -243,6 +243,16 @@ export function scoreDay(members, availability, ymd, { evening = false } = {}) {
   return { ymd, total, count, pct, everyoneFree, level: levelOf(pct, everyoneFree), free, maybe, busy };
 }
 
+/** People first: "Everyone free (5)" or "3 of 5 free, 1 maybe, 1 busy". */
+export function peopleLine(s) {
+  if (!s || !s.count) return '';
+  if (s.everyoneFree) return s.count === 1 ? "Free" : `All ${s.count} can make it`;
+  const bits = [`${s.free.length} of ${s.count} free`];
+  if (s.maybe.length) bits.push(`${s.maybe.length} maybe`);
+  if (s.busy.length) bits.push(`${s.busy.length} busy`);
+  return bits.join(', ');
+}
+
 export const DEFAULT_FILTERS = { weekends: false, from: '', to: '', evening: false, mustHave: [] };
 export function activeFilterCount(f) {
   return (f.weekends ? 1 : 0) + (f.from || f.to ? 1 : 0) + (f.evening ? 1 : 0) + (f.mustHave && f.mustHave.length ? 1 : 0);
@@ -313,6 +323,8 @@ export function bestMonths(months, byDay, { limit = 12 } = {}) {
     }
     return { key: month.key, name: month.name, y: month.y, m: month.m, best, good, days: n, avg: n ? Math.round(sum / n) : 0 };
   }).filter((r) => r.days > 0);
-  rows.sort((a, b) => (b.best + b.good) - (a.best + a.good) || b.best - a.best || b.avg - a.avg || (a.key < b.key ? -1 : 1));
+  // By the share of good days, so a part-month (the current one) isn't penalised for being short.
+  const share = (r) => (r.best + r.good) / Math.max(1, r.days);
+  rows.sort((a, b) => share(b) - share(a) || b.best - a.best || b.avg - a.avg || (a.key < b.key ? -1 : 1));
   return rows.slice(0, limit);
 }

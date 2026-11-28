@@ -266,3 +266,8 @@
 .provider-error { border-radius: 14px; padding: 12px 14px; background: var(--danger-bg); color: var(--danger); font-weight: 600; font-size: 14.5px; }
 .provider-error p { margin: 0; }
 .provider-error .muted { color: inherit; opacity: .8; font-weight: 500; margin-top: 4px; }
+
+/* Labelled Invite button on the calendar header, and WhatsApp green */
+.pill-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 16px; border-radius: 999px; font-weight: 700; font-size: 15px; }
+.pill-btn.on-image { background: rgba(255, 255, 255, .92); color: #1E0B3A; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.btn.whatsapp { background: #0F7A40; color: #fff; text-decoration: none; }

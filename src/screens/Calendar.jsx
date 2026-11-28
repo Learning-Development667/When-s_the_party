@@ -53,7 +53,7 @@ export function CalendarScreen({ calId }) {
         <div class="cal-hero-bar">
           <button class="icon-btn on-image" aria-label="Back to home" onClick={() => back('/')}><Icon name="back" /></button>
           <span class="grow" />
-          <button class="icon-btn on-image" aria-label="Invite people" onClick={() => setSheet('invite')}><Icon name="qr" /></button>
+          <button class="pill-btn on-image" onClick={() => setSheet('invite')}><Icon name="plus" size={18} /> Invite</button>
           <button class="icon-btn on-image" aria-label="Calendar settings" onClick={() => setSheet('settings')}><Icon name="settings" /></button>
         </div>
         <div class="cal-hero-body">
@@ -76,7 +76,7 @@ export function CalendarScreen({ calId }) {
         </div>
       </nav>
       <main class="page wide" id="cal-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} onNominate={(ymd) => setNominate(ymd)} />}
+        {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} onNominate={(ymd) => setNominate(ymd)} onInvite={() => setSheet('invite')} />}
         {tab === 'parties' && <PartiesTab calId={calId} detail={detail} onNominate={(ymd) => setNominate(ymd)} />}
         {tab === 'people' && <PeopleTab calId={calId} cal={cal} detail={detail} isAdmin={isAdmin} onInvite={() => setSheet('invite')} />}
       </main>

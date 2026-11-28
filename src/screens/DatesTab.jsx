@@ -10,13 +10,13 @@ import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport } from '../lib/icsImport.js';
 import { isNative, readPhoneCalendar } from '../native.js';
 import { navigate } from '../router.js';
-import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
+import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
 const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['clear', 'Free', 'Free']];
 // When someone marks the days they're free, Free comes first.
@@ -35,7 +35,7 @@ export const SAVE_TEXT = {
   idle: '', saving: 'Saving…', saved: 'Saved', queued: 'Saved offline', error: 'Not saved yet',
 };
 
-export function DatesTab({ calId, cal, detail, onNominate }) {
+export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const me = user.value.uid;
   const members = detail.members.value;
   const remote = detail.availability.value;
@@ -165,6 +165,24 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
               Nobody has added dates yet, so every day looks free. <button class="link-btn" onClick={() => editMine()}>Mark your dates</button>
             </p>
           )}
+          {members.length === 1 && (
+            <section class="get-started" aria-labelledby="gs-title">
+              <h2 id="gs-title">Get started</h2>
+              <ol>
+                <li class={hasAnyDates(remote[me]) ? 'done' : ''}>
+                  <span class="gs-num" aria-hidden="true">{hasAnyDates(remote[me]) ? <Icon name="check" size={16} /> : '1'}</span>
+                  <span class="grow">Mark your dates{hasAnyDates(remote[me]) ? <span class="small muted"> · done</span> : ''}</span>
+                  <button class="btn sm" onClick={() => editMine()}>My dates</button>
+                </li>
+                <li>
+                  <span class="gs-num" aria-hidden="true">2</span>
+                  <span class="grow">Invite your people</span>
+                  {onInvite && <button class="btn sm primary" onClick={onInvite}>Invite</button>}
+                </li>
+              </ol>
+            </section>
+          )}
+          <BestStrip scored={scored} today={today} marksFor={marksFor} onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} />
           <FilterChips filters={filters} setFilters={setFilters} members={members} />
           <div class="legend" aria-label="What the colours mean">
             <span><i class="sw lv-best" /> Everyone free</span>
@@ -187,7 +205,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
         <p class="small muted center" style={{ marginTop: '12px' }}>Tap a month to zoom in. Pinch to zoom back out.</p>
       )}
       {mode === 'group' && (
-        <Recommendations months={months} scored={scored} today={today} filters={filters}
+        <Recommendations months={months} scored={scored} today={today} filters={filters} marksFor={marksFor}
           onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} onPickMonth={(key) => changeZoom('in', key)} />
       )}
 
@@ -483,10 +501,10 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
         {onNominate && <button class="btn party" onClick={onNominate}><Icon name="party" size={16} /> Nominate</button>}
       </>}>
       <div class={`day-score lv-${score.level}`}>
-        <span class="big">{score.pct}%</span>
+        <span class="big">{score.free.length}<small>/{score.count}</small></span>
         <span>
           <strong style={{ display: 'block' }}>{LEVEL_LABEL[score.level]}</strong>
-          <span class="small">{score.free.length} of {score.count} free{score.maybe.length ? `, ${score.maybe.length} maybe` : ''}</span>
+          <span class="small">{peopleLine(score)}</span>
         </span>
       </div>
       {party && (

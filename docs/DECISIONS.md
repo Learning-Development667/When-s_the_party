@@ -324,3 +324,10 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Pop-ups holding something typed or picked ask "Discard this?" (Discard / Keep editing) before closing by a tap outside, Escape, the X or Back: the feedback panel, Nominate or Edit a party, and the calendar name in Calendar settings. Buttons that save then close aren't asked.
 - Feedback panel: only the message is needed (the face and topic are optional) and "fine to email me" starts unticked.
 - Bug found while testing: addresses with extra details (/me?from=...&day=...) didn't open any screen, so "Edit my dates" from a group showed nothing. The router now matches the path only.
+
+## Agent fixes, batch 3: groups (v1.12.3)
+- Inviting is obvious: the unlabelled QR icon on the calendar header is now a white "+ Invite" button, and the invite sheet has a green "Send on WhatsApp" button (opens WhatsApp with the message and link) next to Copy link and Share.
+- A group with only its owner shows "Get started": 1. Mark your dates (ticked once done, with a My dates button), 2. Invite your people (Invite button).
+- Best dates first: a "Best dates" strip with the top 3 sits at the top of the group view, so the answer comes before twelve months of calendar.
+- Honest numbers: the day details lead with people ("3/5" and "3 of 5 free, 1 maybe, 1 busy", or "All 4 can make it"), and Top 5 rows do the same, instead of a percentage where a maybe counts as half (so "80%" could mean only 3 of 5 free). The percentage still ranks the days. Named days show in Top 5 and the strip ("Boxing Day", "F1 Abu Dhabi GP").
+- Best months are ranked by the share of good days, not the count, so the current part-month isn't penalised.

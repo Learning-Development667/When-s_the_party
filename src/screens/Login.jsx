@@ -21,7 +21,19 @@ export function Login({ joining }) {
     if (err && err.code === 'gt/account-exists') { setError(''); return; }
     setError(friendlyError(err));
   };
-  const provider = (name) => { setError(''); authError.value = null; run(() => signInWith(name), fail); };
+  // Apple and Google failures get their own wording, plus Firebase's own reason,
+  // so a setup problem is easy to spot (it is never about an email or password).
+  const failProvider = (name) => (err) => {
+    if (err && err.code === 'gt/account-exists') { setError(''); return; }
+    const plain = friendlyError(err);
+    if (plain === '') { setError(''); return; } // they closed the window
+    const label = name === 'apple' ? 'Apple' : 'Google';
+    const known = err && ['auth/network-request-failed', 'auth/too-many-requests', 'auth/unauthorized-domain', 'auth/operation-not-allowed'].includes(err.code);
+    const reason = String((err && err.message) || '').replace(/^Firebase:\s*/, '').trim();
+    console.error(`${label} sign in failed`, err);
+    setError(known ? plain : `${label} sign in didn't work. Please try again, or use another way to sign in. (${reason || (err && err.code) || 'unknown reason'})`);
+  };
+  const provider = (name) => { setError(''); authError.value = null; run(() => signInWith(name), failProvider(name)); };
   const submit = (e) => {
     e.preventDefault();
     setError('');

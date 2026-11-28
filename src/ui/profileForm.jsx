@@ -4,6 +4,7 @@ import { Icon } from './icons.jsx';
 import { Avatar, toast, useAction } from './kit.jsx';
 import { MONTHS, daysInMonth } from '../lib/dates.js';
 import { makeProfilePhoto, pickImage } from '../lib/images.js';
+import { CameraSheet, canUseCamera } from './camera.jsx';
 import { saveProfile } from '../store/profile.js';
 import { user, profile, myPhoto } from '../store/session.js';
 
@@ -19,12 +20,14 @@ export function ProfileForm({ submitLabel = 'Save', onSaved }) {
   // 2024 is a leap year, so 29 February is offered.
   const maxDay = month ? daysInMonth(2024, Number(month)) : 31;
 
-  const choose = async () => {
-    const file = await pickImage();
-    if (!file) return;
-    try { setPhoto(await makeProfilePhoto(file)); }
+  const [camera, setCamera] = useState(false);
+  const use = async (source) => {
+    try { setPhoto(await makeProfilePhoto(source)); }
     catch { toast('That photo couldn\'t be opened. Try a different one.', { bad: true }); }
   };
+  const fromLibrary = async () => { const file = await pickImage(); if (file) use(file); };
+  // The app's own camera where the phone allows it; otherwise the phone's photo picker.
+  const choose = () => (canUseCamera() ? setCamera(true) : fromLibrary());
   const submit = (e) => {
     e.preventDefault();
     if (!name.trim()) return;
@@ -38,6 +41,7 @@ export function ProfileForm({ submitLabel = 'Save', onSaved }) {
 
   return (
     <form class="stack lg" onSubmit={submit}>
+      {camera && <CameraSheet title="Your photo" shape="square" facing="user" onCapture={use} onLibrary={fromLibrary} onClose={() => setCamera(false)} />}
       <div class="row">
         <Avatar name={name || '?'} uid={u && u.uid} photo={shownPhoto} size={84} />
         <div class="stack sm">

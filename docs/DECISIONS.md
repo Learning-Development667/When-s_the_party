@@ -253,3 +253,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Mark's iPhone crashed taking a calendar background photo, and the camera blacked out when he switched to the selfie camera.
 - Cause 1, memory: the app opened the photo at full size (up to 48 megapixels, about 200MB once opened) and then made up to five full-size copies while shrinking it. With the camera also open, iOS closed Safari. Now the photo is shrunk in a single step as it's opened (1600px for backgrounds, 256px for profile photos), the big picture is let go straight away, and any further shrinking works from the small copy. Tested with a 48 megapixel photo: 1600x1200 background in about 0.15 seconds.
 - Cause 2, camera: the "Take a photo" button forced the rear camera, and switching to the selfie camera inside that can black out on iPhones. There's now one button, "Take or choose a photo", and the phone offers Take Photo or the photo library itself, with both cameras.
+
+## The app's own camera (v1.11.28)
+- Even after the memory fix, Mark's iPhone camera blacked out when switching to the selfie camera. That screen belongs to iOS (the camera it opens for websites), so the app now has its own camera instead: a live picture, a Flip button (selfie or back camera), a shutter, and a Library button for an existing photo. It uses the standard web camera feature, so it works the same on iPhone, Android and laptops.
+- Profile photos start on the selfie camera with a round guide; calendar backgrounds start on the back camera at 4:3. A selfie is saved the way the preview showed it (mirrored). The picture is cropped to what the preview showed, then shrunk as before, so nothing large is ever kept.
+- If the phone can't use the camera (no camera, or camera access turned off), the app says so and offers the photo library instead.
+- Tested with Chrome's pretend webcam: preview, flip, shutter, and the photo landing on the profile.

@@ -5,6 +5,7 @@ import { user } from '../store/session.js';
 import { renameCalendar, setBackground, leaveCalendar, deleteCalendar } from '../store/calendarOps.js';
 import { GRADIENTS, builtinImages, backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { makeBackground, pickImage } from '../lib/images.js';
+import { CameraSheet, canUseCamera } from '../ui/camera.jsx';
 import { navigate } from '../router.js';
 import { haptic } from '../lib/util.js';
 
@@ -21,17 +22,18 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
 
   const saveName = () => run(async () => { await renameCalendar(calId, name); toast('Calendar renamed'); });
   const choose = (background) => run(async () => { haptic(8); await setBackground(calId, background); });
-  const upload = async () => {
-    const file = await pickImage();
-    if (!file) return;
+  const [camera, setCamera] = useState(false);
+  const save = (source) => {
     run(async () => {
       let data;
-      try { data = await makeBackground(file); }
+      try { data = await makeBackground(source); }
       catch { toast('That photo couldn\'t be used. Try a different one.', { bad: true }); return; }
       await setBackground(calId, { type: 'custom', data });
       toast('Background updated');
     });
   };
+  const fromLibrary = async () => { const file = await pickImage(); if (file) save(file); };
+  const upload = () => (canUseCamera() ? setCamera(true) : fromLibrary());
 
   const leave = async () => {
     if (isOwner && others.length === 0) { remove(true); return; }
@@ -60,6 +62,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
 
   return (
     <Sheet title="Calendar settings" onClose={onClose}>
+      {camera && <CameraSheet title="Background photo" shape="wide" facing="environment" onCapture={save} onLibrary={fromLibrary} onClose={() => setCamera(false)} />}
       <div class="stack lg">
         {isAdmin ? (
           <div class="field">

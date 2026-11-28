@@ -19,8 +19,9 @@ function loadImage(file) {
  * `fit(w, h)` says which part of the photo to keep and how big the result is.
  */
 async function shrink(file, fit) {
-  const img = await loadImage(file); // the browser turns the photo the right way up
-  const w = img.naturalWidth; const h = img.naturalHeight;
+  // A canvas comes from the app's own camera and is already a sensible size.
+  const img = file instanceof HTMLCanvasElement ? file : await loadImage(file); // the browser turns photos the right way up
+  const w = img.naturalWidth || img.width; const h = img.naturalHeight || img.height;
   if (!w || !h) throw new Error('image-unreadable');
   const { sx, sy, sw, sh, tw, th } = fit(w, h);
   const canvas = document.createElement('canvas');
@@ -28,7 +29,7 @@ async function shrink(file, fit) {
   const ctx = canvas.getContext('2d');
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, sx, sy, sw, sh, 0, 0, tw, th);
-  img.src = ''; // let the phone free the big picture straight away
+  if (img instanceof HTMLImageElement) img.src = ''; else free(img); // let the phone free the big picture straight away
   return canvas;
 }
 

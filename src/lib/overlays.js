@@ -98,9 +98,10 @@ export function birthdayIn(year, birthday) {
  */
 export function buildMarks({ from, to, f1 = [], bank = [], members = [], toggles = {} }) {
   const marks = {};
-  const add = (date, type, label) => {
+  // `bar` is the short name shown across the days in the month view (one bar for a whole F1 weekend).
+  const add = (date, type, label, bar = label) => {
     if (date < from || date > to) return;
-    (marks[date] = marks[date] || []).push({ type, label });
+    (marks[date] = marks[date] || []).push({ type, label, bar });
   };
   const years = [];
   for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) years.push(y);
@@ -108,11 +109,12 @@ export function buildMarks({ from, to, f1 = [], bank = [], members = [], toggles
   if (toggles.f1 !== false) {
     for (const race of f1) {
       if (!race || race.e < from || race.s > to) continue;
-      for (const day of rangeOf(race.s, race.e)) add(day, 'f1', day === race.e ? `F1: ${race.n} (race day)` : `F1: ${race.n} weekend`);
+      const bar = `F1 ${race.n.replace(/Grand Prix/i, 'GP')}`;
+      for (const day of rangeOf(race.s, race.e)) add(day, 'f1', day === race.e ? `F1: ${race.n} (race day)` : `F1: ${race.n} weekend`, bar);
     }
   }
   if (toggles.bankHolidays !== false) {
-    for (const row of bank) if (row && row.d) add(row.d, 'bank', bankHolidayLabel(row));
+    for (const row of bank) if (row && row.d) add(row.d, 'bank', bankHolidayLabel(row), String(row.t || 'Bank holiday'));
   }
   if (toggles.special !== false) {
     for (const y of years) for (const s of specialDays(y)) add(s.date, 'special', s.label);

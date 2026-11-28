@@ -47,13 +47,15 @@ export function startOverlays() {
     if (!user.value) return;
     stops.push(onSnapshot(doc(db, 'public', 'f1'), (snap) => {
       const races = snap.exists() ? snap.data().races : null;
+      // Not saved by the weekly job yet: fetch it directly (it keeps its own weekly copy).
+      // This must not wait for a "from the server" answer, which never comes for a missing document.
       if (Array.isArray(races) && races.length) f1Races.value = races;
-      else if (!snap.metadata.fromCache) fallbackF1();
+      else fallbackF1();
     }, () => fallbackF1()));
     stops.push(onSnapshot(doc(db, 'public', 'bankHolidays'), (snap) => {
       const days = snap.exists() ? snap.data().days : null;
       if (Array.isArray(days) && days.length) bankRows.value = days;
-      else if (!snap.metadata.fromCache) fallbackBank();
+      else fallbackBank();
     }, () => fallbackBank()));
   });
 }

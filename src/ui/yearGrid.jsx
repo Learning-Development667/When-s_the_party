@@ -1,7 +1,7 @@
 // The year view: a rolling 12 months of mini-months that zoom into big months.
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DAYS, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
+import { DAYS, addDays, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
 import { LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay, weeklyOn } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
@@ -222,7 +222,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         <span class="n">{day}</span>
         {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
         {zoomed && !past && label && <span class="pct">{label}</span>}
-        {marks && marks.length > 0 && (
+        {!zoomed && marks && marks.length > 0 && (
           <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => (zoomed && m.type === 'birthday'
             ? <span key={k} class="mk-cake">🎂</span> // a birthday is easy to spot as a little cake
             : <i key={k} class={`mk mk-${m.type}`} />))}</span>
@@ -252,41 +252,79 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         </button>
       )}
       <div class="yg-week" aria-hidden="true">{WEEK_LETTERS.map((l, i) => <span key={i}>{l}</span>)}</div>
-      <div class="yg-days" onClick={zoomed ? undefined : () => onZoom(month.key)}>{cells}</div>
-      {zoomed && marksFor && <MonthNotes days={month.days} marksFor={marksFor} />}
+      {zoomed ? (
+        // Week by week, with named bars under the dates (F1 weekends, holidays, birthdays), like a diary.
+        <div class="yg-weeks">
+          {Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => {
+            const bars = weekBars(month.cells.slice(w * 7, w * 7 + 7), marksFor);
+            return (
+              <div key={w} class="yg-wk">
+                <div class="yg-days">{cells.slice(w * 7, w * 7 + 7)}</div>
+                {bars.length > 0 && (
+                  <div class="yg-lanes" aria-hidden="true">
+                    {bars.map((b, i) => [
+                      <span key={`b${i}`} class={`ev ev-${b.type}${b.from ? ' cont' : ''}${b.to ? ' more' : ''}`}
+                        style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1 }} />,
+                      <span key={`t${i}`} class="ev-name" style={{ gridColumn: `${b.col + 1} / span ${b.span + b.room}`, gridRow: b.lane + 1 }}>{b.name}</span>,
+                    ])}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div class="yg-days" onClick={() => onZoom(month.key)}>{cells}</div>
+      )}
     </section>
   );
 }
 
-/** Names what the markers in a month are, e.g. "20 Sun · Father's Day" or "11 to 13 · F1 Canadian Grand Prix". */
-function MonthNotes({ days, marksFor }) {
-  const groups = [];
-  const open = {};
-  for (const ymd of days) {
+/**
+ * The named bars for one week row: a run of days with the same name becomes one bar
+ * (an F1 weekend spans Friday to Sunday). Bars are stacked into lanes, at most 3.
+ * Marks a bar that carries on from last week or into next week, so it can show that.
+ */
+function weekBars(ymds, marksFor) {
+  if (!marksFor) return [];
+  const runs = [];
+  ymds.forEach((ymd, col) => {
+    if (!ymd) return;
+    const seen = new Set();
     for (const m of marksFor(ymd) || []) {
-      const key = `${m.type}|${m.label}`;
-      const g = open[key];
-      // A run of days with the same label (an F1 weekend) becomes one line.
-      if (g && g.last && daysApart(g.last, ymd) === 1) { g.last = ymd; continue; }
-      const ng = { type: m.type, label: m.label, first: ymd, last: ymd };
-      open[key] = ng; groups.push(ng);
+      const name = m.bar || m.label;
+      if (seen.has(name)) continue; // Christmas Day as a bank holiday and a special day: one bar
+      seen.add(name);
+      const prev = runs.find((r) => r.name === name && r.col + r.span === col);
+      if (prev) prev.span += 1;
+      else runs.push({ type: m.type, name, col, span: 1, first: ymd });
     }
+  });
+  const order = { f1: 0, bank: 1, special: 2, birthday: 3 };
+  runs.sort((a, b) => a.col - b.col || b.span - a.span || (order[a.type] ?? 9) - (order[b.type] ?? 9));
+  const used = []; // used[lane][col]
+  const out = [];
+  for (const r of runs) {
+    // First choice: a row where the day before is empty too, so the bar before keeps room for its name.
+    const free = (l) => !used[l] || !used[l].slice(r.col, r.col + r.span).some(Boolean);
+    const roomy = (l) => free(l) && (r.col === 0 || !used[l] || !used[l][r.col - 1]);
+    let lane = [0, 1, 2].find(roomy);
+    if (lane === undefined) { lane = 0; while (!free(lane)) lane += 1; }
+    if (lane > 2) continue; // the day's details list everything
+    used[lane] = used[lane] || Array(7).fill(false);
+    for (let c = r.col; c < r.col + r.span; c++) used[lane][c] = true;
+    const lastYmd = ymds[r.col + r.span - 1];
+    const has = (ymd) => (marksFor(ymd) || []).some((m) => (m.bar || m.label) === r.name);
+    out.push({ ...r, lane, from: r.col === 0 && has(addDays(r.first, -1)), to: r.col + r.span === 7 && has(addDays(lastYmd, 1)) });
   }
-  if (!groups.length) return null;
-  const short = (ymd) => fmtDay(ymd).split(' ').slice(0, 2).join(' '); // "Sun 20"
-  return (
-    <ul class="month-notes">
-      {groups.map((g, i) => (
-        <li key={i}>
-          <i class={`mk mk-${g.type} lg`} aria-hidden="true" />
-          <span class="when">{g.first === g.last ? short(g.first) : `${short(g.first)} to ${short(g.last)}`}</span>
-          <span class="what">{g.label}</span>
-        </li>
-      ))}
-    </ul>
-  );
+  // A short bar's name may run on into empty space beside it, so it can be read.
+  for (const b of out) {
+    let room = 0;
+    for (let c = b.col + b.span; c < 7 && !used[b.lane][c] && room < 3; c++) room += 1;
+    b.room = room;
+  }
+  return out;
 }
-const daysApart = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8))) / 86400000);
 
 /**
  * props:

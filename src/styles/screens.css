@@ -121,14 +121,14 @@
 .cal-list { display: grid; gap: 12px; grid-template-columns: 1fr; align-items: start; }
 @media (min-width: 640px) { .cal-list { grid-template-columns: 1fr 1fr; } }
 .cal-card {
-  position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-height: 132px; padding: 14px 16px; border-radius: 22px;
+  position: relative; display: flex; flex-direction: column; justify-content: flex-start; min-height: 132px; padding: 14px 16px; border-radius: 22px;
   overflow: hidden; color: #fff; text-decoration: none; background: var(--grad); box-shadow: var(--shadow-1); align-self: start;
   transition: transform .2s var(--ease), box-shadow .2s;
 }
 .cal-card:active { transform: scale(.98); }
 @media (hover: hover) { .cal-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); } }
 .cal-card .bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
-.cal-card .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(30,11,58,.05) 0%, rgba(30,11,58,.78) 100%); }
+.cal-card .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(30,11,58,.72) 0%, rgba(30,11,58,.05) 100%); } /* darker at the top, where the name now sits */
 .cal-card .body { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .cal-card h3 { font-family: var(--display); font-weight: 400; font-size: 21px; line-height: 1.1; text-shadow: 0 1px 8px rgba(0,0,0,.35); }
 .cal-card .meta { font-size: 13px; font-weight: 500; opacity: .95; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

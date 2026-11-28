@@ -213,12 +213,6 @@ input[type="date"].input { min-width: 0; }
 /* Birthdays stand out in the month view: a little cake in the corner. */
 .mk-cake { font-size: 11px; line-height: 8px; display: block; flex: none; }
 
-/* What the markers in a month are, under the month. */
-.month-notes { list-style: none; margin: 10px 0 0; padding: 10px 2px 0; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }
-.month-notes li { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.month-notes .mk { flex: none; margin: 0 2px; }
-.month-notes .when { flex: none; min-width: 64px; font-weight: 700; color: var(--text); }
-.month-notes .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Green means available everywhere: in My dates a free day is green too
    (soft green for a day that's free because nothing is marked, full green for one marked Free). */
@@ -239,3 +233,21 @@ input[type="date"].input { min-width: 0; }
 .repeat-preview li.on.my-e { background: var(--purple); color: #fff; }
 .repeat-preview li.on.my-yes { background: var(--mint); color: #1E0B3A; }
 .repeat-preview li.soft-free { background: color-mix(in srgb, var(--mint) 38%, var(--cell)); color: #1E0B3A; }
+
+/* Named bars under the dates in the month view, like a diary. */
+.yg-weeks { display: flex; flex-direction: column; gap: 4px; }
+.yg-wk { display: flex; flex-direction: column; gap: 3px; }
+.yg-lanes { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); column-gap: 4px; row-gap: 2px; grid-auto-rows: 17px; }
+.ev { min-width: 0; height: 17px; border-radius: 6px; }
+.ev.cont { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.ev.more { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ev-name { min-width: 0; z-index: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; font-weight: 700; line-height: 17px; padding: 0 6px; color: var(--text); pointer-events: none; }
+/* Pale in light mode, deep in dark mode, so the name reads on the bar and beside it. */
+.ev-f1 { background: #BFE5FF; } .ev-bank { background: #E6E0F4; } .ev-special { background: #FFE7A3; } .ev-birthday { background: #FFC6DB; }
+:root[data-theme="dark"] .ev-f1 { background: #1F4A6B; } :root[data-theme="dark"] .ev-bank { background: #4A3A72; }
+:root[data-theme="dark"] .ev-special { background: #6B5420; } :root[data-theme="dark"] .ev-birthday { background: #74294C; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .ev-f1 { background: #1F4A6B; } :root:not([data-theme="light"]) .ev-bank { background: #4A3A72; }
+  :root:not([data-theme="light"]) .ev-special { background: #6B5420; } :root:not([data-theme="light"]) .ev-birthday { background: #74294C; }
+}
+@media (min-width: 700px) { .ev-name { font-size: 11px; } }

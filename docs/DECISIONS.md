@@ -276,3 +276,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Welcome tour: "Mark when you can and can't", mentioning free days and patterns.
 - Leaflet: headline "Mark when you can, and when you can't", steps and cards mention 3 weeks in 4, and a "Coming soon: import busy times from your own phone calendar" label.
 - WhatsApp: sharing an invite already opens WhatsApp's own chooser, where you can pick any existing group or several people. A website (or app) can't create a new WhatsApp group or read phone contacts on iPhone, so that stays with WhatsApp.
+
+## Named bars instead of icons, card names at the top (v1.11.32)
+- Mark: "icons on days need to go and we need text", spread across days like Apple Calendar. The month view is now drawn week by week, with named bars under the dates: an F1 weekend is one bar across Friday to Sunday ("F1 Abu Dhabi GP"), and bank holidays, special days and birthdays get their own. A bar that carries on from the week before or into the next has square ends. Up to 3 rows of bars per week; the day's details still list everything. A short bar's name can run on into empty space beside it, and neighbouring bars go on separate rows so both names fit. Bars are pale in light mode and deep in dark mode so the names read on and beside them. The year overview keeps its tiny dots (too small for words). The month notes list and the cake are gone: the bars replace them.
+- Christmas Day is both a bank holiday and a special day: it shows once.
+- Bug fixed: when the weekly job hasn't yet saved F1 and bank holiday data to Firebase, the app is meant to fetch it directly, but on a phone that had visited before it never did (Firestore doesn't send a second "from the server" answer for a missing document). It now always falls back.
+- Home: calendar names sit at the top of their cards (Mark's call), with the shading moved to the top so they stay readable on photos.

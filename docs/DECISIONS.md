@@ -185,3 +185,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 
 ## Privacy contact (v1.11.6)
 - The privacy policy's contact address is support@mark1apps.co.uk, as Mark chose. Both app stores need a working contact on the policy, so that inbox should be monitored.
+
+## Loading screen timing (v1.11.8)
+- The loading screen now stays at least 2.8 seconds (BRAND.md asks for at least 1.8). At 1.8 it left just as the "by Mark 1 Apps" line and logo were fading in, so they were barely seen. Mark asked for an extra second.
+- The computer install help now also covers Safari on a Mac (File, then Add to Dock).

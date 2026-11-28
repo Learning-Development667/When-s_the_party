@@ -7,7 +7,8 @@ import { initFirebase } from './firebase.js';
 import { VERSION } from './version.js';
 import { isNative, startNativeShell } from './native.js';
 
-const MIN_SPLASH_MS = 1800;
+// Long enough for the whole sequence to land, including the Mark 1 Apps logo, which fades in at 1.6s.
+const MIN_SPLASH_MS = 2800;
 const splash = document.getElementById('gt-splash');
 const root = document.getElementById('app');
 

@@ -59,6 +59,7 @@ export function InstallHelp({ compact = false }) {
             <li>Click the <strong>Install</strong> icon at the right of the address bar.</li>
             <li>Click <strong>Install</strong>.</li>
           </ol>
+          <p class="small muted">Using Safari on a Mac? Click <strong>File</strong>, then <strong>Add to Dock</strong>.</p>
           {installPrompt.value && <button class="btn primary block" onClick={install}><Icon name="download" size={18} /> Install app</button>}
         </div>
       )}

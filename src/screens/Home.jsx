@@ -9,6 +9,7 @@ import { navigate } from '../router.js';
 import { countdownParts, fmtDay, fmtTime, partyMoment, relativeDay } from '../lib/dates.js';
 import { haptic, plural } from '../lib/util.js';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
+import { myInvites, acceptInvite, declineInvite } from '../store/directInvites.js';
 
 /** The next confirmed party across all my calendars. */
 function nextParty(all) {
@@ -167,6 +168,7 @@ export function Home() {
       <main class="page">
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
+        <Invitations />
         <Countdown next={nextParty(all)} />
 
         <h2 class="section-title">My Get Together</h2>
@@ -206,5 +208,32 @@ export function Home() {
       {sheet === 'add' && <AddCalendar onClose={() => setSheet(null)} />}
       {sheet === 'join' && <JoinCalendar onClose={() => setSheet(null)} />}
     </div>
+  );
+}
+
+/** Invites from people in the app, waiting for me: join with one tap. */
+function Invitations() {
+  const list = myInvites.value;
+  const [busy, run] = useAction();
+  if (!list.length) return null;
+  const join = (inv) => run(async () => {
+    const calId = await acceptInvite(inv);
+    haptic([10, 30, 10]);
+    toast(`You've joined ${inv.calName}.`);
+    navigate(`/c/${calId}`);
+  }, (err) => toast((err && err.userMessage) || 'That didn\'t work. Please try again.', { bad: true }));
+  const no = (inv) => run(async () => { await declineInvite(inv); toast('Invite declined.'); });
+  return (
+    <section class="invitations" aria-label="Invitations">
+      {list.map((inv) => (
+        <div key={inv.id} class="invitation" role="group" aria-label={`Invite from ${inv.fromName} to ${inv.calName}`}>
+          <p>{inv.fromName} invited you to join<strong>{inv.calName}</strong></p>
+          <div class="row">
+            <button class="btn join grow" disabled={busy} onClick={() => join(inv)}><Icon name="party" size={18} /> Join</button>
+            <button class="btn no" disabled={busy} onClick={() => no(inv)}>No thanks</button>
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }

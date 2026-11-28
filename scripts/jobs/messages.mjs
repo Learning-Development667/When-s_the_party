@@ -15,6 +15,13 @@ export function londonToday(now = new Date()) {
 /** A Firestore timestamp as a UK calendar date. */
 export const londonDate = (date) => londonToday(date);
 
+export function directInvite({ from, calName }) {
+  return {
+    title: trim(`${from || 'A friend'} invited you`, 60),
+    body: trim(`Join "${calName}" on The Get Together so you can find a date together. Tap to see it.`, 170),
+  };
+}
+
 export function partyNominated({ calName, partyTitle, date, deadline, by }) {
   return {
     title: trim(`New party idea: ${partyTitle}`, 60),

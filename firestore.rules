@@ -99,6 +99,36 @@ service cloud.firestore {
         && d.get('v', 0) is number && timeOrNull(d.get('updatedAt', null));
     }
 
+    /* ---------- Inviting someone who already uses the app ---------- */
+    // Any member can invite (everyone can already share the link). The invite carries the
+    // calendar's current invite code, so joining goes through the same checks as a link and a
+    // reset link cancels it. It's for one account, or one verified email address. Only the
+    // sender and the receiver can see it; nobody can list other people's invites. Either of
+    // them can delete it (cancel, decline, or tidy up after joining). It's never edited.
+    match /directInvites/{id} {
+      function validDirect(d) {
+        return d.keys().hasOnly(['calId', 'calName', 'token', 'fromUid', 'fromName', 'toUid', 'toEmail', 'createdAt'])
+          && d.fromUid == me() && d.createdAt == request.time
+          && shortString(d.calId, 40) && shortString(d.calName, 60) && shortString(d.fromName, 40)
+          && isMember(d.calId)
+          && d.token == get(calPath(d.calId)).data.inviteToken
+          && (
+            ('toUid' in d && !('toEmail' in d) && shortString(d.toUid, 128) && d.toUid != me() && id == d.calId + '_' + d.toUid)
+            || ('toEmail' in d && !('toUid' in d) && d.toEmail is string && d.toEmail.size() <= 200
+                && d.toEmail.matches('^[^@ ]+@[^@ ]+[.][^@ ]+$') && d.toEmail == d.toEmail.lower() && id == d.calId + '~' + d.toEmail)
+          );
+      }
+      function forMe(d) {
+        return d.get('toUid', '') == me()
+          || (d.get('toEmail', '') != '' && request.auth.token.email != null && request.auth.token.email_verified == true
+              && d.toEmail == request.auth.token.email.lower());
+      }
+      allow read: if signedIn() && (resource.data.fromUid == me() || forMe(resource.data));
+      allow create: if signedIn() && validDirect(request.resource.data);
+      allow delete: if signedIn() && (resource.data.fromUid == me() || forMe(resource.data));
+      allow update: if false;
+    }
+
     /* ---------- Feedback from testers ---------- */
     // Anyone signed in can send feedback about themselves. Nobody can read, change or delete it
     // through the app: Mark reads it in the Firebase console.

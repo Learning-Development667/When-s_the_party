@@ -11,6 +11,7 @@
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
+import { getAuth } from 'firebase-admin/auth';
 import * as msg from './messages.mjs';
 import { parseF1, parseBankHolidays } from '../../src/lib/overlays.js';
 import { createHash } from 'node:crypto';
@@ -176,7 +177,32 @@ async function handleOutbox(item) {
   return sent;
 }
 
+/** Notifies people about invites sent to them in the app (once each). Logs counts only. */
+async function runDirectInvites() {
+  const snap = await db.collection('directInvites').where('createdAt', '>', Timestamp.fromMillis(Date.now() - 2 * DAY)).limit(200).get();
+  let sent = 0;
+  for (const d of snap.docs) {
+    const inv = d.data();
+    if (inv.notifiedAt) continue;
+    try {
+      let uid = inv.toUid || null;
+      if (!uid && inv.toEmail) {
+        // Only a confirmed address counts, matching the security rules.
+        const found = await getAuth().getUserByEmail(inv.toEmail).catch(() => null);
+        uid = found && found.emailVerified ? found.uid : null;
+      }
+      if (uid) {
+        const users = await loadUsers([uid]);
+        sent += await push(users, 'partyNew', [], { ...msg.directInvite({ from: inv.fromName, calName: inv.calName }), url: '/', tag: `invite-${inv.calId}` });
+      }
+    } catch (err) { console.error('An invite notification failed:', err.code || err.name); }
+    await d.ref.update({ notifiedAt: FieldValue.serverTimestamp() }).catch(() => {});
+  }
+  if (snap.size) console.log(`Invites: ${snap.size} checked, ${sent} notification(s) sent.`);
+}
+
 async function runOutbox() {
+  await runDirectInvites();
   const snap = await db.collection('outbox').orderBy('at').limit(200).get();
   let sent = 0; let failed = 0;
   for (const d of snap.docs) {
@@ -290,7 +316,8 @@ async function runTidy() {
   const reminders = await deleteQuery(db.collection('reminders').where('dueAt', '<', Timestamp.fromMillis(Date.now() - 3 * DAY)).limit(300));
   const logs = await deleteQuery(db.collection('notifyLog').where('at', '<', Timestamp.fromMillis(Date.now() - 400 * DAY)).limit(300));
   const birthdays = await deleteQuery(db.collection('birthdayLog').where('at', '<', Timestamp.fromMillis(Date.now() - 21 * DAY)).limit(300));
-  console.log(`Tidy: removed ${outbox + reminders + logs + birthdays} old record(s).`);
+  const invites = await deleteQuery(db.collection('directInvites').where('createdAt', '<', Timestamp.fromMillis(Date.now() - 30 * DAY)).limit(300));
+  console.log(`Tidy: removed ${outbox + reminders + logs + birthdays + invites} old record(s).`);
 }
 
 /* ---------- Weekly: refresh F1 and bank holidays ---------- */

@@ -1,0 +1,115 @@
+// Inviting someone who already uses the app, straight to their home page (no link needed).
+//
+// An invite is a small record: which calendar, its current invite code, who sent it,
+// and who it's for (their account, or their email address). The receiver sees it on
+// their home page and joins with one tap, through the same checked route as an invite
+// link, so a reset link also cancels any invites that haven't been accepted yet.
+// Nobody can search for other people: an email invite only reaches someone if the
+// sender already knows their exact, verified address.
+import { signal, effect } from '@preact/signals';
+import { collection, deleteDoc, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { db } from '../firebase.js';
+import { user, profile } from './session.js';
+import { joinCalendar } from './calendarOps.js';
+import { myCalendarIds } from './calendars.js';
+
+/** Invites waiting for me: [{ id, calId, calName, fromName, token }] */
+export const myInvites = signal([]);
+
+const cleanEmail = (e) => String(e || '').trim().toLowerCase();
+export const looksLikeEmail = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail(e));
+
+let stops = [];
+export function startDirectInvites() {
+  effect(() => {
+    stops.forEach((s) => s());
+    stops = [];
+    const u = user.value;
+    if (!u) { myInvites.value = []; return; }
+    const found = { uid: [], email: [] };
+    const publish = () => {
+      const seen = new Set();
+      const mine = myCalendarIds();
+      myInvites.value = [...found.uid, ...found.email]
+        .filter((i) => !seen.has(i.calId) && seen.add(i.calId) && !mine.includes(i.calId));
+    };
+    const listen = (key, q) => stops.push(onSnapshot(q, (snap) => {
+      found[key] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      publish();
+    }, () => { found[key] = []; publish(); }));
+    listen('uid', query(collection(db, 'directInvites'), where('toUid', '==', u.uid)));
+    // Email invites only reach a confirmed email address (Google and Apple ones are).
+    if (u.email && u.emailVerified) listen('email', query(collection(db, 'directInvites'), where('toEmail', '==', cleanEmail(u.email))));
+  });
+  // Re-check when my list of calendars changes (an invite to one I've now joined disappears).
+  effect(() => {
+    const ids = (profile.value && profile.value.calendarIds) || [];
+    const now = myInvites.peek(); // peek: reading it normally would make this re-run itself
+    const left = now.filter((i) => !ids.includes(i.calId));
+    if (left.length !== now.length) myInvites.value = left;
+  });
+}
+
+const base = (calId, cal) => ({
+  calId, calName: String(cal.name || '').slice(0, 60), token: cal.inviteToken,
+  fromUid: user.value.uid, fromName: String((profile.value && profile.value.displayName) || 'A friend').slice(0, 40),
+  createdAt: serverTimestamp(),
+});
+
+/** Invites someone I share another calendar with. Returns 'sent' or 'already'. */
+export async function inviteMember(calId, cal, toUid) {
+  try { await setDoc(doc(db, 'directInvites', `${calId}_${toUid}`), { ...base(calId, cal), toUid }); return 'sent'; }
+  catch (err) { if (err && err.code === 'permission-denied') return 'already'; throw err; }
+}
+
+/** Invites an email address. Returns 'sent' or 'already'. */
+export async function inviteEmail(calId, cal, email) {
+  const toEmail = cleanEmail(email);
+  try { await setDoc(doc(db, 'directInvites', `${calId}~${toEmail}`), { ...base(calId, cal), toEmail }); return 'sent'; }
+  catch (err) { if (err && err.code === 'permission-denied') return 'already'; throw err; }
+}
+
+/** Joins the calendar, then tidies the invite away. Returns the calendar id. */
+export async function acceptInvite(inv) {
+  try {
+    const calId = await joinCalendar(inv.token);
+    deleteDoc(doc(db, 'directInvites', inv.id)).catch(() => {});
+    return calId;
+  } catch (err) {
+    if (err && err.code === 'gt/invite-gone') {
+      deleteDoc(doc(db, 'directInvites', inv.id)).catch(() => {});
+      err.userMessage = `This invite to ${inv.calName} has expired. Ask ${inv.fromName} to invite you again.`;
+    }
+    throw err;
+  }
+}
+
+export const declineInvite = (inv) => deleteDoc(doc(db, 'directInvites', inv.id));
+
+/**
+ * People I already share a calendar with, who aren't in this one yet: [{ uid, name, calNames }].
+ * Read fresh when the invite sheet opens.
+ */
+export async function peopleIKnow(calId) {
+  const me = user.value.uid;
+  const here = new Set();
+  const people = new Map();
+  await Promise.all(myCalendarIds().map(async (id) => {
+    try {
+      const snap = await getDocs(collection(db, 'calendars', id, 'members'));
+      for (const d of snap.docs) {
+        if (id === calId) { here.add(d.id); continue; }
+        if (d.id === me) continue;
+        const p = people.get(d.id) || { uid: d.id, name: d.data().displayName || 'Someone', photoV: d.data().photoV || 0 };
+        people.set(d.id, p);
+      }
+    } catch { /* a calendar I've just left */ }
+  }));
+  return [...people.values()].filter((p) => !here.has(p.uid)).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Invites I've sent for this calendar that haven't been accepted yet: Set of uids and emails. */
+export async function pendingFor(calId) {
+  const snap = await getDocs(query(collection(db, 'directInvites'), where('fromUid', '==', user.value.uid), where('calId', '==', calId)));
+  return new Set(snap.docs.map((d) => d.data().toUid || d.data().toEmail));
+}

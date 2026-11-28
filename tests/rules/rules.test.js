@@ -637,3 +637,35 @@ describe('feedback', () => {
     await assertFails(getDocs(collection(as('bob'), 'feedback')));
   });
 });
+
+describe('inviting someone who already uses the app', () => {
+  const inv = (by, extra) => ({ calId: 'cal1', calName: "When's the Party", token: TOKEN, fromUid: by, fromName: 'Bob', createdAt: serverTimestamp(), ...extra });
+  const asEmail = (uid, email, verified = true) => env.authenticatedContext(uid, { email, email_verified: verified }).firestore();
+  it('any member can invite another person, with the current invite code only', async () => {
+    await assertSucceeds(setDoc(doc(as('bob'), 'directInvites/cal1_carol'), inv('bob', { toUid: 'carol' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin', token: OLD_TOKEN })));
+    await assertFails(setDoc(doc(as('carol'), 'directInvites/cal1_erin'), inv('carol', { toUid: 'erin' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_bob'), inv('bob', { toUid: 'bob' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/whatever'), inv('bob', { toUid: 'erin' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('alice', { toUid: 'erin' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin', note: 'hi' })));
+  });
+  it('only the sender and the receiver can see it, and either can delete it; it is never edited', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'directInvites/cal1_carol'), { ...inv('bob', { toUid: 'carol' }), createdAt: Timestamp.now() }); });
+    await assertSucceeds(getDoc(doc(as('carol'), 'directInvites/cal1_carol')));
+    await assertSucceeds(getDoc(doc(as('bob'), 'directInvites/cal1_carol')));
+    await assertFails(getDoc(doc(as('erin'), 'directInvites/cal1_carol')));
+    await assertSucceeds(getDocs(query(collection(as('carol'), 'directInvites'), where('toUid', '==', 'carol'))));
+    await assertFails(getDocs(collection(as('erin'), 'directInvites')));
+    await assertFails(updateDoc(doc(as('carol'), 'directInvites/cal1_carol'), { calName: 'x' }));
+    await assertFails(deleteDoc(doc(as('erin'), 'directInvites/cal1_carol')));
+    await assertSucceeds(deleteDoc(doc(as('carol'), 'directInvites/cal1_carol')));
+  });
+  it('an email invite only reaches a confirmed address', async () => {
+    await assertSucceeds(setDoc(doc(as('bob'), 'directInvites/cal1~erin@example.com'), inv('bob', { toEmail: 'erin@example.com' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1~Erin@Example.com'), inv('bob', { toEmail: 'Erin@Example.com' })));
+    await assertSucceeds(getDoc(doc(asEmail('erin', 'Erin@example.com'), 'directInvites/cal1~erin@example.com')));
+    await assertFails(getDoc(doc(asEmail('mallory', 'erin@example.com', false), 'directInvites/cal1~erin@example.com')));
+    await assertSucceeds(getDocs(query(collection(asEmail('erin', 'erin@example.com'), 'directInvites'), where('toEmail', '==', 'erin@example.com'))));
+  });
+});

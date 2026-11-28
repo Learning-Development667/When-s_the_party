@@ -50,6 +50,7 @@ async function start() {
   if (isNative) import('./router.js').then((r) => startNativeShell(r.navigate));
   import('./store/calendarOps.js').then((m) => m.startPartyDays());
   import('./store/overlays.js').then((m) => m.startOverlays());
+  import('./store/directInvites.js').then((m) => m.startDirectInvites());
   render(<App />, root);
 
   // The loading screen stays until we know who is signed in (or 6 seconds at most).

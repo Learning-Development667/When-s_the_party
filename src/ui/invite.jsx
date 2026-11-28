@@ -1,8 +1,9 @@
 // Invite by link and QR code.
 import qrcode from 'qrcode-generator';
-import { useMemo } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
-import { Sheet, toast, confirmDialog, useAction } from './kit.jsx';
+import { Avatar, Sheet, toast, confirmDialog, useAction } from './kit.jsx';
+import { inviteEmail, inviteMember, looksLikeEmail, peopleIKnow, pendingFor } from '../store/directInvites.js';
 import { resetInvite } from '../store/calendarOps.js';
 import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
@@ -61,6 +62,8 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
   return (
     <Sheet title="Invite people" onClose={onClose}>
       <div class="stack lg center">
+        <AppInvites calId={calId} cal={cal} />
+        <div class="divider"><span>or invite anyone with a link</span></div>
         <p class="muted">Show this code, or send the link. Anyone with it can join <strong>{cal.name}</strong>.</p>
         <div class="qr-wrap"><QR text={url} /></div>
         <p class="invite-link small" aria-label="Invite link">{url}</p>
@@ -73,5 +76,64 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
         )}
       </div>
     </Sheet>
+  );
+}
+
+/** Invite someone who already uses the app: tap a person you know, or type their email. */
+function AppInvites({ calId, cal }) {
+  const [people, setPeople] = useState(null);
+  const [sent, setSent] = useState(new Set());
+  const [email, setEmail] = useState('');
+  const [busy, run] = useAction();
+  useEffect(() => {
+    let live = true;
+    Promise.all([peopleIKnow(calId), pendingFor(calId).catch(() => new Set())])
+      .then(([list, pending]) => { if (live) { setPeople(list); setSent(pending); } })
+      .catch(() => { if (live) setPeople([]); });
+    return () => { live = false; };
+  }, [calId]);
+  const mark = (key) => setSent((prev) => new Set([...prev, key]));
+  const invite = (p) => run(async () => {
+    const r = await inviteMember(calId, cal, p.uid);
+    haptic(10); mark(p.uid);
+    toast(r === 'already' ? `${p.name} already has an invite waiting.` : `Invite sent to ${p.name}. It's waiting on their home page.`);
+  });
+  const byEmail = (e) => {
+    e.preventDefault();
+    if (!looksLikeEmail(email)) { toast('That email address doesn\'t look right.', { bad: true }); return; }
+    run(async () => {
+      const r = await inviteEmail(calId, cal, email);
+      haptic(10); mark(email.trim().toLowerCase()); setEmail('');
+      toast(r === 'already' ? 'That email already has an invite waiting.'
+        : 'Invite sent. If they use the app with that email, it\'s waiting on their home page. If not, send them the link below too.', { duration: 6000 });
+    });
+  };
+  return (
+    <section class="app-invites stack" aria-labelledby="ai-title">
+      <h3 id="ai-title">Invite someone who uses the app</h3>
+      <p class="small muted">It pops up on their home page, and they join with one tap.</p>
+      {people === null ? <p class="small muted">Finding people you know...</p> : people.length > 0 && (
+        <ul class="ai-people">
+          {people.map((p) => {
+            const done = sent.has(p.uid);
+            return (
+              <li key={p.uid}>
+                <Avatar name={p.name} uid={p.uid} size={36} />
+                <span class="grow truncate">{p.name}</span>
+                <button class={`btn sm${done ? '' : ' primary'}`} disabled={busy || done} onClick={() => invite(p)}>
+                  {done ? <><Icon name="check" size={16} /> Invited</> : 'Invite'}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {people !== null && people.length === 0 && <p class="small muted">People you share another calendar with will show here.</p>}
+      <form class="row ai-email" onSubmit={byEmail}>
+        <input class="input grow" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellcheck={false}
+          placeholder="Their email address" aria-label="Their email address" value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
+        <button class="btn primary" type="submit" disabled={busy || !email.trim()}>Send</button>
+      </form>
+    </section>
   );
 }

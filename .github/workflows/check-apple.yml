@@ -1,0 +1,26 @@
+# One-off check of the Sign in with Apple settings in Firebase. Prints only
+# safe facts (never the private key). Run it from the Actions tab:
+# "Check Apple sign in", then "Run workflow".
+name: Check Apple sign in
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm ci --prefix scripts/jobs
+      - name: Check
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/jobs/check-apple.mjs

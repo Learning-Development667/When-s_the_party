@@ -53,8 +53,16 @@ service cloud.firestore {
 
     // Dates only ever hold a one letter status, keyed by date. There is no
     // field for a reason, and a status can't be swapped for free text.
+    // "auto" holds the days I'm at a confirmed party from any of my calendars.
+    // It is only ever a status letter too, so other calendars just see "busy".
+    function validAuto(a) {
+      return a is map && a.size() <= 60 && a.values().hasOnly(['b', 'm'])
+        && a.keys().join('').size() == a.size() * 10
+        && a.keys().join('').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})*$');
+    }
     function validAvailability(d) {
-      return d.keys().hasOnly(['days', 'repeat', 'updatedAt'])
+      return d.keys().hasOnly(['days', 'repeat', 'auto', 'updatedAt'])
+        && validAuto(d.get('auto', {}))
         && d.days is map && d.days.size() <= 420
         && d.days.values().hasOnly(['b', 'm', 'e', 'f'])
         && d.days.keys().join('').size() == d.days.size() * 10
@@ -78,8 +86,9 @@ service cloud.firestore {
     match /users/{userId} {
       function isOwner() { return signedIn() && me() == userId; }
       function validUser(d) {
-        return d.keys().hasOnly(['displayName', 'birthday', 'birthdayKey', 'photoV', 'calendarIds', 'notify', 'overlays', 'theme',
+        return d.keys().hasOnly(['displayName', 'birthday', 'birthdayKey', 'photoV', 'calendarIds', 'homeCalId', 'notify', 'overlays', 'theme',
             'tourSeen', 'fcmTokens', 'datesUpdatedAt', 'lastNudgeAt', 'createdAt', 'updatedAt'])
+          && (d.get('homeCalId', null) == null || shortString(d.homeCalId, 40))
           && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
           && validBirthday(d.get('birthday', null)) && birthdayKeyMatches(d)
           && d.get('photoV', 0) is number

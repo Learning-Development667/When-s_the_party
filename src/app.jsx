@@ -11,6 +11,7 @@ import { Settings } from './screens/Settings.jsx';
 import { Privacy } from './screens/Privacy.jsx';
 import { Tour } from './ui/tour.jsx';
 import { calendars } from './store/calendars.js';
+import { ensureHomeCalendar } from './store/calendarOps.js';
 import { Join } from './screens/Join.jsx';
 import { CalendarScreen } from './screens/Calendar.jsx';
 import { PartyScreen } from './screens/Party.jsx';
@@ -77,6 +78,9 @@ export function App() {
     if (main && document.activeElement && document.activeElement !== document.body) main.focus({ preventScroll: true });
   }, [r.path]);
   const signedInReady = !!user.value && !!p && !!p.displayName;
+  // Everyone gets their own blank Get Together the first time they sign in.
+  const needsHome = signedInReady && !p.homeCalId;
+  useEffect(() => { if (needsHome) ensureHomeCalendar(); }, [needsHome, online.value]);
   return (
     <>
       <div class="status-strip" aria-hidden="true" />

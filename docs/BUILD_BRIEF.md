@@ -72,3 +72,15 @@ HOW TO WORK:
 4. Keep docs/PROGRESS.md up to date: what's done, what's next, and a "Mark needs to do" list.
 5. Before saying it's ready to launch, run a full independent review with a fresh reviewer agent covering security rules, privacy, iPhone PWA behaviour, accessibility and cost (must stay free). Fix what it finds and list anything left in docs/PROGRESS.md.
 6. Finish with a short summary for Mark in plain English: what's built, how to see it, and his to-do list.
+
+
+---
+
+## Changes agreed after the first build (28 November 2026)
+
+These came from Mark after reviewing v1.8.0. Where they differ from the brief above, these win.
+
+1. **Everyone gets their own Get Together.** The first time someone signs in, a blank calendar is made for them ("Mark's Get Together"). It is theirs to rename, decorate and invite people to. They can join as many other calendars as they like by invite. Mark's own one is renamed "When's the Party", and he sends that invite link to everyone.
+2. **The 3 calendar limit is no longer a feature.** It stays in the security rules only as a quiet safety cap against abuse on the free plan. "Add another" is a small link, not a headline button.
+3. **Dates are per person, and parties make you busy everywhere.** You mark your dates once and they show in every calendar you are in. If you are Going to a confirmed party in one calendar, your other calendars show that day as Busy (Maybe shows as Maybe). They never see which party or which calendar.
+4. **Import busy days from your own calendar.** People can import a calendar file (.ics). It is read on their device and never uploaded. Only which days have something on is kept. Diary details (titles, places, people, notes) are never read into the app, stored or shown. This is stated in the privacy policy.

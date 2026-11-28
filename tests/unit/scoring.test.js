@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, applyBrush, setRepeat, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, applyBrush, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
 import { rollingMonths } from '../../src/lib/dates.js';
 
@@ -134,6 +134,7 @@ describe('cleaning', () => {
     }, '2026-11-28');
     expect(av.days).toEqual({ '2027-01-09': 'b', '2027-01-12': 'f' });
     expect(av.repeat).toEqual({ 2: 'b' });
+    expect(av.auto).toEqual({});
     expect(hasAnyDates(av)).toBe(true);
     expect(hasAnyDates({ days: {}, repeat: {} })).toBe(false);
   });
@@ -145,6 +146,7 @@ describe('painting days', () => {
     const once = applyBrush(empty, SAT, 'b', { toggle: true });
     expect(once.days).toEqual({ [SAT]: 'b' });
     expect(applyBrush(once, SAT, 'b', { toggle: true }).days).toEqual({});
+    expect(once.auto).toEqual({});
     expect(applyBrush(once, SAT, 'm', { toggle: true }).days).toEqual({ [SAT]: 'm' });
   });
   it('dragging a range never toggles', () => {
@@ -162,6 +164,53 @@ describe('painting days', () => {
   it('removing a repeat tidies its overrides', () => {
     const everyTuesday = setRepeat(empty, 2, 'b');
     const freed = applyBrush(everyTuesday, TUE, 'clear');
-    expect(setRepeat(freed, 2, null)).toEqual({ days: {}, repeat: {} });
+    expect(setRepeat(freed, 2, null)).toEqual({ days: {}, repeat: {}, auto: {} });
+  });
+});
+
+describe('parties make me busy in my other calendars', () => {
+  const parties = [
+    { status: 'confirmed', date: SAT, votes: { me: 'going', sam: 'cant' } },
+    { status: 'confirmed', date: TUE, votes: { me: 'maybe' } },
+    { status: 'proposed', date: '2027-01-20', votes: { me: 'going' } },
+    { status: 'confirmed', date: '2027-01-23', votes: { sam: 'going' } },
+    { status: 'confirmed', date: '2020-01-01', votes: { me: 'going' } },
+  ];
+  const auto = autoFromParties(parties, 'me', '2027-01-01');
+  it('going to a confirmed party is busy, maybe is maybe, nothing else counts', () => {
+    expect(auto).toEqual({ [SAT]: 'b', [TUE]: 'm' });
+  });
+  it('going beats maybe when two parties share a day', () => {
+    const two = autoFromParties([{ status: 'confirmed', date: SAT, votes: { me: 'maybe' } }, { status: 'confirmed', date: SAT, votes: { me: 'going' } }], 'me', '2027-01-01');
+    expect(two).toEqual({ [SAT]: 'b' });
+  });
+  it('shows up in my status, under anything I marked myself', () => {
+    const av = { days: {}, repeat: {}, auto };
+    expect(statusOn(av, SAT)).toBe('b');
+    expect(isAutoDay(av, SAT)).toBe(true);
+    expect(scoreDay([{ uid: 'me' }], { me: av }, SAT).busy).toHaveLength(1);
+    const mine = applyBrush(av, SAT, 'm');
+    expect(statusOn(mine, SAT)).toBe('m');
+    expect(isAutoDay(mine, SAT)).toBe(false);
+  });
+  it('I can free up a party day, and it survives a clean', () => {
+    const av = { days: {}, repeat: {}, auto };
+    const freed = applyBrush(av, SAT, 'clear');
+    expect(freed.days).toEqual({ [SAT]: 'f' });
+    expect(statusOn(freed, SAT)).toBe('f');
+    expect(cleanAvailability(freed, '2027-01-01').days).toEqual({ [SAT]: 'f' });
+    // Marking it busy again just falls back to the party.
+    expect(applyBrush(freed, SAT, 'b').days).toEqual({});
+  });
+  it('party days alone do not count as "has added dates"', () => {
+    expect(hasAnyDates({ days: {}, repeat: {}, auto })).toBe(false);
+  });
+  it('junk in the party layer is dropped', () => {
+    expect(cleanAvailability({ days: {}, repeat: {}, auto: { [SAT]: 'b', nope: 'b', [TUE]: 'Dentist', '2020-01-01': 'b' } }, '2027-01-01').auto).toEqual({ [SAT]: 'b' });
+  });
+  it('compares maps', () => {
+    expect(sameMap({ a: 'b' }, { a: 'b' })).toBe(true);
+    expect(sameMap({ a: 'b' }, { a: 'm' })).toBe(false);
+    expect(sameMap({}, undefined)).toBe(true);
   });
 });

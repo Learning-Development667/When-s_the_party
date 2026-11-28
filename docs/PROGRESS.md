@@ -14,10 +14,11 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Phase (g) v1.6.0: push notifications (new party, vote closing in 24 hours, party confirmed, birthday in 7 days, 30 day nudge) each with its own switch, sent by a GitHub Actions cron job that also refreshes F1 and bank holiday data weekly
 - Phase (h) v1.7.0: full Settings (profile, photo, birthday, notifications, layers, dark mode, sign in methods, replay tour, install help, privacy policy, version, sign out), Delete my account (with the "only admin" safeguard), first-time tour, accessibility and offline polish, SETUP.md
 - Independent review v1.8.0: a fresh reviewer checked security rules, privacy, iPhone PWA behaviour, accessibility and cost. No critical issues; 3 high, 16 medium and 15 low findings. All high and medium findings are fixed or handled as listed below, and the rules tests grew from 64 to 73.
+- Changes after Mark's review v1.9.0: everyone gets their own blank Get Together on first sign in; new Home ("My Get Together" and "Calendars I've joined"); going to a confirmed party shows as Busy in your other calendars without saying why; import busy days from a calendar file (busy only, read on the device, never uploaded); privacy policy updated
 
 ## Tests
-- 50 unit tests (dates, scoring, overlays, calendar files, notification wording): `npm test`
-- 73 security rules tests in the Firestore emulator: `npm run test:rules`
+- 70 unit tests (dates, scoring, overlays, calendar files, calendar import, notification wording): `npm test`
+- 74 security rules tests in the Firestore emulator: `npm run test:rules`
 - Both run on GitHub before every deploy.
 
 ## Left over from the review
@@ -29,6 +30,10 @@ These could not be fixed or fully checked without the live site and real phones.
 5. **Not added:** Firebase App Check (an extra anti-abuse layer). Worth adding if the app is ever opened to the public.
 6. **Screen readers:** the year view is summarised per month ("N days when everyone is free") and each day is read out once you zoom in. The "Top 5 best dates" list is fully readable. A richer year summary would be a nice later improvement.
 7. **Old parties:** parties older than six months are no longer loaded, but are not yet deleted.
+
+## Decisions waiting for Mark
+- **Connect Google Calendar (busy times only)?** It would let Google Calendar users import with two taps instead of a file. It is free, but Google must verify the app first (a privacy policy on a public web address and a review that can take days or weeks), or it only works for up to 100 people you name by hand. There is no equivalent for Apple Calendar in a web app.
+- **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
 ## Mark needs to do
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md

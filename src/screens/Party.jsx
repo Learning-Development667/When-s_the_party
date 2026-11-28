@@ -210,7 +210,7 @@ export function PartyScreen({ calId, partyId }) {
             </div>
           </section>
 
-          {score && !past && (
+          {score && !past && !confirmed && (
             <p class={`day-score lv-${score.level}`} style={{ margin: 0 }}>
               <span class="big">{score.pct}%</span>
               <span><strong style={{ display: 'block' }}>{LEVEL_LABEL[score.level]} on this date</strong>

@@ -37,13 +37,14 @@ Version: single source is `package.json`. Vite injects it into the loading scree
 users/{uid}                      private to the user
   displayName, birthday {d, m}, birthdayKey "MM-DD", photoV
   calendarIds [calId]            calendars I belong to (self-healing list)
+  homeCalId                      my own Get Together, made on first sign in
   notify {partyNew, voteClosing, partyConfirmed, birthdays, nudges}
   overlays {f1, bankHolidays, special, birthdays}
   theme "system" | "light" | "dark", tourSeen
   fcmTokens {tokenId: {token, ua, at}}
   datesUpdatedAt, lastNudgeAt (written by the cron job)
 users/{uid}/private/photo        {data: dataURL 256px}
-users/{uid}/private/availability {days, repeat, updatedAt}  master copy of my dates
+users/{uid}/private/availability {days, repeat, auto, updatedAt}  master copy of my dates (auto = days I'm at a confirmed party)
 users/{uid}/owned/{1|2|3}        {calId}  one slot per calendar I created (max 3), freed only when that calendar is deleted
 
 invites/{token}                  {calId, calName, createdAt}  get only, never list; reset invites stay as {calId, revoked: true}
@@ -55,7 +56,7 @@ calendars/{calId}/members/{uid}
   uid, displayName, photoV, birthday {d, m}, role "admin" | "member"
   joinedAt, inviteToken
 calendars/{calId}/photos/{uid}       {data, v}  profile photo copy for this calendar (v = version, so it is only re-downloaded when it changes)
-calendars/{calId}/availability/{uid} {days {"YYYY-MM-DD": "b"|"m"|"e"|"f"}, repeat {"0".."6": "b"|"m"|"e"}, updatedAt}
+calendars/{calId}/availability/{uid} {days {"YYYY-MM-DD": "b"|"m"|"e"|"f"}, repeat {"0".."6": "b"|"m"|"e"}, auto {"YYYY-MM-DD": "b"|"m"}, updatedAt}
 calendars/{calId}/assets/background  {data: WebP dataURL under 300KB, v}
 calendars/{calId}/parties/{partyId}
   title, date, time, place, details, voteDeadline, status "proposed" | "confirmed"

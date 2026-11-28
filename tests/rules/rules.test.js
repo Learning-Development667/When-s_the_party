@@ -231,6 +231,14 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'users/bob/private/availability'), { days: { '2027-01-01': 'Dentist' }, repeat: {} }));
     await assertSucceeds(setDoc(doc(db, 'users/bob/private/availability'), { days: { '2027-01-01': 'b', '2027-01-02': 'f' }, repeat: { 0: 'e' }, updatedAt: serverTimestamp() }));
   });
+  it('the "at a party" layer is a status letter too, never the party itself', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'b', '2027-06-13': 'm' } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'Summer bash at the garden' } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { 'Summer bash': 'b' } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'e' } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: 'cal2/p9' }));
+  });
 });
 
 describe('invites and joining', () => {
@@ -489,7 +497,8 @@ describe('admins and the owner', () => {
     await assertFails(updateDoc(doc(bob, 'users/bob'), { notify: { partyNew: big } }));
     await assertFails(updateDoc(doc(bob, 'users/bob'), { calendarIds: [big] }));
     await assertFails(updateDoc(doc(bob, 'users/bob'), { datesUpdatedAt: big }));
-    await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { theme: 'dark', notify: { partyNew: false }, overlays: { f1: false }, tourSeen: true, datesUpdatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { theme: 'dark', notify: { partyNew: false }, overlays: { f1: false }, tourSeen: true, datesUpdatedAt: serverTimestamp(), homeCalId: 'cal1' }));
+    await assertFails(updateDoc(doc(bob, 'users/bob'), { homeCalId: big }));
   });
 });
 

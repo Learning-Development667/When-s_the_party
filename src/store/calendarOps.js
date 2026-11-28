@@ -9,7 +9,8 @@ import { calendars, myCalendarIds } from './calendars.js';
 import { readMyPhoto, settle } from './profile.js';
 import { randomToken } from '../lib/util.js';
 import { defaultBackground } from '../lib/backgrounds.js';
-import { cleanAvailability } from '../lib/scoring.js';
+import { autoFromParties, cleanAvailability, sameMap } from '../lib/scoring.js';
+import { effect } from '@preact/signals';
 
 export const MAX_OWNED = 3;
 
@@ -32,7 +33,18 @@ export async function readMaster() {
     const snap = await getDoc(doc(db, 'users', uid(), 'private', 'availability'));
     if (snap.exists()) return cleanAvailability(snap.data());
   } catch { /* fall through */ }
-  return { days: {}, repeat: {} };
+  return { days: {}, repeat: {}, auto: {} };
+}
+
+/**
+ * The days I'm at a confirmed party, across every calendar I'm in.
+ * Returns null until all my calendars have loaded, so nothing is wiped by mistake.
+ */
+export function partyDays() {
+  if (!user.value) return null;
+  const all = myCalendarIds().map((id) => calendars.value[id]);
+  if (all.some((c) => !c || c.status === 'loading' || (c.status === 'ok' && !c.partiesLoaded))) return null;
+  return autoFromParties(all.flatMap((c) => (c.status === 'ok' ? c.parties : [])), uid());
 }
 
 function memberCopy(role, token) {
@@ -62,12 +74,13 @@ export async function ownedSlots() {
   return used;
 }
 
-export async function createCalendar(name) {
+export async function createCalendar(name, { home = false } = {}) {
   requireOnline();
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60);
   if (!clean) throw userError('Please give your calendar a name.');
   const used = await ownedSlots();
-  const slot = ['1', '2', '3'].find((s) => !used[s]);
+  // Everyone's own Get Together always takes slot 1, so it can only ever be made once.
+  const slot = home ? (used['1'] ? null : '1') : ['1', '2', '3'].find((s) => !used[s]);
   if (!slot) throw userError(`You can create up to ${MAX_OWNED} calendars, and ${MAX_OWNED} of yours are still going. Delete one to make room. You can still join as many as you like.`, 'gt/limit');
 
   const ref = doc(collection(db, 'calendars'));
@@ -82,9 +95,28 @@ export async function createCalendar(name) {
   batch.set(doc(db, 'invites', token), { calId: ref.id, calName: clean, createdAt: serverTimestamp() });
   batch.set(doc(db, 'calendars', ref.id, 'availability', uid()), { ...av, updatedAt: serverTimestamp() });
   if (photo) batch.set(doc(db, 'calendars', ref.id, 'photos', uid()), { data: photo, v: profile.value.photoV || 0 });
-  batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(ref.id) });
+  batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(ref.id), ...(home ? { homeCalId: ref.id } : {}) });
   await batch.commit();
   return ref.id;
+}
+
+/**
+ * Everyone starts with their own blank Get Together, made the first time they
+ * sign in. It is theirs to rename, fill with people, or leave alone.
+ */
+let makingHome = false;
+export async function ensureHomeCalendar() {
+  const p = profile.value;
+  if (makingHome || !user.value || !p || !p.displayName || p.homeCalId || navigator.onLine === false) return;
+  makingHome = true;
+  try {
+    const used = await ownedSlots();
+    if (used['1']) { await updateDoc(doc(db, 'users', uid()), { homeCalId: used['1'] }); return; }
+    const first = p.displayName.split(' ')[0];
+    await createCalendar(`${first}'s Get Together`, { home: true });
+  } catch (err) {
+    console.warn('Home calendar not created yet', err && (err.code || err.message));
+  } finally { makingHome = false; }
 }
 
 /** Accepts a full invite link or just the code. */
@@ -215,7 +247,13 @@ export async function renameCalendar(calId, name) {
   if (!clean) throw userError('Please give your calendar a name.');
   const cal = calendars.value[calId].data;
   const batch = writeBatch(db);
-  batch.update(calRef(calId), { name: clean, updatedAt: serverTimestamp() });
+  const change = { name: clean, updatedAt: serverTimestamp() };
+  // Renaming to a name with its own built-in picture ("When's the Party") picks that picture up,
+  // unless someone has already chosen a background.
+  const suggested = defaultBackground(clean);
+  const current = cal.background || {};
+  if (suggested.type === 'builtin' && current.type === 'gradient' && current.id === 'party') change.background = { ...suggested, v: Date.now() };
+  batch.update(calRef(calId), change);
   batch.set(doc(db, 'invites', cal.inviteToken), { calId, calName: clean, createdAt: serverTimestamp() });
   return settle(batch.commit());
 }
@@ -282,7 +320,10 @@ export async function removeMember(calId, memberId) {
  * can't stop the rest from saving.
  */
 export async function saveAvailability(av) {
-  const clean = cleanAvailability(av);
+  // The "at a party" layer always comes from my calendars as they are right now.
+  const parties = partyDays();
+  const clean = cleanAvailability(parties ? { ...av, auto: parties } : av);
+  knownAuto = clean.auto;
   const stamp = serverTimestamp();
   const batch = writeBatch(db);
   batch.set(doc(db, 'users', uid(), 'private', 'availability'), { ...clean, updatedAt: stamp });
@@ -295,4 +336,27 @@ export async function saveAvailability(av) {
       .catch((err) => { if (!denied(err)) throw err; }));
   }
   return settle(Promise.all(writes));
+}
+
+/* ---------- Parties make me busy everywhere ---------- */
+
+// When I'm going to a confirmed party in one calendar, my other calendars show
+// that day as Busy (and never why). This keeps that layer in step.
+let knownAuto = null;
+let autoTimer = null;
+export function startPartyDays() {
+  effect(() => {
+    const want = user.value && profile.value ? partyDays() : null;
+    clearTimeout(autoTimer);
+    if (!want) { if (!user.value) knownAuto = null; return; }
+    const target = cleanAvailability({ auto: want }).auto;
+    if (knownAuto && sameMap(knownAuto, target)) return;
+    autoTimer = setTimeout(async () => {
+      try {
+        const master = await readMaster();
+        if (sameMap(master.auto, target)) { knownAuto = master.auto; return; }
+        await saveAvailability(master);
+      } catch (err) { console.warn('Party days not updated', err && (err.code || err.message)); }
+    }, 2500);
+  });
 }

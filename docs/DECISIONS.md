@@ -136,3 +136,21 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - "Add to my calendar" on iPhone uses the share sheet or opens the calendar file directly, with "Use Google Calendar instead" as a fallback that works everywhere.
 - The service worker's build stamp is a fingerprint of the files, so a deploy that changes nothing people download costs them no data; docs-only commits don't trigger a deploy.
 - Known and accepted: an owner can hand a calendar to a member without asking them first (they can hand it on or delete it); the scheduled job and the deploy share one service account key; App Check is not switched on.
+
+## Changes after Mark's review (v1.9.0)
+- Everyone gets their own blank Get Together on first sign in, named "<first name>'s Get Together". It always uses owner slot 1, so it can only ever be made once per person, even with two devices open.
+- If someone deletes their own Get Together it is not made again automatically (that would undo their choice); "Start a calendar" is offered instead.
+- The limit of three is kept in the rules as a silent safety cap but is no longer presented as a feature. Home shows "My Get Together" and "Calendars I've joined", with "Add another" as a small link.
+- Renaming a calendar to "When's the Party" picks up its built-in picture automatically, unless a background has already been chosen. This is how Mark's own Get Together becomes When's the Party.
+- Parties make you busy everywhere: going to a confirmed party marks that day Busy in all your calendars, and a Maybe marks it Maybe. It is stored as a third layer ("auto") holding only a status letter, so other calendars cannot tell which party or calendar it came from. The rules reject anything but a date and a letter.
+- Order of layers: what I marked myself wins, then party days, then my weekly repeat. I can free up a party day by tapping it.
+- Party days are kept in step by the person's own app (a few seconds after it opens or a party changes), not by a server. If someone never opens the app after a party is confirmed, their other calendars catch up the next time they do.
+- In the party's own calendar the day sheet says "Going to <party>", because those members can see the party anyway. Everywhere else it just says Busy.
+- Party days alone do not count as "has added dates", so the "hasn't added any dates yet" label stays honest.
+- Once a party is confirmed, its page no longer shows the "how free is everyone" panel, because everyone going now counts as busy that day.
+- Calendar import is by file (.ics). A web app is not allowed to read a phone's calendar directly (only an installed App Store or Play Store app can), so a file is the only route that needs no extra accounts and sends nothing anywhere.
+- The import reads timing fields only. Titles, places, people, notes and links are dropped line by line before anything else happens, so they never exist in the result. A unit test feeds in a "secret" event and checks none of its words come out.
+- Import rules: all-day events and anything running past 6pm become Busy; daytime events that finish by 6pm become "Evening only free"; cancelled events and ones marked as free time are ignored; repeating events are expanded for the next 12 months. Each kind can be switched off before importing.
+- Import only fills days that are free. Days already marked by hand are never overwritten, and the toast offers Undo.
+- Not built yet, on purpose: a "Connect Google Calendar" button. Google can return busy times only (no details), which fits the privacy promise, but it needs Google to verify the app first, or it is limited to 100 named testers. Apple offers no equivalent for web apps. This needs Mark's go-ahead.
+- "Sending the invite to everyone's app" is done by sharing the invite link (for example in the WhatsApp group). Inviting a named person inside the app would mean searching for people by email, which the app deliberately does not allow.

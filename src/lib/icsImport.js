@@ -1,0 +1,188 @@
+// Reads a calendar file (.ics) and keeps one thing only: which days have
+// something on. Titles, places, people, notes and links are never read into
+// the result, so they can't be stored or shown. Runs entirely on the device.
+// Pure functions, covered by unit tests.
+import { addDays, toYmd } from './dates.js';
+
+const pad = (n) => String(n).padStart(2, '0');
+const DAY_CODES = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+const EVENING_STARTS = 18; // 6pm
+const NIGHT_ENDS = 6;      // an event that only runs into the small hours doesn't take the next day
+
+/** Joins folded lines and splits into { name, params, value }. Only timing fields are kept. */
+function readLines(text) {
+  const KEEP = new Set(['BEGIN', 'END', 'DTSTART', 'DTEND', 'DURATION', 'RRULE', 'EXDATE', 'STATUS', 'TRANSP']);
+  const out = [];
+  for (const line of text.replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '').split('\n')) {
+    const colon = line.indexOf(':');
+    if (colon < 1) continue;
+    const head = line.slice(0, colon);
+    const name = head.split(';')[0].toUpperCase();
+    // Everything else (SUMMARY, LOCATION, DESCRIPTION, ATTENDEE...) is dropped right here.
+    if (!KEEP.has(name)) continue;
+    out.push({ name, params: head.toUpperCase(), value: line.slice(colon + 1).trim() });
+  }
+  return out;
+}
+
+/** "20270612" or "20270612T190000" or "...Z" -> { date: Date (local wall time), allDay } */
+function readTime(value, params) {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/.exec(value);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, , z] = m;
+  if (h === undefined || /VALUE=DATE(?!-)/.test(params)) return { date: new Date(+y, +mo - 1, +d), allDay: true };
+  // Times ending in Z are universal time. Anything else is taken as the clock time written.
+  const date = z ? new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi)) : new Date(+y, +mo - 1, +d, +h, +mi);
+  return { date, allDay: false };
+}
+
+function readDuration(value) {
+  const m = /^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(value);
+  if (!m) return 0;
+  const [, sign, w, d, h, mi] = m;
+  const ms = ((+w || 0) * 7 * 24 * 60 + (+d || 0) * 24 * 60 + (+h || 0) * 60 + (+mi || 0)) * 60000;
+  return sign === '-' ? 0 : ms;
+}
+
+function readRule(value) {
+  const rule = {};
+  for (const part of value.split(';')) {
+    const [k, v] = part.split('=');
+    if (k && v) rule[k.toUpperCase()] = v.toUpperCase();
+  }
+  return rule;
+}
+
+/** Every start time of a repeating event that could fall in the window. */
+function expand(start, rule, windowEnd, skip) {
+  const freq = rule.FREQ;
+  const interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10) || 1);
+  const count = rule.COUNT ? parseInt(rule.COUNT, 10) : Infinity;
+  const until = rule.UNTIL ? readTime(rule.UNTIL, '') : null;
+  const stopAt = until ? new Date(until.date.getTime() + (until.allDay ? 86399999 : 0)) : null;
+  const byDay = (rule.BYDAY || '').split(',').filter(Boolean).map((d) => {
+    const m = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(d);
+    return m ? { nth: m[1] ? parseInt(m[1], 10) : 0, dow: DAY_CODES[m[2]] } : null;
+  }).filter(Boolean);
+  const byMonthDay = (rule.BYMONTHDAY || '').split(',').map((n) => parseInt(n, 10)).filter((n) => n >= 1 && n <= 31);
+  const out = [];
+  let made = 0;
+  const add = (date) => {
+    if (date < start) return true;
+    if (stopAt && date > stopAt) return false;
+    made += 1;
+    if (made > count) return false;
+    if (!skip.has(toYmd(date))) out.push(date);
+    return true;
+  };
+  const at = (y, m, d) => new Date(y, m, d, start.getHours(), start.getMinutes());
+
+  for (let step = 0; step < 1500; step++) {
+    let batch = [];
+    if (freq === 'DAILY') {
+      batch = [at(start.getFullYear(), start.getMonth(), start.getDate() + step * interval)];
+    } else if (freq === 'WEEKLY') {
+      const days = byDay.length ? byDay.map((b) => b.dow) : [start.getDay()];
+      // Weeks start on Monday, as they do in the UK.
+      const monday = start.getDate() - ((start.getDay() + 6) % 7) + step * interval * 7;
+      batch = days.map((dow) => at(start.getFullYear(), start.getMonth(), monday + ((dow + 6) % 7))).sort((a, b) => a - b);
+    } else if (freq === 'MONTHLY') {
+      const y = start.getFullYear(); const m = start.getMonth() + step * interval;
+      const last = new Date(y, m + 1, 0).getDate();
+      if (byDay.length && byDay[0].nth) {
+        for (const b of byDay) {
+          const first = new Date(y, m, 1).getDay();
+          const day = b.nth > 0
+            ? 1 + ((b.dow - first + 7) % 7) + (b.nth - 1) * 7
+            : last - ((new Date(y, m, last).getDay() - b.dow + 7) % 7) + (b.nth + 1) * 7;
+          if (day >= 1 && day <= last) batch.push(at(y, m, day));
+        }
+      } else {
+        for (const d of (byMonthDay.length ? byMonthDay : [start.getDate()])) if (d <= last) batch.push(at(y, m, d));
+      }
+      batch.sort((a, b) => a - b);
+    } else if (freq === 'YEARLY') {
+      const d = at(start.getFullYear() + step * interval, start.getMonth(), start.getDate());
+      if (d.getMonth() === start.getMonth()) batch = [d]; // skips 29 February in ordinary years
+    } else {
+      return [start];
+    }
+    for (const date of batch) if (!add(date)) return out;
+    if (batch.length && batch[0] > windowEnd) return out;
+  }
+  return out;
+}
+
+/**
+ * Returns the days that have something on, between `from` and `to` (YYYY-MM-DD, inclusive):
+ *   { allDay: [...], evening: [...], daytime: [...], events }
+ * A day appears in one list only: all-day beats evening beats daytime.
+ */
+export function busyDaysFromIcs(text, { from, to }) {
+  const lines = readLines(String(text || ''));
+  const windowStart = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8));
+  const windowEnd = new Date(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8), 23, 59);
+  const kind = {}; // ymd -> 'all' | 'evening' | 'daytime'
+  const rank = { all: 3, evening: 2, daytime: 1 };
+  const mark = (ymd, k) => { if (ymd >= from && ymd <= to && (!kind[ymd] || rank[k] > rank[kind[ymd]])) kind[ymd] = k; };
+  let events = 0;
+  let ev = null;
+
+  const finish = (e) => {
+    if (!e.start || e.cancelled || e.free) return;
+    const length = e.end ? Math.max(0, e.end.date - e.start.date) : (e.duration || (e.start.allDay ? 86400000 : 3600000));
+    const skip = new Set(e.exdates);
+    const starts = e.rule ? expand(e.start.date, e.rule, windowEnd, skip) : [e.start.date];
+    let counted = false;
+    for (const s of starts) {
+      const end = new Date(s.getTime() + length);
+      if (end < windowStart || s > windowEnd) continue;
+      if (!counted) { events += 1; counted = true; }
+      if (e.start.allDay) {
+        const days = Math.max(1, Math.round(length / 86400000));
+        for (let i = 0; i < Math.min(days, 400); i++) mark(addDays(toYmd(s), i), 'all');
+        continue;
+      }
+      for (let day = toYmd(s), n = 0; n < 400; day = addDays(day, 1), n++) {
+        const dayStart = new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8));
+        if (dayStart >= end && n > 0) break;
+        const beginsH = s > dayStart ? s.getHours() + s.getMinutes() / 60 : 0;
+        const nextDay = new Date(dayStart.getFullYear(), dayStart.getMonth(), dayStart.getDate() + 1);
+        const endsH = end < nextDay ? end.getHours() + end.getMinutes() / 60 : 24;
+        // Only the tail of a late night: doesn't take the day.
+        if (n > 0 && endsH <= NIGHT_ENDS) break;
+        if (beginsH === 0 && endsH === 24) mark(day, 'all');
+        else mark(day, endsH > EVENING_STARTS ? 'evening' : 'daytime');
+        if (end <= nextDay) break;
+      }
+    }
+  };
+
+  for (const { name, params, value } of lines) {
+    if (name === 'BEGIN' && value.toUpperCase() === 'VEVENT') ev = { exdates: [] };
+    else if (name === 'END' && value.toUpperCase() === 'VEVENT') { if (ev) finish(ev); ev = null; }
+    else if (!ev) continue;
+    else if (name === 'DTSTART') ev.start = readTime(value, params);
+    else if (name === 'DTEND') ev.end = readTime(value, params);
+    else if (name === 'DURATION') ev.duration = readDuration(value);
+    else if (name === 'RRULE') ev.rule = readRule(value);
+    else if (name === 'EXDATE') for (const v of value.split(',')) { const t = readTime(v.trim(), params); if (t) ev.exdates.push(toYmd(t.date)); }
+    else if (name === 'STATUS') ev.cancelled = value.toUpperCase() === 'CANCELLED';
+    else if (name === 'TRANSP') ev.free = value.toUpperCase() === 'TRANSPARENT';
+  }
+
+  const list = (k) => Object.keys(kind).filter((d) => kind[d] === k).sort();
+  return { allDay: list('all'), evening: list('evening'), daytime: list('daytime'), events };
+}
+
+/** Turns the lists into statuses: all-day and evening events are Busy, daytime ones leave the evening free. */
+export function statusesFromImport(found, { allDay = true, evening = true, daytime = true } = {}) {
+  const out = {};
+  if (daytime) for (const d of found.daytime) out[d] = 'e';
+  if (evening) for (const d of found.evening) out[d] = 'b';
+  if (allDay) for (const d of found.allDay) out[d] = 'b';
+  return out;
+}
+
+export const looksLikeIcs = (text) => /BEGIN:VCALENDAR/i.test(String(text || '').slice(0, 2000));
+export { pad as _pad };

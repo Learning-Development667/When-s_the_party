@@ -235,8 +235,8 @@ Work down this list. Tick each one off.
 - [ ] In Settings, under "Sign in", tap **Link Apple** and finish the Apple steps.
 - [ ] On iPhone: in Safari tap **Share**, then **Add to Home Screen**. Open the app from your home screen and sign in.
 - [ ] In Settings, switch on **Notifications on this device** and tap **Allow**.
-- [ ] Tap **Add calendar** and call it `When's the Party`.
-- [ ] Tap the QR button at the top right and send the invite link to a friend. To test on your own, use a second device signed in with a **different account** (a different email address). Join with it and switch on notifications there too.
+- [ ] You already have a calendar of your own, called "Mark's Get Together" (everyone gets one). Open it, tap the **cog** at the top right, change the name to `When's the Party` and tap **Save**.
+- [ ] Tap the QR button at the top right, tap **Copy link** (or **Share**) and send the invite link to your group, for example in WhatsApp. Each person taps it, signs up, and lands in When's the Party with their own blank Get Together alongside it. To test on your own, use a second device signed in with a **different account** (a different email address). Join with it and switch on notifications there too.
 - [ ] Tap **My dates** and mark a few busy days.
 - [ ] Go to **Parties**, nominate a party, then confirm it. Enjoy the confetti.
 - [ ] On the second device, check a notification arrives within about 15 minutes. (You never get a notification for something you did yourself, which is why the second device needs its own account.)

@@ -76,8 +76,8 @@ function subscribe(id) {
   entry.stops.push(listenDoc());
   entry.stops.push(onSnapshot(
     query(collection(db, 'calendars', id, 'parties'), where('date', '>=', todayYmd()), orderBy('date')),
-    (snap) => patch(id, { parties: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }),
-    () => {},
+    (snap) => patch(id, { parties: snap.docs.map((d) => ({ id: d.id, ...d.data() })), partiesLoaded: true }),
+    () => patch(id, { partiesLoaded: true }),
   ));
 }
 

@@ -101,8 +101,13 @@ button.yg-cell:active { transform: scale(.9); }
 .brush .sw.my-f { background: var(--cell); box-shadow: inset 0 0 0 2px var(--line); }
 .brush .sw.my-e { background: var(--purple); box-shadow: inset 0 -4px 0 var(--sun); }
 .brush[aria-pressed="true"] { box-shadow: inset 0 0 0 3px var(--purple); background: var(--surface-2); }
-.dock-row { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
-.dock-spacer { height: 150px; }
+.dock-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.dock-tools { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.dock-tools::-webkit-scrollbar { display: none; }
+.dock-tools .btn { padding: 0 11px; flex: none; }
+.dock .save-state { justify-content: center; min-height: 16px; font-size: 12px; }
+input[type="file"].input { padding: 10px; }
+.dock-spacer { height: 176px; }
 
 /* Day sheet */
 .day-score { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius); }

@@ -1,0 +1,111 @@
+import { describe, it, expect } from 'vitest';
+import { busyDaysFromIcs, statusesFromImport, looksLikeIcs } from '../../src/lib/icsImport.js';
+
+const WINDOW = { from: '2027-01-01', to: '2027-12-31' };
+const cal = (...events) => ['BEGIN:VCALENDAR', 'VERSION:2.0', ...events.flatMap((e) => ['BEGIN:VEVENT', ...e, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+
+describe('reading busy days from a calendar file', () => {
+  it('an all-day event takes the day, and a multi-day one takes each day (end date is exclusive)', () => {
+    const r = busyDaysFromIcs(cal(
+      ['SUMMARY:Holiday in Spain', 'DTSTART;VALUE=DATE:20270710', 'DTEND;VALUE=DATE:20270713'],
+      ['SUMMARY:Wedding', 'DTSTART;VALUE=DATE:20270801'],
+    ), WINDOW);
+    expect(r.allDay).toEqual(['2027-07-10', '2027-07-11', '2027-07-12', '2027-08-01']);
+    expect(r.events).toBe(2);
+  });
+  it('sorts timed events into evening and daytime', () => {
+    const r = busyDaysFromIcs(cal(
+      ['SUMMARY:Dentist', 'DTSTART:20270302T100000', 'DTEND:20270302T110000'],
+      ['SUMMARY:Dinner', 'DTSTART;TZID=Europe/London:20270303T193000', 'DTEND;TZID=Europe/London:20270303T220000'],
+      ['SUMMARY:Long lunch', 'DTSTART:20270304T120000', 'DTEND:20270304T180000'],
+      ['SUMMARY:Runs over', 'DTSTART:20270305T160000', 'DTEND:20270305T183000'],
+    ), WINDOW);
+    expect(r.daytime).toEqual(['2027-03-02', '2027-03-04']);
+    expect(r.evening).toEqual(['2027-03-03', '2027-03-05']);
+  });
+  it('a late night does not take the next day, but a real overnight stay does', () => {
+    const r = busyDaysFromIcs(cal(
+      ['DTSTART:20270410T200000', 'DTEND:20270411T010000'],
+      ['DTSTART:20270417T180000', 'DTEND:20270418T110000'],
+    ), WINDOW);
+    expect(r.evening).toEqual(['2027-04-10', '2027-04-17']);
+    expect(r.daytime).toEqual(['2027-04-18']);
+  });
+  it('all-day beats evening beats daytime on the same day', () => {
+    const r = busyDaysFromIcs(cal(
+      ['DTSTART:20270501T090000', 'DTEND:20270501T100000'],
+      ['DTSTART:20270501T190000', 'DTEND:20270501T210000'],
+      ['DTSTART:20270502T190000', 'DTEND:20270502T210000'],
+      ['DTSTART;VALUE=DATE:20270502'],
+    ), WINDOW);
+    expect(r.evening).toEqual(['2027-05-01']);
+    expect(r.allDay).toEqual(['2027-05-02']);
+    expect(r.daytime).toEqual([]);
+  });
+  it('ignores cancelled events and ones marked as free time', () => {
+    const r = busyDaysFromIcs(cal(
+      ['DTSTART;VALUE=DATE:20270601', 'STATUS:CANCELLED'],
+      ['DTSTART;VALUE=DATE:20270602', 'TRANSP:TRANSPARENT'],
+      ['DTSTART;VALUE=DATE:20270603', 'TRANSP:OPAQUE'],
+    ), WINDOW);
+    expect(r.allDay).toEqual(['2027-06-03']);
+  });
+  it('repeats weekly on chosen days until an end date, skipping exceptions', () => {
+    const r = busyDaysFromIcs(cal(
+      ['SUMMARY:Football', 'DTSTART:20270105T190000', 'DTEND:20270105T210000', 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270121T235959Z', 'EXDATE:20270112T190000'],
+    ), WINDOW);
+    expect(r.evening).toEqual(['2027-01-05', '2027-01-07', '2027-01-14', '2027-01-19', '2027-01-21']);
+    expect(r.events).toBe(1);
+  });
+  it('repeats a set number of times, and every other week', () => {
+    const r = busyDaysFromIcs(cal(
+      ['DTSTART;VALUE=DATE:20270104', 'RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3'],
+      ['DTSTART;VALUE=DATE:20270301', 'RRULE:FREQ=DAILY;COUNT=3'],
+    ), WINDOW);
+    expect(r.allDay).toEqual(['2027-01-04', '2027-01-18', '2027-02-01', '2027-03-01', '2027-03-02', '2027-03-03']);
+  });
+  it('repeats monthly by date and by "second Tuesday", and yearly', () => {
+    const r = busyDaysFromIcs(cal(
+      ['DTSTART;VALUE=DATE:20270115', 'RRULE:FREQ=MONTHLY;COUNT=3'],
+      ['DTSTART;VALUE=DATE:20270608', 'RRULE:FREQ=MONTHLY;BYDAY=2TU;COUNT=3'],
+      ['DTSTART;VALUE=DATE:20270730', 'RRULE:FREQ=MONTHLY;BYDAY=-1FR;COUNT=2'],
+      ['DTSTART;VALUE=DATE:20200914', 'RRULE:FREQ=YEARLY'],
+    ), WINDOW);
+    expect(r.allDay).toEqual(['2027-01-15', '2027-02-15', '2027-03-15', '2027-06-08', '2027-07-13', '2027-07-30', '2027-08-10', '2027-08-27', '2027-09-14']);
+  });
+  it('keeps only days inside the window, including repeats that began years ago', () => {
+    const r = busyDaysFromIcs(cal(
+      ['DTSTART;VALUE=DATE:20261230', 'DTEND;VALUE=DATE:20270103'],
+      ['DTSTART:20190107T180000', 'DTEND:20190107T200000', 'RRULE:FREQ=WEEKLY'],
+    ), { from: '2027-01-01', to: '2027-01-14' });
+    expect(r.allDay).toEqual(['2027-01-01', '2027-01-02']);
+    expect(r.evening).toEqual(['2027-01-04', '2027-01-11']);
+  });
+  it('copes with folded lines, durations and universal time', () => {
+    const text = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:A very long title that has been fol\r\n ded across two lines\r\nDTSTART:2027091\r\n 5T190000\r\nDURATION:PT2H30M\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20270916T120000Z\r\nDTEND:20270916T130000Z\r\nEND:VEVENT\r\nEND:VCALENDAR';
+    const r = busyDaysFromIcs(text, WINDOW);
+    expect(r.evening).toEqual(['2027-09-15']);
+    expect(r.daytime).toEqual(['2027-09-16']);
+  });
+  it('never carries any diary information: only dates come out', () => {
+    const r = busyDaysFromIcs(cal(
+      ['SUMMARY:Secret hospital appointment', 'LOCATION:St Elsewhere', 'DESCRIPTION:Bring the letter', 'ATTENDEE;CN=Dr Jones:mailto:dr@example.com', 'URL:https://example.com/x', 'DTSTART:20270302T100000', 'DTEND:20270302T110000'],
+    ), WINDOW);
+    const everything = JSON.stringify(r) + JSON.stringify(statusesFromImport(r));
+    for (const secret of ['Secret', 'hospital', 'Elsewhere', 'letter', 'Jones', 'example.com']) expect(everything).not.toContain(secret);
+    expect(Object.keys(r).sort()).toEqual(['allDay', 'daytime', 'evening', 'events']);
+    expect(everything).toMatch(/^[\[\]{}",:a-zA-Z0-9-]*$/);
+  });
+  it('turns the lists into statuses, with each kind optional', () => {
+    const found = { allDay: ['2027-01-01'], evening: ['2027-01-02'], daytime: ['2027-01-03'], events: 3 };
+    expect(statusesFromImport(found)).toEqual({ '2027-01-01': 'b', '2027-01-02': 'b', '2027-01-03': 'e' });
+    expect(statusesFromImport(found, { daytime: false })).toEqual({ '2027-01-01': 'b', '2027-01-02': 'b' });
+    expect(statusesFromImport(found, { allDay: false, evening: false })).toEqual({ '2027-01-03': 'e' });
+  });
+  it('recognises a calendar file and survives rubbish', () => {
+    expect(looksLikeIcs('BEGIN:VCALENDAR\r\nVERSION:2.0')).toBe(true);
+    expect(looksLikeIcs('<html>')).toBe(false);
+    expect(busyDaysFromIcs('not a calendar at all', WINDOW)).toEqual({ allDay: [], evening: [], daytime: [], events: 0 });
+    expect(busyDaysFromIcs(cal(['DTSTART:garbage'], ['RRULE:FREQ=WEEKLY']), WINDOW).events).toBe(0);
+  });
+});

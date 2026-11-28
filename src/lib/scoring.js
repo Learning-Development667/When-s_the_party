@@ -1,7 +1,14 @@
 // How availability becomes a score. Pure functions, covered by unit tests.
 import { dowOf, isWeekend, addDays, todayYmd } from './dates.js';
 
-/** b = busy, m = maybe, e = evening only free, f = free (only stored to override a repeating day). */
+/**
+ * b = busy, m = maybe, e = evening only free, f = free (only stored to override a day that would otherwise be marked).
+ *
+ * An availability record has three layers. The first that has an answer wins:
+ *   days    what I marked myself, date by date
+ *   auto    days I'm at a confirmed party in any of my calendars (kept in step by the app)
+ *   repeat  my weekly pattern
+ */
 export const STATUSES = ['b', 'm', 'e'];
 export const STATUS_LABEL = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free' };
 
@@ -9,19 +16,23 @@ export const STATUS_LABEL = { b: 'Busy', m: 'Maybe', e: 'Evening only', f: 'Free
 export function cleanAvailability(av, today = todayYmd()) {
   const days = {};
   const repeat = {};
+  const auto = {};
   const src = av || {};
   const keepFrom = addDays(today, -1);
+  for (const [k, v] of Object.entries(src.auto || {})) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm')) auto[k] = v;
+  }
   for (const [k, v] of Object.entries(src.days || {})) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm' || v === 'e' || v === 'f')) days[k] = v;
   }
   for (const [k, v] of Object.entries(src.repeat || {})) {
     if (/^[0-6]$/.test(k) && STATUSES.includes(v)) repeat[k] = v;
   }
-  // An "f" override is only meaningful on a day that repeats.
+  // An "f" override is only meaningful on a day that would otherwise be marked.
   for (const [k, v] of Object.entries(days)) {
-    if (v === 'f' && !repeat[String(dowOf(k))]) delete days[k];
+    if (v === 'f' && !repeat[String(dowOf(k))] && !auto[k]) delete days[k];
   }
-  return { days, repeat };
+  return { days, repeat, auto };
 }
 
 export function hasAnyDates(av) {
@@ -29,13 +40,22 @@ export function hasAnyDates(av) {
   return Object.keys(av.days || {}).length > 0 || Object.keys(av.repeat || {}).length > 0;
 }
 
-/** A member's status on a date: an explicit day wins over a repeating weekday. */
+/** What a day falls back to when I haven't marked it myself: a party I'm at, then my weekly pattern. */
+function baseOn(av, ymd) {
+  return (av.auto && av.auto[ymd]) || (av.repeat && av.repeat[String(dowOf(ymd))]) || null;
+}
+
+/** A member's status on a date: my own mark, then a party I'm going to, then my weekly pattern. */
 export function statusOn(av, ymd) {
   if (!av) return 'f';
   const explicit = av.days && av.days[ymd];
   if (explicit) return explicit;
-  const rep = av.repeat && av.repeat[String(dowOf(ymd))];
-  return rep || 'f';
+  return baseOn(av, ymd) || 'f';
+}
+
+/** True when a day is marked only because I'm going to a confirmed party. */
+export function isAutoDay(av, ymd) {
+  return !!av && !(av.days && av.days[ymd]) && !!(av.auto && av.auto[ymd]);
 }
 
 /**
@@ -45,32 +65,56 @@ export function statusOn(av, ymd) {
 export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
   const days = { ...(av.days || {}) };
   const repeat = av.repeat || {};
-  const rep = repeat[String(dowOf(ymd))] || null;
+  const auto = av.auto || {};
+  const base = baseOn({ repeat, auto }, ymd);
   const current = statusOn(av, ymd);
   let target = brush === 'clear' ? 'f' : brush;
   if (toggle && brush !== 'clear' && current === brush) target = 'f';
   if (target === 'f') {
-    // A free day inside a repeating pattern needs an explicit override.
-    if (rep) days[ymd] = 'f'; else delete days[ymd];
-  } else if (target === rep) {
+    // A free day that would otherwise be marked needs an explicit override.
+    if (base) days[ymd] = 'f'; else delete days[ymd];
+  } else if (target === base) {
     delete days[ymd];
   } else {
     days[ymd] = target;
   }
-  return { days, repeat };
+  return { days, repeat, auto };
 }
 
 /** Sets or clears a repeating weekday (0 = Sunday). Overrides that no longer do anything are dropped. */
 export function setRepeat(av, dow, status) {
   const repeat = { ...(av.repeat || {}) };
+  const auto = av.auto || {};
   if (status && STATUSES.includes(status)) repeat[String(dow)] = status; else delete repeat[String(dow)];
   const days = { ...(av.days || {}) };
   for (const [k, v] of Object.entries(days)) {
     if (dowOf(k) !== Number(dow)) continue;
-    if (v === 'f' && !repeat[String(dow)]) delete days[k];
-    if (v === repeat[String(dow)]) delete days[k];
+    const base = baseOn({ repeat, auto }, k);
+    if (v === 'f' && !base) delete days[k];
+    if (v === base) delete days[k];
   }
-  return { days, repeat };
+  return { days, repeat, auto };
+}
+
+/**
+ * The days I should show as busy because of parties: Going to a confirmed
+ * party is busy, Maybe is maybe. Takes the upcoming parties from all my calendars.
+ */
+export function autoFromParties(parties, uid, today = todayYmd()) {
+  const auto = {};
+  for (const p of parties) {
+    if (!p || p.status !== 'confirmed' || !p.date || p.date < today) continue;
+    const vote = p.votes && p.votes[uid];
+    if (vote === 'going') auto[p.date] = 'b';
+    else if (vote === 'maybe' && auto[p.date] !== 'b') auto[p.date] = 'm';
+  }
+  return auto;
+}
+
+/** Same days, same statuses? (Order doesn't matter.) */
+export function sameMap(a, b) {
+  const ka = Object.keys(a || {}); const kb = Object.keys(b || {});
+  return ka.length === kb.length && ka.every((k) => a[k] === b[k]);
 }
 
 /** free 1, maybe 0.5, busy 0. Evening only is 1 with the Evening filter on, otherwise 0.5. */

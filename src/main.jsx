@@ -43,6 +43,7 @@ async function start() {
   const [{ App }, session, cals] = await Promise.all([import('./app.jsx'), import('./store/session.js'), import('./store/calendars.js')]);
   session.startSession();
   cals.startCalendars();
+  import('./store/calendarOps.js').then((m) => m.startPartyDays());
   import('./store/overlays.js').then((m) => m.startOverlays());
   render(<App />, root);
 

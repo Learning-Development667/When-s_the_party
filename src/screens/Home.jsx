@@ -71,7 +71,7 @@ function CalCard({ cal }) {
         <span class="meta">
           {upcoming ? <span class="tag pink">Party {relativeDay(upcoming.date)}</span> : null}
           {voting ? <span class="tag sun">{plural(voting, 'vote')} open</span> : null}
-          {mine ? <span>You're the owner</span> : null}
+          {mine ? <span class="tag">Yours</span> : null}
           {!upcoming && !voting && !mine ? <span>Tap to open</span> : null}
         </span>
       </span>
@@ -96,9 +96,9 @@ function AddCalendar({ onClose }) {
     });
   };
   return (
-    <Sheet title="Add a calendar" onClose={onClose}>
+    <Sheet title="Add another calendar" onClose={onClose}>
       <form class="stack lg" onSubmit={submit}>
-        <p class="muted">A calendar is a group of people finding dates together: family, the football lot, the old school gang.</p>
+        <p class="muted">Most people only need their own Get Together. Add another if you run a second group: family, the football lot, the old school gang.</p>
         <div class="field">
           <label for="cal-name">Calendar name</label>
           <input id="cal-name" class="input" value={name} maxLength={60} placeholder="When's the Party" data-autofocus
@@ -139,12 +139,18 @@ function JoinCalendar({ onClose }) {
 
 export function Home() {
   const p = profile.value || {};
+  const me = user.value.uid;
   const [sheet, setSheet] = useState(null);
   useEffect(() => { loadBuiltins(); }, []);
   const ids = myCalendarIds();
   const all = calendars.value;
-  const list = ids.map((id) => all[id]).filter((c) => c && c.status !== 'gone')
-    .sort((a, b) => ((a.data && a.data.name) || '').localeCompare((b.data && b.data.name) || ''));
+  const byName = (a, b) => ((a.data && a.data.name) || '').localeCompare((b.data && b.data.name) || '');
+  const list = ids.map((id) => all[id]).filter((c) => c && c.status !== 'gone');
+  // Mine first (my own Get Together at the top), then the ones I've been invited to.
+  const mine = list.filter((c) => !c.data || c.data.ownerId === me || c.id === p.homeCalId)
+    .sort((a, b) => (b.id === p.homeCalId) - (a.id === p.homeCalId) || byName(a, b));
+  const joined = list.filter((c) => !mine.includes(c)).sort(byName);
+  const makingMine = !p.homeCalId && mine.length === 0;
   const first = (p.displayName || '').split(' ')[0];
 
   return (
@@ -154,24 +160,44 @@ export function Home() {
         <img class="wm wm-dark" src="/brand/logo/wordmark-on-dark.svg" alt="The Get Together" width="98" height="46" />
         <span class="grow" />
         <button class="avatar-btn" aria-label="Settings" onClick={() => navigate('/settings')}>
-          <Avatar name={p.displayName} uid={user.value.uid} photo={myPhoto.value} size={44} />
+          <Avatar name={p.displayName} uid={me} photo={myPhoto.value} size={44} />
         </button>
       </header>
       <main class="page">
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Countdown next={nextParty(all)} />
-        <div class="home-actions">
-          <button class="btn primary" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Add calendar</button>
-          <button class="btn outline" onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join calendar</button>
-        </div>
-        <h2 class="section-title">My calendars {list.length > 0 && <span class="count">{list.length}</span>}</h2>
-        {list.length === 0 ? (
+
+        <h2 class="section-title">My Get Together</h2>
+        {makingMine && <div class="skel" style={{ height: '132px', borderRadius: '22px' }} role="status" aria-label="Setting up your Get Together" />}
+        {!makingMine && mine.length === 0 && (
           <div class="card">
-            <Empty icon="party" title="No calendars yet">Every great party starts with a date. Add a calendar, or join one with an invite link.</Empty>
+            <Empty icon="calendar" title="You don't have one of your own"
+              action={<button class="btn primary" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a calendar</button>}>
+              Start a calendar and invite your people.
+            </Empty>
+          </div>
+        )}
+        {mine.length > 0 && <div class="cal-list">{mine.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>}
+        {mine.length > 0 && (
+          <div class="row wrap" style={{ margin: '6px 4px 0', gap: '0 12px', justifyContent: 'space-between' }}>
+            <p class="small muted">Yours to rename, decorate and fill with your people.</p>
+            <button class="link-btn small" onClick={() => setSheet('add')}>Add another</button>
+          </div>
+        )}
+
+        <h2 class="section-title">Calendars I've joined {joined.length > 0 && <span class="count">{joined.length}</span>}</h2>
+        {joined.length === 0 ? (
+          <div class="card">
+            <Empty icon="party" title="No invites yet" action={<button class="btn primary" onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join a calendar</button>}>
+              When a friend sends you an invite link, tap it (or paste it here) to join their calendar.
+            </Empty>
           </div>
         ) : (
-          <div class="cal-list">{list.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>
+          <>
+            <div class="cal-list">{joined.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>
+            <button class="btn outline block" style={{ marginTop: '14px' }} onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join another calendar</button>
+          </>
         )}
       </main>
       {sheet === 'add' && <AddCalendar onClose={() => setSheet(null)} />}

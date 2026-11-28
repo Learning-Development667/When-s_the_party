@@ -2,7 +2,7 @@
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DAYS, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
-import { LEVEL_LABEL, STATUS_LABEL, statusOn } from '../lib/scoring.js';
+import { LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
 
@@ -207,6 +207,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       cls += ` my-${status}`;
       if (!(mine.days && mine.days[ymd]) && status !== 'f') cls += ' rep';
     } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';
+    const partyDay = mode === 'mine' && !past && isAutoDay(mine, ymd);
     if (ymd === today) cls += ' today';
     if (party) cls += party.status === 'confirmed' ? ' has-party' : ' has-vote';
     if (selMin && ymd >= selMin && ymd <= selMax) cls += ' sel';
@@ -215,7 +216,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       <>
         <span class="n">{day}</span>
         {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
-        {zoomed && !past && mode === 'mine' && status !== 'f' && <span class="pct">{status === 'e' ? 'Eve' : STATUS_LABEL[status]}</span>}
+        {zoomed && !past && mode === 'mine' && status !== 'f' && <span class="pct">{partyDay ? 'Party' : status === 'e' ? 'Eve' : STATUS_LABEL[status]}</span>}
         {marks && marks.length > 0 && (
           <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => <i key={k} class={`mk mk-${m.type}`} />)}</span>
         )}
@@ -226,7 +227,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     }
     return (
       <button key={ymd} type="button" class={cls} data-ymd={ymd} onClick={() => onDay(ymd)}
-        aria-label={describe(ymd, mode, score, status, marks, party)} aria-pressed={mode === 'mine' ? status !== 'f' : undefined}>
+        aria-label={describe(ymd, mode, score, status, marks, party) + (partyDay ? '. Marked because you are going to a party' : '')} aria-pressed={mode === 'mine' ? status !== 'f' : undefined}>
         {inner}
       </button>
     );

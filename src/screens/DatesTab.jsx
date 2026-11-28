@@ -9,9 +9,10 @@ import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, cleanAvailability, hasAnyDates, scoreRange, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
+import { busyDaysFromIcs, looksLikeIcs, statusesFromImport } from '../lib/icsImport.js';
 import { navigate } from '../router.js';
 import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
@@ -251,13 +252,14 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
                 ))}
               </div>
               <div class="dock-row">
-                <span class="row" style={{ gap: '6px' }}>
+                <span class="dock-tools">
                   <button class="btn sm" onClick={() => setSheet('repeat')} aria-label="Repeat weekly"><Icon name="repeat" size={16} /> Repeat</button>
                   <button class="btn sm" onClick={() => setSheet('range')} aria-label="Add a date range"><Icon name="calendar" size={16} /> Range</button>
+                  <button class="btn sm" onClick={() => setSheet('import')} aria-label="Import busy days from my calendar"><Icon name="download" size={16} /> Import</button>
                 </span>
-                <span class="save-state" role="status">{SAVE_TEXT[state]}</span>
                 <button class="btn sm primary" onClick={() => switchMode('group')}><Icon name="check" size={16} /> Done</button>
               </div>
+              <span class="save-state" role="status">{SAVE_TEXT[state]}</span>
             </div>
           </div>
         </>
@@ -273,6 +275,23 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
       {sheet === 'filters' && (
         <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
           minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
+      )}
+      {sheet === 'import' && (
+        <ImportSheet today={today} last={allDays[allDays.length - 1]} draft={draft}
+          onApply={(statuses) => {
+            const before = draft;
+            let next = draft; let added = 0;
+            // Only fills days that are free: anything I've marked myself is left alone.
+            for (const [day, status] of Object.entries(statuses)) {
+              if (statusOn(next, day) !== 'f') continue;
+              next = applyBrush(next, day, status); added += 1;
+            }
+            if (!added) { toast('Nothing new to add: those days were already marked.'); return; }
+            setDraft(next);
+            haptic([10, 30, 10]);
+            toast(`${added} ${added === 1 ? 'day' : 'days'} marked from your calendar.`, { duration: 7000, action: { label: 'Undo', run: () => setDraft(before) } });
+          }}
+          onClose={() => setSheet(null)} />
       )}
       {sheet === 'range' && (
         <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush}
@@ -311,6 +330,79 @@ function LayersSheet({ toggles, onClose }) {
       <div class="stack">
         <p class="muted">Small markers on the calendar for things worth planning around. This is just for you: everyone chooses their own.</p>
         <LayerSwitches toggles={toggles} />
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * Import from a calendar file. The file is read on this device and only the
+ * days that have something on are kept. Nothing from the diary is stored.
+ */
+function ImportSheet({ today, last, draft, onApply, onClose }) {
+  const [found, setFound] = useState(null);
+  const [error, setError] = useState('');
+  const [use, setUse] = useState({ allDay: true, evening: true, daytime: true });
+  const [help, setHelp] = useState(false);
+
+  const read = async (e) => {
+    const file = e.currentTarget.files && e.currentTarget.files[0];
+    setError(''); setFound(null);
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) { setError('That file is very large. Try exporting just one calendar.'); return; }
+    try {
+      const text = await file.text();
+      if (!looksLikeIcs(text)) { setError('That doesn\'t look like a calendar file. It should end in .ics'); return; }
+      // Only dates come back from this call. The text itself is dropped as soon as it returns.
+      setFound(busyDaysFromIcs(text, { from: today, to: last }));
+    } catch { setError('We couldn\'t read that file. Try exporting it again.'); }
+  };
+  const statuses = found ? statusesFromImport(found, use) : {};
+  const fresh = Object.keys(statuses).filter((d) => statusOn(draft, d) === 'f').length;
+  const total = found ? found.allDay.length + found.evening.length + found.daytime.length : 0;
+  const row = (key, label, hint, n) => (
+    <label class="list-item">
+      <span class="grow"><span class="label">{label} <span class="muted">({n})</span></span><span class="sub" style={{ display: 'block' }}>{hint}</span></span>
+      <Switch checked={use[key]} disabled={!n} onChange={(v) => setUse({ ...use, [key]: v })} label={label} />
+    </label>
+  );
+  return (
+    <Sheet title="Import busy days" onClose={onClose}
+      footer={found && total > 0 ? (close) => (
+        <button class="btn primary" disabled={!fresh} onClick={() => { onApply(statuses); close(); }}>
+          {fresh ? `Mark ${fresh} ${fresh === 1 ? 'day' : 'days'}` : 'Nothing new to add'}
+        </button>
+      ) : null}>
+      <div class="stack lg">
+        <p class="notice">
+          <strong>Only "busy" comes across.</strong> Your calendar file is read on this phone and never uploaded. We keep which days have something on, and nothing else: no titles, places, people or notes.
+        </p>
+        <div class="field">
+          <label for="ics-file">Choose your calendar file (.ics)</label>
+          <input id="ics-file" class="input" type="file" accept=".ics,text/calendar" onChange={read} />
+        </div>
+        {error && <p class="error-text" role="alert">{error}</p>}
+        {found && total === 0 && <p class="notice warn" role="status">We read the file but found nothing in the next 12 months.</p>}
+        {found && total > 0 && (
+          <div class="stack" role="status">
+            <p><strong>{total} {total === 1 ? 'day has' : 'days have'} something on</strong> in the next 12 months. Choose what to bring in:</p>
+            <div class="list">
+              {row('allDay', 'All-day events', 'Marked as Busy', found.allDay.length)}
+              {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', found.evening.length)}
+              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as Evening only free', found.daytime.length)}
+            </div>
+            <p class="small muted">Days you've already marked yourself are left as they are.</p>
+          </div>
+        )}
+        <button class="link-btn" style={{ alignSelf: 'flex-start' }} aria-expanded={help} onClick={() => setHelp(!help)}>How do I get a calendar file?</button>
+        {help && (
+          <div class="stack small">
+            <p><strong>Google Calendar:</strong> on a computer, open Google Calendar, click the cog, then Settings, then "Import and export", then Export. Open the downloaded zip and choose the .ics file inside.</p>
+            <p><strong>Apple Calendar:</strong> on a Mac, open Calendar, click a calendar in the list, then File, Export, Export. (Apple doesn't offer this on the iPhone itself.)</p>
+            <p><strong>Outlook:</strong> on a computer, go to Calendar, then File, Save Calendar, and choose the dates you want.</p>
+            <p class="muted">Then open The Get Together on that computer, or send the file to your phone, and choose it above. Phones don't let web apps read the calendar directly, which is why it needs a file.</p>
+          </div>
+        )}
       </div>
     </Sheet>
   );
@@ -379,7 +471,7 @@ function RepeatSheet({ draft, setDraft, onClose }) {
   );
 }
 
-function Who({ title, kind, entries, byUid, photos, evening }) {
+function Who({ title, kind, entries, byUid, photos, evening, party }) {
   if (!entries.length) return null;
   return (
     <section>
@@ -389,7 +481,9 @@ function Who({ title, kind, entries, byUid, photos, evening }) {
           const m = byUid[e.uid];
           if (!m) return null;
           let note = '';
-          if (e.noDates) note = 'Hasn\'t added any dates yet';
+          const vote = party && party.status === 'confirmed' && party.votes ? party.votes[e.uid] : null;
+          if (kind !== 'free' && (vote === 'going' || vote === 'maybe')) note = `${vote === 'going' ? 'Going' : 'Might go'} to ${party.title}`;
+          else if (e.noDates && kind === 'free') note = 'Hasn\'t added any dates yet';
           else if (e.status === 'e') note = evening ? 'Evening only (counted as free)' : 'Evening only';
           return (
             <li key={e.uid} class="who-row">
@@ -435,10 +529,12 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
       )}
       <div class="who">
         <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} evening={evening} />
-        <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} evening={evening} />
-        <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} evening={evening} />
+        <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} evening={evening} party={party} />
+        <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} evening={evening} party={party} />
       </div>
-      <p class="tiny muted" style={{ marginTop: '14px' }}>Nobody ever sees why someone is busy.</p>
+      <p class="tiny muted" style={{ marginTop: '14px' }}>
+        {party && party.status === 'confirmed' ? 'Other calendars only see "Busy" for this day, never which party.' : 'Nobody ever sees why someone is busy.'}
+      </p>
     </Sheet>
   );
 }

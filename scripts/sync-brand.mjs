@@ -86,7 +86,9 @@ async function backgrounds() {
 
 await fs.mkdir(out, { recursive: true });
 await copyDir(path.join(src, 'icons'), path.join(out, 'icons'));
-await copyDir(path.join(src, 'logo'), path.join(out, 'logo'), (n) => n.endsWith('.svg'));
+// Start the logo folder afresh, so a logo removed from the brand kit doesn't linger.
+await fs.rm(path.join(out, 'logo'), { recursive: true, force: true });
+await copyDir(path.join(src, 'logo'), path.join(out, 'logo'), (n) => n.endsWith('.svg') || /^mark1apps-.*\.png$/.test(n));
 await fonts();
 const made = await startup();
 const bgs = await backgrounds();

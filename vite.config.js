@@ -16,6 +16,16 @@ function startupLinks() {
   ).join('\n');
 }
 
+// The maker's mark on the loading screen. If the Mark 1 Apps logo has been
+// added to the brand kit it is used; until then the name is shown as text.
+const MAKER_FILES = ['mark1apps-on-dark.svg', 'mark1apps-on-dark.png'];
+function makerMark() {
+  const file = MAKER_FILES.find((f) => existsSync(path.resolve('brand/logo', f)));
+  return file
+    ? `<img class="maker" src="/brand/logo/${file}" alt="Mark 1 Apps" height="34">`
+    : '<strong>Mark 1 Apps</strong>';
+}
+
 function walk(dir, base = dir, out = []) {
   for (const name of readdirSync(dir)) {
     const full = path.join(dir, name);
@@ -29,7 +39,7 @@ function gtPlugin() {
   return {
     name: 'get-together',
     transformIndexHtml(html) {
-      return html.replaceAll('%APP_VERSION%', VERSION).replace('<!--STARTUP_IMAGES-->', startupLinks());
+      return html.replaceAll('%APP_VERSION%', VERSION).replace('<!--STARTUP_IMAGES-->', startupLinks()).replace('<!--MAKER-->', makerMark());
     },
     // Build the service worker with the list of files to keep for offline use.
     closeBundle() {
@@ -40,6 +50,7 @@ function gtPlugin() {
         f.startsWith('/assets/') ||
         /^\/brand\/fonts\/.*\.woff2$/.test(f) ||
         /^\/brand\/logo\/wordmark-.*\.svg$/.test(f) ||
+        /^\/brand\/logo\/mark1apps-on-dark\.(svg|png)$/.test(f) ||
         ['/brand/icons/icon-master.svg', '/brand/icons/icon-192.png', '/brand/icons/icon-96.png'].includes(f);
       const files = walk(dist).filter(keep).sort();
       // The stamp is a fingerprint of the files themselves, so a deploy that

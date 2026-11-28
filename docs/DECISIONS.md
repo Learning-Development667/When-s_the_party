@@ -172,3 +172,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Firebase settings for the apps are fetched by GitHub with the existing secret (and the apps are registered in Firebase automatically), so there are no config files for Mark to download.
 - Invite and party links always point at the public website, so they work for people who don't have the app. Opening the app directly from a link (universal links) is left for later because it needs values from the finished store listings.
 - Signing and store upload are not built yet: they depend on accounts and keys only Mark can create (STORE.md).
+
+## Mark 1 Apps logo on the loading screen (v1.11.2)
+- The brand kit has no Mark 1 Apps logo file, and the reference loading screen showed the name as text, so that is what was built. A logo was not invented: it is Mark's company mark and must be the real artwork.
+- The loading screen now has a slot for it. Once brand/logo/mark1apps-on-dark.svg (or .png) is added, the build swaps the text for the logo, with no code change. It is decided at build time, so there is no flicker and no wasted download.

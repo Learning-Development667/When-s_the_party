@@ -32,7 +32,8 @@ permissions:
 
 concurrency:
   group: native-${{ github.ref }}
-  cancel-in-progress: true
+  # Let a build that has started finish, so its result is never lost to the next push.
+  cancel-in-progress: false
 
 jobs:
   android:

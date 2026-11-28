@@ -80,6 +80,8 @@
   }
   .gt-splash .footer { position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; color: #B9A8E0; opacity: 0; animation: gtFade .6s 1.6s ease forwards; }
   .gt-splash .footer strong { font-weight: 500; color: #fff; }
+  /* The Mark 1 Apps logo, shown in place of the name once brand/logo/mark1apps-on-dark.svg (or .png) exists. */
+  .gt-splash .footer .maker { display: block; height: 34px; width: auto; max-width: 190px; margin: 8px auto 2px; object-fit: contain; }
   .gt-splash .footer .ver { display: block; margin-top: 4px; font-size: 12px; color: #A998CF; }
 
   @keyframes gtGlowIn { to { opacity: 1; } }
@@ -123,7 +125,7 @@
     </div>
     <p class="tagline">Find the date. Throw the party.</p>
     <div class="bar" aria-hidden="true"></div>
-    <p class="footer">by <strong>Mark 1 Apps</strong><span class="ver">v%APP_VERSION%</span></p>
+    <p class="footer">by <!--MAKER--><span class="ver">v%APP_VERSION%</span></p>
   </div>
   <div id="app" tabindex="-1"></div>
   <noscript><p style="color:#fff;font-family:sans-serif;padding:24px;position:fixed;top:0;z-index:2000">The Get Together needs JavaScript turned on.</p></noscript>

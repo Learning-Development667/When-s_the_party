@@ -21,7 +21,7 @@ The website keeps working exactly as it does now. Same accounts, same calendars.
 | Sign in with Apple and Google using the phone's own sign in sheets | Built, **not yet tried on a real phone** |
 | Push notifications through the phone's own system | Built, **not yet tried on a real phone** |
 | App icons and launch screens from the brand kit | Built |
-| GitHub compiles both apps on every change | Built (see the **Store apps** workflow) |
+| GitHub compiles both apps on every change | Built, and **both compile successfully** (see the **Store apps** workflow) |
 | Firebase settings fetched automatically for the apps | Built, **first real run happens after SETUP.md** |
 | Signing the apps and sending them to the stores | **Not built yet.** It needs the accounts below first |
 | Store listing text and screenshots | **Not written yet.** I will draft them and make the screenshots |

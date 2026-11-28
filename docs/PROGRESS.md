@@ -33,7 +33,7 @@ These could not be fixed or fully checked without the live site and real phones.
 7. **Old parties:** parties older than six months are no longer loaded, but are not yet deleted.
 
 ## Store apps: what is and isn't proven
-- Proven: the web app still passes every test, and the import's day-sorting rules are unit tested.
+- Proven: the web app still passes every test, the import's day-sorting rules are unit tested, and **both the Android and the iPhone app compile on GitHub** (the "Store apps" workflow), including the calendar plugin. The Android run also produces a test build file.
 - Not proven: anything that needs a real phone. Calendar import, Google and Apple sign in and push in the store apps have never run on a device.
 - Not built: signing, upload to TestFlight and Google Play, store listings and screenshots. These wait on the accounts in STORE.md.
 
@@ -45,6 +45,7 @@ These could not be fixed or fully checked without the live site and real phones.
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.
 3. Add your contact email to the privacy policy (SETUP.md, Part 12). It currently shows a clear placeholder.
+   - Also in Part 12: add the Mark 1 Apps logo (`mark1apps-on-dark.svg` or `.png`) so it shows on the loading screen. The brand kit has no Mark 1 Apps logo file yet, so the screen says "by Mark 1 Apps" in words for now.
 4. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.
 5. Read STORE.md and do parts 2 to 5 when you're ready for the store apps: https://github.com/Learning-Development667/When-s_the_party/blob/main/STORE.md
 6. Keep the GitHub repository public (that is what keeps the reminders free) and never click "Upgrade" in Firebase.

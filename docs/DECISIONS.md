@@ -81,3 +81,17 @@ One line per decision: what was decided and why.
 - "Share to WhatsApp" uses a wa.me link with the title, date, time, place and a link back to the party.
 - Confirmed parties get a pink ring on the calendar and parties being voted on a purple ring. The home countdown shows the next confirmed party across all my calendars and ticks every second.
 - If an organiser leaves or deletes their account, the party stays for the group with their name removed.
+
+## Phase (g): notifications and the GitHub Action
+- Pushes are sent by a GitHub Actions job using the Firebase Admin SDK, because Cloud Functions need the paid plan. The repository is public, so Actions minutes are free.
+- The app writes a tiny "outbox" request when a party is nominated or confirmed; the job turns it into a push. The app can create these but never read them, and the job checks the sender is still a member and the party is real.
+- The outbox job runs every 15 minutes, so party pushes can take up to 15 minutes (GitHub can run a little late at busy times). This is the trade-off for staying free.
+- Each party gets one "nominated" push, and at most three "confirmed" pushes however often it is re-opened, so nobody can spam a group.
+- "Vote closing" goes out 24 hours before the deadline, only to members who haven't voted. If the deadline is under 24 hours away when the party is nominated, the nomination push already carries the deadline and no second reminder is sent.
+- Birthday reminders go out 7 days before, only to people who share a calendar with that person (checked against real membership), once per person even if you share several calendars.
+- The 30 day nudge is sent at most once every 30 days and only to people who are in at least one calendar.
+- The job's logs only ever contain counts. Names, titles, ids and device tokens are never logged, because public repository logs are public.
+- The daily run re-enables its own workflow, because GitHub switches off schedules on repositories with no activity for 60 days.
+- The service worker shows pushes itself from data-only messages, so the Firebase SDK isn't loaded in the worker and the notification always appears (iPhone requires that).
+- Device tokens are stored on the private profile (up to 12 devices), refreshed weekly, removed on sign out, and cleaned up by the job when a device stops accepting pushes.
+- Each notification type has its own switch, saved on the account so it applies to every device; "Notifications on this device" is the per-device master switch.

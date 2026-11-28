@@ -52,6 +52,15 @@ async function start() {
     const ready = session.authReady.value && (!session.user.value || session.profile.value !== undefined);
     if (ready) { clearTimeout(giveUp); hideSplash(); queueMicrotask(() => stop()); }
   });
+
+  // Keep this device's push token fresh once we know who is signed in.
+  let pushChecked = null;
+  effect(() => {
+    const u = session.user.value; const p = session.profile.value;
+    if (!u || !p || pushChecked === u.uid) return;
+    pushChecked = u.uid;
+    setTimeout(() => import('./store/push.js').then((m) => m.keepPushFresh()), 4000);
+  });
 }
 
 start();

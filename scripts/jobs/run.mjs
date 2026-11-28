@@ -1,0 +1,282 @@
+// Scheduled jobs for The Get Together. Run by .github/workflows/scheduled.yml.
+//
+//   node scripts/jobs/run.mjs outbox   every 15 minutes: party pushes and vote reminders
+//   node scripts/jobs/run.mjs daily    once a day: birthday reminders, 30 day nudges, tidy up
+//   node scripts/jobs/run.mjs weekly   once a week: refresh F1 and bank holiday data
+//   node scripts/jobs/run.mjs all      everything (handy for a manual run)
+//
+// This repository is public, so the logs are too: only ever log counts,
+// never names, titles, ids or device tokens.
+
+import { initializeApp, cert } from 'firebase-admin/app';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
+import { getMessaging } from 'firebase-admin/messaging';
+import * as msg from './messages.mjs';
+import { parseF1, parseBankHolidays } from '../../src/lib/overlays.js';
+import { addDays } from '../../src/lib/dates.js';
+
+const DRY = process.env.DRY_RUN === '1';
+const VERBOSE = DRY && process.env.VERBOSE === '1';
+const HOUR = 3600000;
+const DAY = 24 * HOUR;
+
+if (DRY) {
+  initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'demo-get-together' });
+} else {
+  const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
+  if (!raw) { console.log('FIREBASE_SERVICE_ACCOUNT is not set. Nothing to do. See SETUP.md.'); process.exit(0); }
+  let account;
+  try { account = JSON.parse(raw); } catch { console.error('FIREBASE_SERVICE_ACCOUNT is not valid JSON. Paste the whole key file. See SETUP.md.'); process.exit(1); }
+  initializeApp({ credential: cert(account), projectId: account.project_id });
+}
+const db = getFirestore();
+db.settings({ ignoreUndefinedProperties: true });
+
+/* ---------- Helpers ---------- */
+
+async function loadUsers(uids) {
+  const out = [];
+  for (let i = 0; i < uids.length; i += 100) {
+    const refs = uids.slice(i, i + 100).map((id) => db.doc(`users/${id}`));
+    if (!refs.length) continue;
+    const snaps = await db.getAll(...refs);
+    for (const s of snaps) if (s.exists) out.push({ uid: s.id, ...s.data() });
+  }
+  return out;
+}
+
+async function memberUsers(calId) {
+  const members = await db.collection(`calendars/${calId}/members`).select('displayName').get();
+  const names = Object.fromEntries(members.docs.map((d) => [d.id, d.get('displayName')]));
+  return { users: await loadUsers(members.docs.map((d) => d.id)), names };
+}
+
+const DEAD_TOKEN = new Set(['messaging/registration-token-not-registered', 'messaging/invalid-registration-token', 'messaging/invalid-argument']);
+
+/** Sends one notification to a list of people. Returns how many devices accepted it. */
+async function push(users, pref, exclude, note) {
+  const recipients = msg.recipientsFor(users, pref, exclude);
+  const tokens = [];
+  const owner = new Map();
+  for (const u of users) for (const [key, t] of Object.entries((u && u.fcmTokens) || {})) if (t && t.token) owner.set(t.token, { uid: u.uid, key });
+  for (const r of recipients) tokens.push(...r.tokens);
+  if (!tokens.length) return 0;
+  if (DRY) { if (VERBOSE) console.log('[dry run]', JSON.stringify(note), '->', tokens.length, 'device(s)'); return tokens.length; }
+
+  const data = { title: String(note.title), body: String(note.body), url: String(note.url || '/'), tag: String(note.tag || 'gt') };
+  let delivered = 0;
+  const dead = [];
+  for (let i = 0; i < tokens.length; i += 500) {
+    const chunk = tokens.slice(i, i + 500);
+    const res = await getMessaging().sendEachForMulticast({ tokens: chunk, data, webpush: { headers: { Urgency: 'high', TTL: '86400' } } });
+    res.responses.forEach((r, n) => {
+      if (r.success) delivered += 1;
+      else if (r.error && DEAD_TOKEN.has(r.error.code)) dead.push(chunk[n]);
+    });
+  }
+  // Forget devices that have uninstalled or signed out.
+  for (const token of dead) {
+    const o = owner.get(token);
+    if (o) await db.doc(`users/${o.uid}`).update({ [`fcmTokens.${o.key}`]: FieldValue.delete() }).catch(() => {});
+  }
+  return delivered;
+}
+
+/* ---------- Every 15 minutes: party pushes and vote reminders ---------- */
+
+async function handleOutbox(item) {
+  const { type, calId, partyId, by } = item;
+  if (![calId, partyId, by].every((v) => typeof v === 'string' && v && !v.includes('/'))) return 0;
+  const calRef = db.doc(`calendars/${calId}`);
+  const partyRef = calRef.collection('parties').doc(partyId);
+  const [calSnap, partySnap, bySnap] = await db.getAll(calRef, partyRef, calRef.collection('members').doc(by));
+  // The sender must still be a member, and the party must still exist.
+  if (!calSnap.exists || !partySnap.exists || !bySnap.exists) return 0;
+  const cal = calSnap.data();
+  const party = partySnap.data();
+  if (!party.voteDeadline || !party.voteDeadline.toMillis) return 0;
+
+  const logRef = db.doc(`notifyLog/${calId}_${partyId}`);
+  const log = (await logRef.get()).data() || {};
+  const deadlineMs = party.voteDeadline.toMillis();
+
+  // Keep the "voting closes in 24 hours" reminder in step with the deadline.
+  const remRef = db.doc(`reminders/${calId}_${partyId}`);
+  const dueAt = deadlineMs - DAY;
+  if (dueAt > Date.now()) {
+    if (log.reminderFor !== deadlineMs) await remRef.set({ calId, partyId, dueAt: Timestamp.fromMillis(dueAt), deadline: party.voteDeadline });
+  } else await remRef.delete();
+
+  const url = `/c/${calId}/party/${partyId}`;
+  let sent = 0;
+  if (type === 'party_nominated' && !log.nominated && party.createdBy === by) {
+    const { users } = await memberUsers(calId);
+    sent += await push(users, 'partyNew', [by], {
+      ...msg.partyNominated({ calName: cal.name, partyTitle: party.title, date: party.date, deadline: msg.londonDate(party.voteDeadline.toDate()), by: bySnap.get('displayName') }),
+      url, tag: `party-${partyId}`,
+    });
+    await logRef.set({ nominated: true, at: FieldValue.serverTimestamp() }, { merge: true });
+  }
+  if (type === 'party_confirmed' && party.status === 'confirmed') {
+    const confirmedMs = party.confirmedAt && party.confirmedAt.toMillis ? party.confirmedAt.toMillis() : 0;
+    const times = log.confirmCount || 0;
+    // At most three "it's on" pushes per party, however often it is re-opened.
+    if (log.confirmedFor !== confirmedMs && times < 3) {
+      const { users } = await memberUsers(calId);
+      sent += await push(users, 'partyConfirmed', [party.confirmedBy].filter(Boolean), {
+        ...msg.partyConfirmed({ calName: cal.name, partyTitle: party.title, date: party.date, time: party.time, place: party.place }),
+        url, tag: `party-${partyId}`,
+      });
+      await logRef.set({ confirmedFor: confirmedMs, confirmCount: times + 1, at: FieldValue.serverTimestamp() }, { merge: true });
+    }
+  }
+  return sent;
+}
+
+async function runOutbox() {
+  const snap = await db.collection('outbox').orderBy('at').limit(200).get();
+  let sent = 0; let failed = 0;
+  for (const d of snap.docs) {
+    try { sent += await handleOutbox(d.data()); }
+    catch (err) { failed += 1; console.error('An outbox item failed:', err.code || err.name); }
+    await d.ref.delete();
+  }
+
+  const due = await db.collection('reminders').where('dueAt', '<=', Timestamp.now()).limit(100).get();
+  let reminded = 0;
+  for (const r of due.docs) {
+    try {
+      const { calId, partyId, deadline } = r.data();
+      const calRef = db.doc(`calendars/${calId}`);
+      const [calSnap, partySnap] = await db.getAll(calRef, calRef.collection('parties').doc(partyId));
+      if (calSnap.exists && partySnap.exists) {
+        const party = partySnap.data();
+        const same = party.voteDeadline && deadline && party.voteDeadline.toMillis() === deadline.toMillis();
+        if (same && party.voteDeadline.toMillis() > Date.now()) {
+          const { users } = await memberUsers(calId);
+          const waiting = users.filter((u) => !(party.votes && u.uid in party.votes));
+          reminded += await push(waiting, 'voteClosing', [], {
+            ...msg.voteClosing({ calName: calSnap.get('name'), partyTitle: party.title, date: party.date }),
+            url: `/c/${calId}/party/${partyId}`, tag: `vote-${partyId}`,
+          });
+          await db.doc(`notifyLog/${calId}_${partyId}`).set({ reminderFor: deadline.toMillis(), at: FieldValue.serverTimestamp() }, { merge: true });
+        }
+      }
+    } catch (err) { failed += 1; console.error('A vote reminder failed:', err.code || err.name); }
+    await r.ref.delete();
+  }
+  console.log(`Outbox: ${snap.size} request(s), ${sent} party push(es), ${reminded} vote reminder(s), ${failed} failure(s).`);
+}
+
+/* ---------- Daily: birthdays, nudges, tidy up ---------- */
+
+async function runBirthdays() {
+  const target = addDays(msg.londonToday(), 7);
+  const snap = await db.collection('users').where('birthdayKey', 'in', msg.birthdayKeysFor(target)).get();
+  let sent = 0;
+  for (const b of snap.docs) {
+    const logRef = db.doc(`notifyLog/birthday_${b.id}_${target}`);
+    if ((await logRef.get()).exists) continue;
+    const seen = new Set([b.id]);
+    for (const calId of (b.get('calendarIds') || []).slice(0, 50)) {
+      const calRef = db.doc(`calendars/${calId}`);
+      const [calSnap, memberSnap] = await db.getAll(calRef, calRef.collection('members').doc(b.id));
+      // Only people who really share a calendar with them are told.
+      if (!calSnap.exists || !memberSnap.exists) continue;
+      const { users } = await memberUsers(calId);
+      const fresh = users.filter((u) => !seen.has(u.uid));
+      fresh.forEach((u) => seen.add(u.uid));
+      sent += await push(fresh, 'birthdays', [], {
+        ...msg.birthdaySoon({ name: memberSnap.get('displayName'), date: target, calName: calSnap.get('name') }),
+        url: `/c/${calId}`, tag: `birthday-${b.id}`,
+      });
+    }
+    await logRef.set({ at: FieldValue.serverTimestamp() });
+  }
+  console.log(`Birthdays: ${snap.size} coming up in 7 days, ${sent} push(es).`);
+}
+
+async function runNudges() {
+  const cutoff = Timestamp.fromMillis(Date.now() - 30 * DAY);
+  const [stale, never] = await Promise.all([
+    db.collection('users').where('datesUpdatedAt', '<', cutoff).limit(500).get(),
+    db.collection('users').where('datesUpdatedAt', '==', null).limit(500).get(),
+  ]);
+  const candidates = [...stale.docs, ...never.docs.filter((d) => { const c = d.get('createdAt'); return c && c.toMillis && c.toMillis() < cutoff.toMillis(); })];
+  let sent = 0;
+  for (const d of candidates) {
+    const u = { uid: d.id, ...d.data() };
+    const ids = u.calendarIds || [];
+    if (!ids.length) continue;
+    if (u.lastNudgeAt && u.lastNudgeAt.toMillis && u.lastNudgeAt.toMillis() > cutoff.toMillis()) continue;
+    if (!msg.recipientsFor([u], 'nudges').length) continue;
+    const cals = await db.getAll(...ids.slice(0, 2).map((id) => db.doc(`calendars/${id}`)));
+    const calNames = cals.filter((c) => c.exists).map((c) => c.get('name'));
+    if (!calNames.length) continue;
+    const count = await push([u], 'nudges', [], { ...msg.datesNudge({ calNames: ids.length > 2 ? [...calNames, '…'] : calNames }), url: ids.length === 1 ? `/c/${ids[0]}` : '/', tag: 'nudge' });
+    if (count) { sent += count; await d.ref.update({ lastNudgeAt: FieldValue.serverTimestamp() }); }
+  }
+  console.log(`Nudges: ${candidates.length} with dates older than 30 days, ${sent} push(es).`);
+}
+
+async function deleteQuery(query) {
+  const snap = await query.get();
+  for (const d of snap.docs) await d.ref.delete();
+  return snap.size;
+}
+
+async function runTidy() {
+  const outbox = await deleteQuery(db.collection('outbox').where('at', '<', Timestamp.fromMillis(Date.now() - 2 * DAY)).limit(300));
+  const reminders = await deleteQuery(db.collection('reminders').where('dueAt', '<', Timestamp.fromMillis(Date.now() - 3 * DAY)).limit(300));
+  const logs = await deleteQuery(db.collection('notifyLog').where('at', '<', Timestamp.fromMillis(Date.now() - 400 * DAY)).limit(300));
+  console.log(`Tidy: removed ${outbox} old request(s), ${reminders} old reminder(s), ${logs} old log(s).`);
+}
+
+/* ---------- Weekly: refresh F1 and bank holidays ---------- */
+
+async function getJson(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'the-get-together-jobs', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
+async function runWeekly() {
+  const today = msg.londonToday();
+  const from = addDays(today, -7);
+  try {
+    const year = Number(today.slice(0, 4));
+    const current = await getJson('https://api.jolpi.ca/ergast/f1/current.json');
+    const next = await getJson(`https://api.jolpi.ca/ergast/f1/${year + 1}.json`).catch(() => null);
+    const seen = new Set();
+    const races = [...parseF1(current), ...parseF1(next)].filter((r) => r.e >= from && !seen.has(r.e) && seen.add(r.e));
+    if (races.length || parseF1(current).length) {
+      await db.doc('public/f1').set({ races, updatedAt: FieldValue.serverTimestamp() });
+      console.log(`F1: saved ${races.length} upcoming race weekend(s).`);
+    } else console.log('F1: nothing returned, kept the existing data.');
+  } catch (err) { console.error('F1 refresh failed:', err.message); process.exitCode = 1; }
+
+  try {
+    const days = parseBankHolidays(await getJson('https://www.gov.uk/bank-holidays.json')).filter((r) => r.d >= from && r.d <= addDays(today, 800));
+    if (days.length) {
+      await db.doc('public/bankHolidays').set({ days, updatedAt: FieldValue.serverTimestamp() });
+      console.log(`Bank holidays: saved ${days.length} day(s).`);
+    } else console.log('Bank holidays: nothing returned, kept the existing data.');
+  } catch (err) { console.error('Bank holiday refresh failed:', err.message); process.exitCode = 1; }
+}
+
+/* ---------- Run ---------- */
+
+const TASKS = {
+  outbox: [runOutbox],
+  daily: [runOutbox, runBirthdays, runNudges, runTidy],
+  weekly: [runWeekly],
+  all: [runOutbox, runBirthdays, runNudges, runTidy, runWeekly],
+};
+
+const task = process.argv[2] || 'outbox';
+if (!TASKS[task]) { console.error(`Unknown task "${task}". Use one of: ${Object.keys(TASKS).join(', ')}.`); process.exit(1); }
+for (const step of TASKS[task]) {
+  try { await step(); }
+  catch (err) { console.error(`${step.name} failed:`, err.code || err.message); process.exitCode = 1; }
+}
+console.log(`Done: ${task}${DRY ? ' (dry run, nothing was sent)' : ''}.`);

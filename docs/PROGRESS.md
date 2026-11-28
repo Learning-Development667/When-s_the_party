@@ -11,9 +11,9 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Phase (d) v1.3.0: "Top 5 best dates" and "Best months" under the calendar, filters (weekends only, date range, evening, must-have people), "Based on X of Y members"
 - Phase (e) v1.4.0: calendar layers with per-person switches: F1 race weekends, UK bank holidays (all nations, labelled), special days (Christmas, Boxing Day, New Year's Eve, Easter, Mothering Sunday, Father's Day) and members' birthdays
 - Phase (f) v1.5.0: parties (nominate with best-date suggestions, time, place, details), Going / Maybe / Can't votes with a deadline and live names, confirm with confetti and haptics, "Add to my calendar" (.ics), "Share to WhatsApp", party rings on the calendar, home countdown
+- Phase (g) v1.6.0: push notifications (new party, vote closing in 24 hours, party confirmed, birthday in 7 days, 30 day nudge) each with its own switch, sent by a GitHub Actions cron job that also refreshes F1 and bank holiday data weekly
 
 ## Next
-- Phase (g): notifications and GitHub Action
 - Phase (h): settings, delete account, tour, polish, SETUP.md
 - Independent review
 

@@ -1,0 +1,93 @@
+# Scheduled jobs for The Get Together. This replaces Cloud Functions, so the
+# app stays on Firebase's free plan.
+#
+#   Every 15 minutes  pushes for new and confirmed parties, "vote closing" reminders
+#   Once a day        birthday reminders (7 days ahead), 30 day nudges, tidy up
+#   Once a week       refresh F1 race weekends and UK bank holidays
+#
+# Needs one repository secret: FIREBASE_SERVICE_ACCOUNT (see SETUP.md).
+# This repository is public, so the job only ever logs counts, never names.
+name: Scheduled jobs
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+    - cron: '28 8 * * *'
+    - cron: '43 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      task:
+        description: Which job to run
+        type: choice
+        default: all
+        options: [all, outbox, daily, weekly]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: scheduled-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check for the Firebase secret
+        id: secret
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$SA" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FIREBASE_SERVICE_ACCOUNT is not set yet, so there is nothing to do. See SETUP.md."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.secret.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.secret.outputs.ready == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: scripts/jobs/package-lock.json
+
+      - name: Install
+        if: steps.secret.outputs.ready == 'true'
+        working-directory: scripts/jobs
+        run: npm ci --omit=dev
+
+      - name: Choose the job
+        if: steps.secret.outputs.ready == 'true'
+        id: pick
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          MANUAL: ${{ inputs.task }}
+        run: |
+          case "$SCHEDULE" in
+            "28 8 * * *") TASK=daily ;;
+            "43 5 * * 1") TASK=weekly ;;
+            "") TASK="${MANUAL:-all}" ;;
+            *) TASK=outbox ;;
+          esac
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+
+      - name: Run
+        if: steps.secret.outputs.ready == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          TASK: ${{ steps.pick.outputs.task }}
+        run: node scripts/jobs/run.mjs "$TASK"
+
+      # GitHub switches off scheduled workflows after 60 quiet days.
+      # Re-enabling it once a day keeps the reminders running.
+      - name: Keep the schedule alive
+        if: steps.pick.outputs.task == 'daily'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scheduled.yml/enable" || true

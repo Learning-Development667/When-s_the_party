@@ -1,0 +1,9 @@
+{
+  "name": "the-get-together-jobs",
+  "private": true,
+  "type": "module",
+  "description": "Scheduled jobs for The Get Together, run by GitHub Actions (no Cloud Functions needed).",
+  "dependencies": {
+    "firebase-admin": "^14.5.1"
+  }
+}

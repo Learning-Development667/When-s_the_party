@@ -77,15 +77,17 @@ You don't need to touch the rules. The app's security rules are installed automa
 9. "Support email for project": choose your email address.
 10. Click **Save**.
 
+**Never click "Upgrade to enable"** on the sign in pages. It switches to a different Google product the app doesn't need, which can start charging.
+
 **One person, one account**
 
-11. Click the **Settings** tab (next to "Sign-in method").
+11. Go to the sign in settings page: https://console.firebase.google.com/project/_/authentication/settings and click your project. (If your screen shows a **Settings** tab next to "Sign-in method", that is the same place.)
 12. Click **User account linking**.
 13. Make sure **Link accounts that use the same email** is selected. Click **Save** if you changed it.
 
 **Check your web address is trusted**
 
-14. Still on the **Settings** tab, click **Authorised domains**.
+14. Still on that settings page, click **Authorised domains**.
 15. Check that `PROJECT-ID.web.app` is in the list. (It normally is. If not, click **Add domain**, type it and click **Add**.)
 
 **Tell Google about your web address**

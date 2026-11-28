@@ -59,3 +59,13 @@ One line per decision: what was decided and why.
 - Must-have people: a day only counts if each chosen person is free (or evening only, when the Evening filter is on). Someone who hasn't added dates counts as free.
 - Filters are remembered per calendar for the current visit, not saved to the account, so they never surprise you next time.
 - Every recommendation card shows "Based on X of Y members" and says when filters are on.
+
+## Phase (e): overlays and birthdays
+- F1 and bank holiday data is stored in Firestore by the weekly GitHub job and read from there (so it works offline). Until the job has run for the first time, the app fetches both straight from the source and keeps a copy for a week.
+- An F1 weekend is marked from the first practice day to race day. This season and next season are both fetched, because the rolling 12 months crosses the winter break.
+- Bank holidays for all three divisions are merged and labelled: "all of the UK", or the nations they apply to.
+- Special days are worked out in the app (no data to fetch): Christmas Day, Boxing Day, New Year's Eve, Easter Sunday, Mothering Sunday and Father's Day.
+- A 29 February birthday is shown on 28 February in years that aren't leap years.
+- Each layer has its own marker shape as well as colour (slanted block, circle, diamond, dome), so they can be told apart without colour.
+- Layer choices are saved on the person's account, so they follow you between devices and never affect anyone else.
+- The year view shows up to three markers per day; the day sheet lists every one in words.

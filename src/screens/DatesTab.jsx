@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
-import { Avatar, Sheet, toast } from '../ui/kit.jsx';
+import { Avatar, Sheet, Switch, toast } from '../ui/kit.jsx';
 import { YearGrid } from '../ui/yearGrid.jsx';
-import { user } from '../store/session.js';
+import { user, profile } from '../store/session.js';
+import { f1Races, bankRows } from '../store/overlays.js';
+import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
+import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, fmtLong, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
@@ -94,6 +97,17 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
     [members, availability, allDays, filters, today],
   );
 
+  // Layers: each person chooses which markers they see.
+  const toggles = { ...DEFAULT_OVERLAYS, ...((profile.value && profile.value.overlays) || {}) };
+  const f1 = f1Races.value;
+  const bank = bankRows.value;
+  const marks = useMemo(
+    () => buildMarks({ from: today, to: allDays[allDays.length - 1], f1, bank, members: members || [], toggles }),
+    [today, allDays, f1, bank, members, toggles.f1, toggles.bankHolidays, toggles.special, toggles.birthdays],
+  );
+  const marksFor = (ymd) => marks[ymd];
+  const shownTypes = OVERLAY_TYPES.filter((o) => toggles[o.key] !== false);
+
   const changeZoom = (dir, key) => {
     const next = dir === 'in' ? 'month' : 'year';
     if (next === zoom && !key) return;
@@ -154,6 +168,9 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           <button aria-pressed={mode === 'mine'} onClick={() => switchMode('mine')}><Icon name="edit" size={16} /> My dates</button>
         </div>
         <div class="tools">
+          <button class="tool-btn" onClick={() => setSheet('layers')} aria-label="Layers: choose which markers to show">
+            <Icon name="layers" size={18} /> <span class="tool-label">Layers</span>
+          </button>
           {mode === 'group' && (
             <button class="tool-btn" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('filters')} aria-label={`Filters${activeFilterCount(filters) ? `, ${activeFilterCount(filters)} on` : ''}`}>
               <Icon name="filter" size={18} /> <span class="tool-label">Filters</span>
@@ -191,9 +208,14 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
         </p>
       )}
 
-      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today}
+      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today} marksFor={marksFor}
         onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect={mode === 'mine'} />
 
+      {shownTypes.length > 0 && (
+        <div class="legend" style={{ marginTop: '12px', marginBottom: 0 }} aria-label="What the markers mean">
+          {shownTypes.map((o) => <span key={o.key}><i class={`mk mk-${o.type} lg`} /> {o.name}</span>)}
+        </div>
+      )}
       {mode === 'group' && zoom === 'year' && (
         <p class="small muted center" style={{ marginTop: '12px' }}>Tap a month to zoom in. Pinch to zoom back out.</p>
       )}
@@ -225,7 +247,7 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
       )}
 
       {picked && (
-        <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening}
+        <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening} marks={marks[picked]}
           onClose={() => setPicked(null)}
           onNominate={onNominate ? () => { setPicked(null); onNominate(picked); } : null}
           onEdit={() => { setPicked(null); switchMode('mine'); }} />
@@ -234,8 +256,35 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
         <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
           minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
       )}
+      {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
       {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} onClose={() => setSheet(null)} />}
     </div>
+  );
+}
+
+export function LayerSwitches({ toggles }) {
+  const set = (key, value) => updateSettings({ overlays: { ...toggles, [key]: value } }).catch(() => toast('Couldn\'t save that. Try again.', { bad: true }));
+  return (
+    <div class="list">
+      {OVERLAY_TYPES.map((o) => (
+        <label key={o.key} class="list-item">
+          <span class="marks" style={{ position: 'static', width: '18px' }} aria-hidden="true"><i class={`mk mk-${o.type} lg`} /></span>
+          <span class="grow"><span class="label">{o.name}</span><span class="sub" style={{ display: 'block' }}>{o.hint}</span></span>
+          <Switch checked={toggles[o.key] !== false} onChange={(v) => set(o.key, v)} label={o.name} />
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function LayersSheet({ toggles, onClose }) {
+  return (
+    <Sheet title="Layers" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+      <div class="stack">
+        <p class="muted">Small markers on the calendar for things worth planning around. This is just for you: everyone chooses their own.</p>
+        <LayerSwitches toggles={toggles} />
+      </div>
+    </Sheet>
   );
 }
 
@@ -314,7 +363,7 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
       {marks && marks.length > 0 && (
         <ul class="stack sm" style={{ marginTop: '12px' }}>
           {marks.map((m, i) => (
-            <li key={i} class="row small"><span class="marks" style={{ position: 'static' }}><i class={`mk mk-${m.type}`} style={{ width: '9px', height: '9px' }} /></span>{m.label}</li>
+            <li key={i} class="row small"><span class="marks" style={{ position: 'static', width: '14px' }}><i class={`mk mk-${m.type} lg`} /></span>{m.label}</li>
           ))}
         </ul>
       )}

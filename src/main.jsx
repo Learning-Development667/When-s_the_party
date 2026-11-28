@@ -43,6 +43,7 @@ async function start() {
   const [{ App }, session, cals] = await Promise.all([import('./app.jsx'), import('./store/session.js'), import('./store/calendars.js')]);
   session.startSession();
   cals.startCalendars();
+  import('./store/overlays.js').then((m) => m.startOverlays());
   render(<App />, root);
 
   // The loading screen stays until we know who is signed in (or 6 seconds at most).

@@ -7,6 +7,7 @@ const ROUTES = [
   ['calendar', /^\/c\/([^/]+)\/?$/, 'calId'],
   ['party', /^\/c\/([^/]+)\/party\/([^/]+)\/?$/, 'calId', 'partyId'],
   ['settings', /^\/settings\/?$/],
+  ['mydates', /^\/me\/?$/],
   ['privacy', /^\/privacy\/?$/],
 ];
 

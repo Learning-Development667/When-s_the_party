@@ -301,3 +301,13 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## 2027 F1 races (v1.11.37)
 - Mark asked for next year's F1 races. The weekly job already asks the free F1 data service (api.jolpi.ca) for this season and next, but it had nothing for 2027 yet (the last run saved only the 3 remaining 2026 weekends), even though the official 2027 calendar was announced on 16 September 2026.
 - The announced 2027 calendar (24 rounds, Bahrain 12 to 14 March to Abu Dhabi 10 to 12 December, Las Vegas Thursday to Saturday) is now built in (src/lib/f1Known.js) and used only for a season the live service returns nothing for, in the app and in the weekly job. As soon as the service loads 2027, its data, including any later changes, takes over automatically. Dates were taken from several sports news reports of the official announcement, as Formula 1's own site couldn't be reached from the build environment.
+
+## My dates on its own (v1.12.0)
+- Mark: availability should stand alone, not sit inside every group. My dates is now its own screen (/me), opened from a card at the top of the home page. It's the only place to mark dates; every group reads from it (as the data always did: one master copy mirrored to each calendar). Inside a group there's only everyone's combined view, with an "Edit my dates" button (and the day details' My dates button) that opens My dates and comes back. Old ?mode=mine links redirect.
+- Built with the agent review's marking fixes (full review: docs/reviews/2026-11-28-agent-review.json, report at https://claude.ai/artifact/FLer2ipoC4sBTxWf8ekevq):
+  - Nothing lost: every change is written to the phone at once and saved within 0.7 seconds (was 4), and anything left unsaved is sent the next time My dates opens. Tested: a mark made 0.1 seconds before reloading survived.
+  - Undo: an Undo button in the bottom bar (up to 40 steps), and Undo on the message after a range, a drag or an import.
+  - Switching between "I'll mark busy days" and "I'll mark free days" now asks first and says exactly what happens (how many free marks are cleared, that blank days count as busy for 12 months), and it can be undone.
+  - Half days explained: a line under the switch ("the top-left corner is the morning"), and a "How it works" section with the colour key and "Busy in the evening? Choose AM free".
+  - Room: opens on this month's month view with no group header; on the original iPhone SE a full month now fits above the buttons (before, no day was visible). Whole year is a button in the title bar.
+  - Contrast: soft green free days in dark mode and past days everywhere now pass WCAG 1.4.3 (My dates: 19 contrast failures to 0 in both themes).

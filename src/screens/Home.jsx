@@ -169,6 +169,11 @@ export function Home() {
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Invitations />
+        <a class="mydates-card" href="/me" onClick={(e) => { e.preventDefault(); navigate('/me'); }}>
+          <span class="md-icon" aria-hidden="true"><Icon name="edit" size={24} /></span>
+          <span class="md-text"><strong>My dates</strong><span>Mark when you can and can't. Every group you're in uses it.</span></span>
+          <Icon name="chevR" size={20} />
+        </a>
         <Countdown next={nextParty(all)} />
 
         <h2 class="section-title">My Get Together</h2>

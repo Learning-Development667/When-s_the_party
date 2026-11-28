@@ -8,6 +8,7 @@ import { Login } from './screens/Login.jsx';
 import { ProfileSetup } from './screens/ProfileSetup.jsx';
 import { Home } from './screens/Home.jsx';
 import { Settings } from './screens/Settings.jsx';
+import { MyDatesScreen } from './screens/MyDates.jsx';
 import { Privacy } from './screens/Privacy.jsx';
 import { Tour } from './ui/tour.jsx';
 import { calendars } from './store/calendars.js';
@@ -47,6 +48,7 @@ function Screen() {
     case 'calendar': return <CalendarScreen key={r.params.calId} calId={r.params.calId} />;
     case 'party': return <PartyScreen key={r.params.partyId} calId={r.params.calId} partyId={r.params.partyId} />;
     case 'settings': return <Settings />;
+    case 'mydates': return <MyDatesScreen />;
     default:
       return (
         <div class="screen"><main class="page">
@@ -59,7 +61,7 @@ function Screen() {
   }
 }
 
-const TITLES = { home: 'Home', join: 'Join a calendar', settings: 'Settings', privacy: 'Privacy policy', party: 'Party' };
+const TITLES = { home: 'Home', join: 'Join a calendar', mydates: 'My dates', settings: 'Settings', privacy: 'Privacy policy', party: 'Party' };
 
 export function App() {
   const p = profile.value;

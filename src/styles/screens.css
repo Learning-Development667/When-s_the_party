@@ -233,3 +233,30 @@
 .invitation .row { gap: 10px; }
 .invitation .btn.join { background: #fff; color: #1E0B3A; }
 .invitation .btn.no { background: rgba(255, 255, 255, .18); color: #fff; }
+
+/* ---------- My dates ---------- */
+.mydates-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin: 0 0 18px; border-radius: 22px; text-decoration: none; color: var(--text);
+  background: var(--surface); box-shadow: var(--shadow-1), inset 0 0 0 2px color-mix(in srgb, var(--mint) 55%, transparent); }
+.mydates-card .md-icon { flex: none; width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; color: #1E0B3A;
+  background: linear-gradient(135deg, var(--mint) 0 49.5%, var(--pink) 50.5% 100%); }
+.mydates-card .md-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mydates-card strong { font-family: var(--display); font-weight: 400; font-size: 19px; }
+.mydates-card .md-text span { font-size: 14px; color: var(--text-2); }
+.mydates-top { justify-content: space-between; }
+.mydates-top h1 { flex: 1 1 auto; }
+.mydates-top .save-state { font-size: 12px; color: var(--text-2); min-width: 70px; text-align: right; }
+.mydates-page { padding-top: 6px; }
+.mydates-intro { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+.mydates-intro .seg { max-width: 460px; }
+.mydates-intro .seg button { font-size: 13.5px; padding: 0 8px; }
+.mydates-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--text); }
+.mydates-key li { display: flex; align-items: center; gap: 6px; }
+.mydates-key .sw { width: 18px; height: 18px; border-radius: 6px; display: inline-block; flex: none; }
+.mydates-key .sw.my-f { background: var(--mint); }
+.mydates-tools { align-items: center; gap: 10px; }
+.dates-bar .edit-mine { flex: 0 1 auto; }
+
+.mydates-intro { gap: 8px; margin-bottom: 10px; }
+.mydates-how summary { font-size: 14px; font-weight: 700; color: var(--accent-text); cursor: pointer; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
+.mydates-how[open] { display: flex; flex-direction: column; gap: 8px; }
+.mydates-how .mydates-key { margin: 6px 0; }

@@ -21,54 +21,7 @@ import { Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx
 const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['clear', 'Free', 'Free']];
 // When someone marks the days they're free, Free comes first.
 const FREE_BRUSHES = [['clear', 'Free', 'Free'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['m', 'Maybe', 'Maybe'], ['b', 'Busy', 'Busy']];
-const brushesFor = (way) => (way === 'free' ? FREE_BRUSHES : BRUSHES);
-
-/** My dates: edits are kept locally and saved a moment after the last change. */
-function useMyDates(remoteMine) {
-  const [draft, setDraftState] = useState(() => cleanAvailability(remoteMine));
-  const [state, setState] = useState('idle');
-  const dirty = useRef(false);
-  const timer = useRef(null);
-  const latest = useRef(draft);
-
-  useEffect(() => {
-    if (dirty.current) return;
-    const clean = cleanAvailability(remoteMine);
-    latest.current = clean;
-    setDraftState(clean);
-  }, [remoteMine]);
-
-  const flush = async () => {
-    clearTimeout(timer.current);
-    if (!dirty.current) return;
-    dirty.current = false;
-    try {
-      const result = await saveAvailability(latest.current);
-      setState(result === 'queued' ? 'queued' : 'saved');
-    } catch (err) {
-      console.error(err);
-      dirty.current = true;
-      setState('error');
-    }
-  };
-  const setDraft = (next) => {
-    latest.current = next;
-    dirty.current = true;
-    setDraftState(next);
-    setState('saving');
-    clearTimeout(timer.current);
-    // Saved a few seconds after the last change (and at once on Done or when the app is hidden),
-    // so a burst of taps is one save, not thirty.
-    timer.current = setTimeout(flush, 4000);
-  };
-  useEffect(() => {
-    const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', flush);
-    return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush(); };
-  }, []);
-  return { draft, setDraft, state, flush };
-}
+export const brushesFor = (way) => (way === 'free' ? FREE_BRUSHES : BRUSHES);
 
 function loadFilters(calId) {
   try {
@@ -78,7 +31,7 @@ function loadFilters(calId) {
   return { ...DEFAULT_FILTERS };
 }
 
-const SAVE_TEXT = {
+export const SAVE_TEXT = {
   idle: '', saving: 'Saving…', saved: 'Saved', queued: 'Saved offline', error: 'Not saved yet',
 };
 
@@ -98,16 +51,15 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
     const day = /^\d{4}-\d{2}-\d{2}$/.test(q.get('day') || '') ? q.get('day') : null;
     return { mine: q.get('mode') === 'mine', zoomKey, day };
   });
-  const [mode, setMode] = useState(linked.mine ? 'mine' : 'group');
+  // Marking my dates happens on My dates now; an old ?mode=mine link goes there.
+  useEffect(() => { if (linked.mine) navigate(`/me?from=${calId}${linked.zoomKey ? `&zoom=${linked.zoomKey}` : ''}`, { replace: true }); }, []);
+  const mode = 'group';
   const [zoom, setZoom] = useState(linked.zoomKey ? 'month' : 'year');
-  const [brush, setBrush] = useState('b');
   const [sheet, setSheet] = useState(null);
   const [picked, setPicked] = useState(linked.day);
   const [filters, setFilterState] = useState(() => loadFilters(calId));
   const setFilters = (next) => { setFilterState(next); try { sessionStorage.setItem(`gt.filters.${calId}`, JSON.stringify(next)); } catch { /* ignore */ } };
-  const { draft, setDraft, state, flush } = useMyDates(remote ? remote[me] : null);
-
-  const availability = useMemo(() => ({ ...(remote || {}), [me]: draft }), [remote, draft]);
+  const availability = remote || {};
   const scored = useMemo(
     () => scoreRange(members || [], availability, allDays, filters, today),
     [members, availability, allDays, filters, today],
@@ -170,35 +122,8 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
     return bestKey;
   };
 
-  const way = markingMode(draft);
-  useEffect(() => { if (mode === 'mine') setBrush(way === 'free' ? 'clear' : 'b'); }, [mode]);
-  const chooseWay = (next) => {
-    if (next === way) return;
-    haptic(8);
-    setDraft(setMarkingMode(draft, next));
-    setBrush(next === 'free' ? 'clear' : 'b');
-    toast(next === 'free'
-      ? 'Now tap the days you can do. Days you leave blank count as busy.'
-      : 'Now tap the days you can\'t do. Days you leave blank count as free.', { duration: 4000 });
-  };
-  const switchMode = (next) => {
-    if (next === mode) return;
-    if (mode === 'mine') flush();
-    setMode(next);
-    haptic(8);
-  };
-  const onDay = (ymd) => {
-    if (mode === 'mine') { haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true })); }
-    else { haptic(6); setPicked(ymd); }
-  };
-  const onRange = (days) => {
-    if (!days.length) return;
-    let next = draft;
-    for (const d of days) next = applyBrush(next, d, brush);
-    setDraft(next);
-    haptic([10, 30, 10]);
-    if (days.length > 1) toast(`${days.length} days set to ${brush === 'clear' ? 'Free' : STATUS_LABEL[brush]}`, { duration: 1800 });
-  };
+  const onDay = (ymd) => { haptic(6); setPicked(ymd); };
+  const editMine = (ymd) => navigate(`/me?from=${calId}${ymd ? `&day=${ymd}` : ''}`);
 
   if (!members || !remote) {
     return (
@@ -212,15 +137,12 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
   return (
     <div>
       <div class="dates-bar">
-        <div class="seg" role="group" aria-label="What to show">
-          <button aria-pressed={mode === 'mine'} onClick={() => switchMode('mine')}><Icon name="edit" size={16} /> My dates</button>
-          <button aria-pressed={mode === 'group'} onClick={() => switchMode('group')}><Icon name="users" size={16} /> Everyone</button>
-        </div>
+        <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>
         <div class="tools">
           <button class="tool-btn" onClick={() => setSheet('layers')} aria-label="Layers: choose which markers to show">
             <Icon name="layers" size={18} /> <span class="tool-label">Layers</span>
           </button>
-          {mode === 'group' && (
+          {(
             <button class="tool-btn" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('filters')} aria-label={`Filters${activeFilterCount(filters) ? `, ${activeFilterCount(filters)} on` : ''}`}>
               <Icon name="filter" size={18} /> <span class="tool-label">Filters</span>
               {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
@@ -233,14 +155,14 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
         </div>
       </div>
 
-      {mode === 'group' ? (
+      {(
         <>
           <p class="based-on">
             <span>Based on {scored.counted} of {scored.total} {scored.total === 1 ? 'member' : 'members'}</span>
           </p>
           {noDatesYet && (
             <p class="notice" style={{ marginBottom: '12px' }}>
-              Nobody has added dates yet, so every day looks free. Tap <strong>My dates</strong> to mark when you're busy.
+              Nobody has added dates yet, so every day looks free. <button class="link-btn" onClick={() => editMine()}>Mark your dates</button>
             </p>
           )}
           <FilterChips filters={filters} setFilters={setFilters} members={members} />
@@ -251,23 +173,10 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
             <span><i class="sw lv-low" /> Under 60%</span>
           </div>
         </>
-      ) : (
-        <div class="mark-way">
-          <div class="seg" role="group" aria-label="How I mark my dates">
-            <button aria-pressed={way === 'busy'} onClick={() => chooseWay('busy')}>Mark busy days</button>
-            <button aria-pressed={way === 'free'} onClick={() => chooseWay('free')}>Mark free days</button>
-          </div>
-          <p class="based-on">
-            <span>
-              {way === 'free' ? 'Tap the days you can do. Days you leave blank count as busy.' : 'Tap the days you can\'t do. Days you leave blank count as free.'}
-              {' '}{zoom === 'year' ? 'Tap a month to zoom in, or press and drag across days.' : 'Press and drag to fill a range.'}
-            </span>
-          </p>
-        </div>
       )}
 
-      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={draft} today={today} marksFor={marksFor} partyFor={partyFor}
-        onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect={mode === 'mine'} />
+      <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={null} today={today} marksFor={marksFor} partyFor={partyFor}
+        onDay={onDay} onZoom={changeZoom} canSelect={false} />
 
       {shownTypes.length > 0 && (
         <div class="legend" style={{ marginTop: '12px', marginBottom: 0 }} aria-label="What the markers mean">
@@ -282,72 +191,18 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
           onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} onPickMonth={(key) => changeZoom('in', key)} />
       )}
 
-      {mode === 'mine' && (
-        <>
-          <div class="dock-spacer" aria-hidden="true" />
-          <div class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
-            <div class="dock-inner">
-              <div class="brushes" role="group" aria-label="Choose what to mark">
-                {brushesFor(way).map(([id, label, full]) => (
-                  <button key={id} class="brush" aria-pressed={brush === id} aria-label={full} onClick={() => { setBrush(id); haptic(6); }}>
-                    <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" />{label}
-                  </button>
-                ))}
-              </div>
-              <div class="dock-row">
-                <span class="dock-tools">
-                  <button class="btn sm" onClick={() => setSheet('repeat')} aria-label="Repeat weekly"><Icon name="repeat" size={16} /> Repeat</button>
-                  <button class="btn sm" onClick={() => setSheet('range')} aria-label="Add a date range"><Icon name="calendar" size={16} /> Range</button>
-                  <button class="btn sm" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}><Icon name="download" size={16} /> Import {!isNative && <span class="tag sun soon">Soon</span>}</button>
-                </span>
-                <button class="btn sm primary" onClick={() => switchMode('group')}><Icon name="check" size={16} /> Done</button>
-              </div>
-              <span class="save-state" role="status">{SAVE_TEXT[state]}</span>
-            </div>
-          </div>
-        </>
-      )}
-
       {picked && (
         <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening} marks={marks[picked]}
           party={partyByDay[picked]} onParty={(p) => navigate(`/c/${calId}/party/${p.id}`)}
           onClose={() => setPicked(null)}
           onNominate={onNominate ? () => { setPicked(null); onNominate(picked); } : null}
-          onEdit={() => { setPicked(null); switchMode('mine'); }} />
+          onEdit={() => { setPicked(null); editMine(picked); }} />
       )}
       {sheet === 'filters' && (
         <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
           minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
       )}
-      {sheet === 'import' && (
-        <ImportSheet today={today} last={allDays[allDays.length - 1]} draft={draft}
-          onApply={(statuses) => {
-            const before = draft;
-            let next = draft; let added = 0;
-            // Only fills days that are free: anything I've marked myself is left alone.
-            for (const [day, status] of Object.entries(statuses)) {
-              if (statusOn(next, day, { own: true }) !== 'f') continue;
-              next = applyBrush(next, day, status); added += 1;
-            }
-            if (!added) { toast('Nothing new to add: those days were already marked.'); return; }
-            setDraft(next);
-            haptic([10, 30, 10]);
-            toast(`${added} ${added === 1 ? 'day' : 'days'} marked from your calendar.`, { duration: 7000, action: { label: 'Undo', run: () => setDraft(before) } });
-          }}
-          onClose={() => setSheet(null)} />
-      )}
-      {sheet === 'range' && (
-        <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush} way={way}
-          onApply={(days, status) => {
-            let next = draft;
-            for (const d of days) next = applyBrush(next, d, status);
-            setDraft(next);
-            toast(`${days.length} ${days.length === 1 ? 'day' : 'days'} set to ${status === 'clear' ? 'Free' : STATUS_LABEL[status]}`, { duration: 2200 });
-          }}
-          onClose={() => setSheet(null)} />
-      )}
       {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
-      {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} way={way} onClose={() => setSheet(null)} />}
     </div>
   );
 }
@@ -385,7 +240,7 @@ function LayersSheet({ toggles, onClose }) {
  * times only. A website isn't allowed to read a phone's calendar at all, so in
  * a browser this is shown as coming soon.
  */
-function ImportSheet({ today, last, draft, onApply, onClose }) {
+export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const [found, setFound] = useState(null);
   const [error, setError] = useState('');
   const [use, setUse] = useState({ allDay: true, evening: true, daytime: true });
@@ -456,7 +311,7 @@ function ImportSheet({ today, last, draft, onApply, onClose }) {
 }
 
 /** Fills a range by typing two dates: the keyboard and screen reader friendly way to do what dragging does. */
-function RangeSheet({ today, last, brush, way, onApply, onClose }) {
+export function RangeSheet({ today, last, brush, way, onApply, onClose }) {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
   const [status, setStatus] = useState(brush);
@@ -493,7 +348,7 @@ function RangeSheet({ today, last, brush, way, onApply, onClose }) {
   );
 }
 
-function RepeatSheet({ draft, setDraft, way, onClose }) {
+export function RepeatSheet({ draft, setDraft, way, onClose }) {
   const free = way === 'free';
   return (
     <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>

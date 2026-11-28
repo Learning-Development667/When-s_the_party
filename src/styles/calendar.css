@@ -39,7 +39,8 @@
 }
 .yg.zoomed .yg-cell { border-radius: 12px; font-size: 16px; gap: 3px; }
 .yg-cell.blank { background: transparent; }
-.yg-cell.past { background: transparent; color: var(--text-3); opacity: .45; }
+/* Past days: no background and lighter text, but still readable (4.5:1, WCAG 1.4.3). */
+.yg-cell.past { background: transparent; color: var(--text-2); font-weight: 400; }
 .yg-cell .pct { font-family: var(--font); font-size: 10px; font-weight: 700; line-height: 1; }
 button.yg-cell:active { transform: scale(.9); }
 
@@ -219,7 +220,10 @@ input[type="date"].input { min-width: 0; }
 
 /* Green means available everywhere: in My dates a free day is green too
    (soft green for a day that's free because nothing is marked, full green for one marked Free). */
-.yg-cell.my-f { background: color-mix(in srgb, var(--mint) 38%, var(--cell)); color: var(--night); }
+.yg-cell.my-f { background: color-mix(in srgb, var(--mint) 38%, var(--cell)); color: #1E0B3A; }
+/* Dark mode: a deeper green with light numbers, so they pass contrast (WCAG 1.4.3). */
+:root[data-theme="dark"] .yg-cell.my-f { background: color-mix(in srgb, var(--mint) 30%, #0F0623); color: #F3EEFB; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .yg-cell.my-f { background: color-mix(in srgb, var(--mint) 30%, #0F0623); color: #F3EEFB; } }
 .yg-cell.my-yes { background: var(--mint); }
 
 /* Repeat weekly: every week or some weeks */

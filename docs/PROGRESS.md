@@ -41,6 +41,11 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## v1.12.0
+- My dates is its own screen, from the home page; groups show everyone's view only. Includes the review's marking fixes (instant saving, Undo, switch warning, half-day explanation, room on small phones, contrast).
+- Agent review (10 agents) done: report https://claude.ai/artifact/FLer2ipoC4sBTxWf8ekevq, data in docs/reviews/2026-11-28-agent-review.json. Next: the rest of its fix list (sign in errors visible, Create account first, labelled Invite button, honest best-date numbers moved up, Back gesture, outside-tap not discarding typing, camera Retake, remaining WCAG items).
+- In-app invites, 2027 F1 races, feedback button.
+
 ## v1.11.31
 - Repeating patterns ("3 weeks in 4", start date of your choice), month notes naming every marker, green free days, My dates first, in-app camera, photo memory fix, Saved on rename, cake on birthdays. Leaflet reworded with Coming soon.
 - Apple sign in confirmed working. Google confirmed on Android.

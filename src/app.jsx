@@ -9,6 +9,8 @@ import { ProfileSetup } from './screens/ProfileSetup.jsx';
 import { Home } from './screens/Home.jsx';
 import { Settings } from './screens/Settings.jsx';
 import { Privacy } from './screens/Privacy.jsx';
+import { Tour } from './ui/tour.jsx';
+import { calendars } from './store/calendars.js';
 import { Join } from './screens/Join.jsx';
 import { CalendarScreen } from './screens/Calendar.jsx';
 import { PartyScreen } from './screens/Party.jsx';
@@ -56,14 +58,32 @@ function Screen() {
   }
 }
 
+const TITLES = { home: 'Home', join: 'Join a calendar', settings: 'Settings', privacy: 'Privacy policy', party: 'Party' };
+
 export function App() {
   const p = profile.value;
+  const r = route.value;
   // Keep the theme in step with the account, so it follows you between devices.
   useEffect(() => { if (p && p.theme) applyTheme(p.theme); }, [p && p.theme]);
+  // Name the page for screen readers and browser tabs, and start each screen at the top.
+  const cal = r.params.calId ? calendars.value[r.params.calId] : null;
+  const calName = cal && cal.data ? cal.data.name : '';
+  useEffect(() => {
+    const name = r.name === 'calendar' ? calName : TITLES[r.name];
+    document.title = name ? `${name} · The Get Together` : 'The Get Together';
+  }, [r.name, calName]);
+  useEffect(() => {
+    const main = document.getElementById('app');
+    if (main && document.activeElement && document.activeElement !== document.body) main.focus({ preventScroll: true });
+  }, [r.path]);
+  const signedInReady = !!user.value && !!p && !!p.displayName;
   return (
     <>
+      <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); const m = document.querySelector('main'); if (m) { m.setAttribute('tabindex', '-1'); m.focus(); } }}>Skip to content</a>
       {!online.value && <div class="offline-banner" role="status">You're offline. You can still look, and changes will sync later.</div>}
       <Screen />
+      {/* The tour waits until an invite has been dealt with. */}
+      {signedInReady && r.name !== 'privacy' && r.name !== 'join' && !pendingJoin.get() && <Tour />}
       <Dialogs />
       <Toasts />
     </>

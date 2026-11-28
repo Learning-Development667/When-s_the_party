@@ -64,12 +64,17 @@ export async function enablePush() {
   refreshPushState();
 }
 
+/** Stops pushes reaching this browser. Never touches the Firebase SDK's own (unused) worker. */
+async function unsubscribeDevice() {
+  if (!('serviceWorker' in navigator)) return;
+  const registration = await navigator.serviceWorker.getRegistration('/');
+  const sub = registration && registration.pushManager ? await registration.pushManager.getSubscription() : null;
+  if (sub) await sub.unsubscribe();
+}
+
 export async function disablePush() {
   const id = localId();
-  try {
-    const { getMessaging, deleteToken } = await import('firebase/messaging');
-    await deleteToken(getMessaging(app));
-  } catch { /* ignore */ }
+  try { await unsubscribeDevice(); } catch { /* ignore */ }
   if (id && user.value) await updateDoc(doc(db, 'users', user.value.uid), { [`fcmTokens.${id}`]: deleteField() }).catch(() => {});
   setLocalId(null);
   refreshPushState();
@@ -96,13 +101,8 @@ export async function keepPushFresh() {
 onBeforeSignOut(async () => {
   const id = localId();
   if (!id || !user.value) return;
-  try {
-    const { getMessaging, deleteToken } = await import('firebase/messaging');
-    await Promise.race([deleteToken(getMessaging(app)), new Promise((r) => setTimeout(r, 1500))]);
-  } catch { /* ignore */ }
-  await Promise.race([
-    updateDoc(doc(db, 'users', user.value.uid), { [`fcmTokens.${id}`]: deleteField() }).catch(() => {}),
-    new Promise((r) => setTimeout(r, 1500)),
-  ]);
+  const quick = (p) => Promise.race([p.catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  await quick(unsubscribeDevice());
+  await quick(updateDoc(doc(db, 'users', user.value.uid), { [`fcmTokens.${id}`]: deleteField() }));
   setLocalId(null);
 });

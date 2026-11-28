@@ -2,9 +2,40 @@
 
 A shared availability calendar PWA by Mark 1 Apps Ltd. Find the date. Throw the party.
 
+Everyone marks when they're busy, the calendar glows on the days that work, and the group nominates, votes on and confirms the party.
+
+## Start here
+
+- **Mark:** follow [SETUP.md](SETUP.md) to put the app live. No command line needed.
+- What's built and what's left: [docs/PROGRESS.md](docs/PROGRESS.md)
+- The brief: [docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md)
+- The plan, data model and security design: [docs/PLAN.md](docs/PLAN.md)
+- Every decision made along the way: [docs/DECISIONS.md](docs/DECISIONS.md)
 - Brand kit and design rules: [brand/BRAND.md](brand/BRAND.md)
-- Animated loading screen reference: [brand/splash/loading-screen.html](brand/splash/loading-screen.html)
 
-- Build brief: [docs/BUILD_BRIEF.md](docs/BUILD_BRIEF.md)
+## How it works
 
-Work on `main` only.
+| Piece | What it is |
+|---|---|
+| App | Vite + Preact, plain CSS, in `src/` |
+| Hosting, sign in, data, push | Firebase Hosting, Auth, Firestore and Cloud Messaging (free Spark plan) |
+| Security | `firestore.rules`, proved by emulator tests in `tests/rules` |
+| Scheduled jobs | `scripts/jobs`, run by `.github/workflows/scheduled.yml` (no Cloud Functions) |
+| Deploy | `.github/workflows/deploy.yml`, on every push to `main` |
+
+The version number lives only in `package.json`. It is shown on the loading screen and in Settings.
+
+## For developers
+
+```
+npm install
+npm run dev:emulators   # Auth and Firestore emulators (needs Java)
+npm run dev             # the app on http://127.0.0.1:5173, using the emulators
+npm test                # unit tests
+npm run test:rules      # security rules tests (starts its own emulator)
+npm run build           # production build in dist/
+```
+
+Sample layer data for the emulator: `node tests/seed-public.mjs`. Dry run of the scheduled jobs against the emulator: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 DRY_RUN=1 VERBOSE=1 node scripts/jobs/run.mjs all`.
+
+Work on `main` only, and bump the version on every push.

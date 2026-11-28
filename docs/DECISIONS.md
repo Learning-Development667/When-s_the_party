@@ -95,3 +95,17 @@ One line per decision: what was decided and why.
 - The service worker shows pushes itself from data-only messages, so the Firebase SDK isn't loaded in the worker and the notification always appears (iPhone requires that).
 - Device tokens are stored on the private profile (up to 12 devices), refreshed weekly, removed on sign out, and cleaned up by the job when a device stops accepting pushes.
 - Each notification type has its own switch, saved on the account so it applies to every device; "Notifications on this device" is the per-device master switch.
+
+## Phase (h): settings, delete account, tour, polish
+- Settings has one section each for profile, notifications, calendar layers, appearance, sign in methods, help (tour, install, privacy) and account (sign out, delete).
+- Delete my account first works out a plan per calendar: leave it, hand it over to another admin (if I own it and one exists), delete it (if I'm the only person in it), or stop (if I'm the only admin and others are still in it). The last case blocks deletion until I make someone admin or delete the calendar, as briefed.
+- A calendar I'm alone in is deleted with my account, because nobody else could ever open it again.
+- Firebase only allows an account to be closed shortly after signing in, so the app asks you to confirm with your password, Apple or Google before anything is deleted. That way it can never delete the data and then fail to close the account.
+- If closing the sign in still fails at the very end, the person is signed out and told to sign in once more to finish; the profile screen has a "Delete this account" link for exactly that case.
+- The tour is five short cards, shown once after the first sign in (and after any invite has been dealt with), skippable at any point and replayable from Settings.
+- The last tour card offers to turn on notifications, because asking at a moment the person understands gets far more yeses than asking on first load.
+- Sheets render straight into the page body so they always cover the whole screen, trap keyboard focus and close with Escape.
+- Each screen sets the page title, and there is a "Skip to content" link for keyboard and screen reader users.
+- The service worker carries a build stamp, so every deploy is picked up and the app offers a "Refresh" toast; it never caches a fallback page in place of a missing file.
+- SETUP.md keeps Mark off the command line entirely: the GitHub deploy workflow installs the hosting files, security rules and indexes from one secret.
+- The Apple domain verification file, if Apple asks for one, is added through the GitHub website into public/.well-known and deployed like everything else.

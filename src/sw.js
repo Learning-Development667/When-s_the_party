@@ -1,7 +1,8 @@
 /* The Get Together service worker: offline app shell and push notifications.
    Built by vite.config.js, which fills in the file list and the version. */
 const VERSION = '__VERSION__';
-const SHELL = 'gt-shell-' + VERSION;
+const BUILD = '__BUILD__';
+const SHELL = 'gt-shell-' + VERSION + '-' + BUILD;
 const RUNTIME = 'gt-runtime';
 const PRECACHE = "__PRECACHE__";
 
@@ -21,11 +22,14 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-async function staleWhileRevalidate(request) {
+// Unknown addresses fall back to the app page. Never save that in place of a real file.
+const isPage = (res) => (res.headers.get('content-type') || '').includes('text/html');
+
+async function staleWhileRevalidate(request, { allowPage = false } = {}) {
   const cache = await caches.open(RUNTIME);
   const cached = await cache.match(request);
   const network = fetch(request).then((res) => {
-    if (res && res.ok) cache.put(request, res.clone());
+    if (res && res.ok && (allowPage || !isPage(res))) cache.put(request, res.clone());
     return res;
   }).catch(() => null);
   return cached || (await network) || Response.error();
@@ -35,7 +39,7 @@ async function cacheFirst(request) {
   const cached = await caches.match(request);
   if (cached) return cached;
   const res = await fetch(request);
-  if (res && res.ok && res.type === 'basic') {
+  if (res && res.ok && res.type === 'basic' && !isPage(res)) {
     const cache = await caches.open(RUNTIME);
     cache.put(request, res.clone());
   }
@@ -53,6 +57,8 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/__/firebase/init.json') { event.respondWith(staleWhileRevalidate(request)); return; }
   if (url.pathname.startsWith('/__/')) return;
   if (url.pathname === '/sw.js' || url.pathname === '/version.json') return;
+  // Built-in backgrounds can be swapped by Mark at any time: show the saved one, refresh quietly.
+  if (url.pathname.startsWith('/brand/backgrounds/')) { event.respondWith(staleWhileRevalidate(request)); return; }
 
   // Page loads: serve the saved app shell straight away so it opens offline.
   if (request.mode === 'navigate') {

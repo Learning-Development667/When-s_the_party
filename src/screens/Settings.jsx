@@ -1,11 +1,16 @@
-import { useState } from 'preact/hooks';
-import { Icon } from '../ui/icons.jsx';
-import { TopBar, Sheet, Avatar, Switch, toast, confirmDialog, useAction } from '../ui/kit.jsx';
+import { useEffect, useState } from 'preact/hooks';
+import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
+import { TopBar, Sheet, Avatar, Switch, Spinner, toast, confirmDialog, useAction } from '../ui/kit.jsx';
 import { ProfileForm } from '../ui/profileForm.jsx';
-import { user, profile, myPhoto, signOut } from '../store/session.js';
-import { applyTheme, currentTheme, updateSettings, DEFAULT_NOTIFY } from '../store/profile.js';
+import { InstallHelp } from '../ui/install.jsx';
+import { tourReplay } from '../ui/tour.jsx';
+import { user, userTick, profile, myPhoto, signOut, linkProvider, resetPassword, providerName } from '../store/session.js';
+import { applyTheme, currentTheme, updateSettings, DEFAULT_NOTIFY, DEFAULT_OVERLAYS } from '../store/profile.js';
 import { pushState, refreshPushState, enablePush, disablePush } from '../store/push.js';
-import { useEffect } from 'preact/hooks';
+import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWithPassword, confirmWithProvider } from '../store/account.js';
+import { LayerSwitches } from './DatesTab.jsx';
+import { friendlyError, platform } from '../lib/util.js';
+import { navigate } from '../router.js';
 import { VERSION } from '../version.js';
 
 const NOTIFY_TYPES = [
@@ -43,7 +48,7 @@ function Notifications() {
           <Icon name="bell" />
           <span class="grow"><span class="label">Notifications on this device</span>
             <span class="sub" style={{ display: 'block' }}>{on ? 'On' : 'Off'}</span></span>
-          <Switch checked={on} disabled={busy || ['blocked', 'needs-install', 'unsupported', 'not-configured'].includes(state)} onChange={toggleDevice} label="Notifications on this device" />
+          <Switch checked={on} disabled={busy || !!PUSH_HELP[state]} onChange={toggleDevice} label="Notifications on this device" />
         </label>
         {PUSH_HELP[state] && <p class="list-item small" style={{ display: 'block' }} role="note">{PUSH_HELP[state]}</p>}
         {NOTIFY_TYPES.map(([key, label, hint]) => (
@@ -58,11 +63,130 @@ function Notifications() {
   );
 }
 
+function SignInMethods() {
+  void userTick.value; // re-render when a method is linked
+  const u = user.value;
+  const linked = u.providerData.map((p) => p.providerId);
+  const [busy, run] = useAction();
+  const link = (name, label) => run(async () => { await linkProvider(name); toast(`${label} is now linked to your account.`); },
+    (err) => { const m = friendlyError(err); if (m) toast(m, { bad: true }); });
+  const changePassword = () => run(async () => { await resetPassword(u.email); toast('We\'ve emailed you a link to choose a new password.', { duration: 6000 }); });
+  return (
+    <section class="settings-group" aria-labelledby="set-signin">
+      <h2 id="set-signin">Sign in</h2>
+      <div class="list">
+        <div class="list-item">
+          <Icon name="lock" />
+          <span class="grow"><span class="label">You can sign in with</span>
+            <span class="sub" style={{ display: 'block' }}>{linked.map(providerName).join(', ') || 'Your account'}</span></span>
+        </div>
+        {!linked.includes('apple.com') && (
+          <button class="list-item" disabled={busy} onClick={() => link('apple', 'Apple')}><AppleLogo /><span class="grow label">Link Apple</span><Icon name="plus" class="chev" /></button>
+        )}
+        {!linked.includes('google.com') && (
+          <button class="list-item" disabled={busy} onClick={() => link('google', 'Google')}><GoogleLogo /><span class="grow label">Link Google</span><Icon name="plus" class="chev" /></button>
+        )}
+        {linked.includes('password') && u.email && (
+          <button class="list-item" disabled={busy} onClick={changePassword}><Icon name="mail" /><span class="grow label">Change password</span></button>
+        )}
+      </div>
+      <p class="tiny muted" style={{ margin: '8px 4px 0' }}>One person, one account. Link another way to sign in and it opens this same account.</p>
+    </section>
+  );
+}
+
+function DeleteAccount({ onClose }) {
+  const [plan, setPlan] = useState(null);
+  const [error, setError] = useState('');
+  const [step, setStep] = useState('');
+  const [password, setPassword] = useState('');
+  const [fresh, setFresh] = useState(!needsFreshSignIn());
+  const [busy, run] = useAction();
+  const methods = signInMethods();
+
+  useEffect(() => {
+    let alive = true;
+    deletionPlan().then((p) => { if (alive) setPlan(p); }).catch((err) => { if (alive) setError(err.userMessage || friendlyError(err)); });
+    return () => { alive = false; };
+  }, []);
+
+  const fail = (err) => setError((err && err.userMessage) || friendlyError(err) || 'That didn\'t work. Please try again.');
+  const confirmPassword = () => run(async () => { setError(''); await confirmWithPassword(password); setFresh(true); }, fail);
+  const confirmProvider = (id) => run(async () => { setError(''); await confirmWithProvider(id); setFresh(true); }, fail);
+  const go = () => run(async () => {
+    setError('');
+    await deleteAccount(plan, setStep);
+    toast('Your account has been deleted. Thanks for partying with us.', { duration: 6000 });
+    navigate('/', { replace: true });
+  }, (err) => {
+    setStep('');
+    if (err && err.code === 'gt/almost') { toast(err.userMessage, { duration: 9000 }); return; }
+    if (err && err.code === 'gt/reauth') setFresh(false);
+    fail(err);
+  });
+
+  const blocked = plan ? plan.filter((p) => p.action === 'blocked') : [];
+  const solo = plan ? plan.filter((p) => p.action === 'delete') : [];
+  const handover = plan ? plan.filter((p) => p.action === 'handover') : [];
+
+  return (
+    <Sheet title="Delete my account" onClose={busy ? () => {} : onClose}>
+      <div class="stack lg">
+        {!plan && !error && <div class="center"><Spinner /></div>}
+        {plan && blocked.length > 0 && (
+          <>
+            <p class="notice bad" role="alert"><strong>One thing first.</strong> You're the only admin of {blocked.length === 1 ? 'this calendar' : 'these calendars'}. Make someone else an admin, or delete the calendar, then come back.</p>
+            <ul class="list">
+              {blocked.map((b) => (
+                <li key={b.calId}><a class="list-item" href={`/c/${b.calId}`} onClick={onClose}><Icon name="calendar" /><span class="grow label">{b.name}</span><Icon name="chevR" class="chev" /></a></li>
+              ))}
+            </ul>
+            <p class="small muted">To make someone an admin: open the calendar, tap People, tap their name, then "Make admin".</p>
+          </>
+        )}
+        {plan && blocked.length === 0 && (
+          <>
+            <p>This permanently deletes your account and <strong>can't be undone</strong>.</p>
+            <ul class="prose-list">
+              <li>Your profile, photo, birthday and all your dates are deleted.</li>
+              <li>You leave every calendar, and your votes are removed.</li>
+              <li>Parties you suggested stay with the group, with your name taken off.</li>
+              {solo.length > 0 && <li>{solo.length === 1 ? `"${solo[0].name}" has` : `${solo.length} calendars have`} nobody else in, so {solo.length === 1 ? 'it' : 'they'} will be deleted too.</li>}
+              {handover.map((h) => <li key={h.calId}>"{h.name}" will be handed over to {h.newOwnerName}.</li>)}
+            </ul>
+            {!fresh && (
+              <div class="card flat stack">
+                <strong>First, confirm it's you</strong>
+                {methods.includes('password') && (
+                  <div class="field">
+                    <label for="del-pw">Your password</label>
+                    <div class="row">
+                      <input id="del-pw" class="input" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} />
+                      <button class="btn primary" disabled={busy || !password} onClick={confirmPassword}>Confirm</button>
+                    </div>
+                  </div>
+                )}
+                {methods.includes('apple.com') && <button class="btn apple block" disabled={busy} onClick={() => confirmProvider('apple.com')}><AppleLogo /> Confirm with Apple</button>}
+                {methods.includes('google.com') && <button class="btn google block" disabled={busy} onClick={() => confirmProvider('google.com')}><GoogleLogo /> Confirm with Google</button>}
+              </div>
+            )}
+            {step && <p class="row" role="status"><Spinner /> {step}…</p>}
+            <button class="btn danger block" disabled={busy || !fresh} onClick={go}><Icon name="trash" size={18} /> Delete my account for good</button>
+          </>
+        )}
+        {error && <p class="error-text" role="alert">{error}</p>}
+      </div>
+    </Sheet>
+  );
+}
+
 export function Settings() {
   const p = profile.value || {};
   const u = user.value;
-  const [editing, setEditing] = useState(false);
+  const [sheet, setSheet] = useState(null);
   const [theme, setTheme] = useState(currentTheme());
+  const overlays = { ...DEFAULT_OVERLAYS, ...(p.overlays || {}) };
+  const pf = platform();
 
   const chooseTheme = (t) => {
     setTheme(t);
@@ -70,23 +194,33 @@ export function Settings() {
     updateSettings({ theme: t }).catch(() => {});
   };
   const leave = async () => {
-    if (await confirmDialog({ title: 'Sign out?', body: 'You can sign back in at any time.', confirmLabel: 'Sign out' })) await signOut();
+    if (await confirmDialog({ title: 'Sign out?', body: 'You can sign back in at any time. Notifications will stop on this device.', confirmLabel: 'Sign out' })) {
+      await signOut();
+      navigate('/', { replace: true });
+    }
   };
 
   return (
     <div class="screen">
       <TopBar title="Settings" backTo="/" />
-      <main class="page">
-        <button class="card row" style={{ width: '100%', textAlign: 'left' }} onClick={() => setEditing(true)}>
+      <main class="page" id="main">
+        <button class="card row" style={{ width: '100%', textAlign: 'left' }} onClick={() => setSheet('profile')} aria-label="Edit your profile">
           <Avatar name={p.displayName} uid={u.uid} photo={myPhoto.value} size={60} />
           <span class="grow">
             <span class="display" style={{ fontSize: '20px', display: 'block' }}>{p.displayName}</span>
             <span class="small muted truncate" style={{ display: 'block' }}>{u.email || 'Signed in'}</span>
+            <span class="small muted" style={{ display: 'block' }}>Name, photo and birthday</span>
           </span>
           <span class="tag">Edit</span>
         </button>
 
         <Notifications />
+
+        <section class="settings-group" aria-labelledby="set-layers">
+          <h2 id="set-layers">Calendar layers</h2>
+          <LayerSwitches toggles={overlays} />
+          <p class="tiny muted" style={{ margin: '8px 4px 0' }}>Small markers on your calendars. Only you see your choices.</p>
+        </section>
 
         <section class="settings-group" aria-labelledby="set-look">
           <h2 id="set-look">Appearance</h2>
@@ -99,20 +233,38 @@ export function Settings() {
           </div>
         </section>
 
-        <section class="settings-group" aria-labelledby="set-about">
-          <h2 id="set-about">About</h2>
+        <SignInMethods />
+
+        <section class="settings-group" aria-labelledby="set-help">
+          <h2 id="set-help">Help</h2>
           <div class="list">
+            <button class="list-item" onClick={() => { tourReplay.value = true; }}><Icon name="sparkles" /><span class="grow label">Replay the tour</span><Icon name="chevR" class="chev" /></button>
+            {!pf.standalone && (
+              <button class="list-item" onClick={() => setSheet('install')}><Icon name="phone" /><span class="grow label">Add to your home screen</span><Icon name="chevR" class="chev" /></button>
+            )}
             <a class="list-item" href="/privacy"><Icon name="lock" /><span class="grow label">Privacy policy</span><Icon name="chevR" class="chev" /></a>
-            <button class="list-item" onClick={leave}><Icon name="logout" /><span class="grow label">Sign out</span></button>
           </div>
         </section>
+
+        <section class="settings-group" aria-labelledby="set-account">
+          <h2 id="set-account">Account</h2>
+          <div class="list">
+            <button class="list-item" onClick={leave}><Icon name="logout" /><span class="grow label">Sign out</span></button>
+            <button class="list-item" onClick={() => setSheet('delete')} style={{ color: 'var(--danger)' }}><Icon name="trash" /><span class="grow label">Delete my account</span></button>
+          </div>
+        </section>
+
         <p class="version-line">The Get Together v{VERSION}<br />by Mark 1 Apps Ltd</p>
       </main>
-      {editing && (
-        <Sheet title="Your profile" onClose={() => setEditing(false)}>
+      {sheet === 'profile' && (
+        <Sheet title="Your profile" onClose={() => setSheet(null)}>
           {(close) => <ProfileForm onSaved={() => { toast('Profile saved'); close(); }} />}
         </Sheet>
       )}
+      {sheet === 'install' && <Sheet title="Add to your home screen" onClose={() => setSheet(null)}><InstallHelp /></Sheet>}
+      {sheet === 'delete' && <DeleteAccount onClose={() => setSheet(null)} />}
     </div>
   );
 }
+
+export { DeleteAccount };

@@ -5,7 +5,6 @@ const ROUTES = [
   ['home', /^\/$/],
   ['join', /^\/join\/([^/]+)\/?$/, 'token'],
   ['calendar', /^\/c\/([^/]+)\/?$/, 'calId'],
-  ['calendarSettings', /^\/c\/([^/]+)\/settings\/?$/, 'calId'],
   ['party', /^\/c\/([^/]+)\/party\/([^/]+)\/?$/, 'calId', 'partyId'],
   ['settings', /^\/settings\/?$/],
   ['privacy', /^\/privacy\/?$/],

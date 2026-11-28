@@ -39,12 +39,12 @@ function gtPlugin() {
         f.startsWith('/assets/') ||
         /^\/brand\/fonts\/.*\.woff2$/.test(f) ||
         /^\/brand\/logo\/wordmark-.*\.svg$/.test(f) ||
-        f === '/brand/backgrounds/index.json' ||
         ['/brand/icons/icon-master.svg', '/brand/icons/icon-192.png', '/brand/icons/icon-96.png'].includes(f);
       const files = walk(dist).filter(keep).sort();
       const sw = readFileSync(path.resolve('src/sw.js'), 'utf8')
         .replace('"__PRECACHE__"', JSON.stringify(files))
-        .replaceAll('__VERSION__', VERSION);
+        .replaceAll('__VERSION__', VERSION)
+        .replaceAll('__BUILD__', Date.now().toString(36));
       writeFileSync(path.join(dist, 'sw.js'), sw);
       writeFileSync(path.join(dist, 'version.json'), JSON.stringify({ version: VERSION }));
     },

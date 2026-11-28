@@ -39,11 +39,13 @@ Check the plan: at the bottom left of the Firebase screen it should say **Spark*
 
 ## Part 2: Register the web app
 
-1. On the project's home page, click the **web** button. It is a circle with `</>` in it. (If you can't see it, click **Add app** first.)
-2. App nickname: `The Get Together`
-3. **Tick the box** "Also set up Firebase Hosting for this app". This matters: it is how the app finds its settings.
-4. Click **Register app**.
-5. It now shows some code and commands. **Ignore all of it.** Keep clicking **Next** until you can click **Continue to console**.
+1. In the narrow strip on the far left of Firebase, click the **cog** (under the house), then **Project settings**.
+2. On that page, find **Project ID**. If you didn't copy it in Part 1, copy it into your note now.
+3. Scroll down to **Your apps** and click the round **`</>`** button (the web one). If you only see **Add app**, click that first.
+4. App nickname: `The Get Together`
+5. **Tick the box** "Also set up Firebase Hosting for this app". This matters: it is how the app finds its settings.
+6. Click **Register app**.
+7. It now shows some code and commands. **Ignore all of it.** Keep clicking **Next** until you can click **Continue to console**.
 
 ## Part 3: Create the database
 
@@ -268,7 +270,7 @@ Work down this list. Tick each one off.
 
 | What you see | What to do |
 |---|---|
-| The app says "Nearly there" | Part 2 step 3 was missed. Go to https://console.firebase.google.com/project/_/settings/general, scroll to "Your apps", and check there is a web app. If there is, click **Link to a Firebase Hosting site** and choose your site. Then run Part 9 again. |
+| The app says "Nearly there" | Part 2 step 5 was missed. Go to https://console.firebase.google.com/project/_/settings/general, scroll to "Your apps", and check there is a web app. If there is, click **Link to a Firebase Hosting site** and choose your site. Then run Part 9 again. |
 | Deploy has a red cross and mentions "permission" or "403" | Redo Part 7b. If it still fails, repeat 7b and also add the role **Service Usage Consumer**. Then run Part 9 again. |
 | Deploy has a red cross and mentions "JSON" | The `FIREBASE_SERVICE_ACCOUNT` secret isn't the whole file. Redo Part 8 steps 2 to 5, copying everything from `{` to `}`. |
 | Google sign in says "redirect_uri_mismatch" | Part 4 step 20 has a typo. It must be exactly `https://PROJECT-ID.web.app/__/auth/handler` |

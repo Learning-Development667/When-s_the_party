@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>The Get Together</title>
+<!--
+  REFERENCE ANIMATED LOADING SCREEN for The Get Together.
+  Mr Code: rebuild this inside the app (same timings and feel). Replace the
+  hard-coded version below with the app's real version. Remove the screen
+  with the "gt-exit" class once the app is ready (minimum display 1.8s).
+-->
+<style>
+  @font-face { font-family: "Archivo Black"; src: url("../fonts/ArchivoBlack-Regular.ttf") format("truetype"); font-display: block; }
+  @font-face { font-family: "Poppins"; src: url("../fonts/Poppins-Regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
+  @font-face { font-family: "Poppins"; src: url("../fonts/Poppins-Medium.ttf") format("truetype"); font-weight: 500; font-display: block; }
+
+  :root {
+    --night: #1E0B3A; --purple: #7B2FF7; --purple-on-dark: #9B5CFF; --the: #A66BFF;
+    --pink: #FF3D8B; --sun: #FFC531; --mint: #22E1A5; --sky: #36B5FF;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--night); overflow: hidden; }
+
+  .gt-splash {
+    position: fixed; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: radial-gradient(120% 80% at 50% 38%, #3A1670 0%, #24104A 45%, var(--night) 100%);
+    color: #fff; font-family: "Poppins", system-ui, sans-serif;
+    padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+    transition: opacity .45s ease, transform .45s ease;
+  }
+  .gt-splash.gt-exit { opacity: 0; transform: scale(1.04); pointer-events: none; }
+
+  /* Pulsing glow behind the icon */
+  .glow {
+    position: absolute; top: 38%; left: 50%; width: 120vmin; height: 120vmin;
+    transform: translate(-50%, -50%);
+    background: radial-gradient(circle, rgba(255,61,139,.38) 0%, rgba(123,47,247,.25) 35%, transparent 65%);
+    opacity: 0; animation: glowIn .9s .2s ease-out forwards, glowPulse 3.2s 1.1s ease-in-out infinite;
+  }
+
+  .stage { position: relative; width: min(44vmin, 240px); aspect-ratio: 1; }
+
+  /* Icon drops in, bounces, then floats */
+  .icon {
+    width: 100%; height: 100%; display: block;
+    filter: drop-shadow(0 18px 28px rgba(0,0,0,.45));
+    transform: translateY(-60vh) scale(.6) rotate(-14deg);
+    animation: iconDrop .85s .1s cubic-bezier(.2,1.5,.45,1) forwards, iconFloat 3.2s 1.2s ease-in-out infinite;
+  }
+
+  /* Confetti bursts out of the icon then drifts down */
+  .confetti { position: absolute; inset: 0; pointer-events: none; }
+  .confetti i {
+    position: absolute; left: 50%; top: 50%; width: 10px; height: 16px; border-radius: 3px;
+    opacity: 0; animation: burst 1.6s calc(.75s + var(--d)) cubic-bezier(.15,.7,.3,1) forwards;
+  }
+  .confetti i.dot { width: 11px; height: 11px; border-radius: 50%; }
+
+  .wordmark { margin-top: 34px; text-align: center; font-family: "Archivo Black", sans-serif; line-height: .92; }
+  .wordmark span { display: block; opacity: 0; transform: translateY(26px); animation: rise .55s cubic-bezier(.2,1.2,.4,1) forwards; }
+  .w-the { font-size: clamp(16px, 4.6vmin, 24px); letter-spacing: .32em; color: var(--the); margin-bottom: 6px; animation-delay: .95s !important; }
+  .w-get { font-size: clamp(40px, 12vmin, 64px); color: #fff; animation-delay: 1.07s !important; }
+  .w-tog { font-size: clamp(40px, 12vmin, 64px); color: var(--purple-on-dark); animation-delay: 1.19s !important; }
+  .w-tog b { color: var(--pink); font-weight: inherit; }
+
+  .tagline { margin-top: 18px; font-size: clamp(14px, 3.8vmin, 17px); color: #D9CCF5; opacity: 0; animation: fade .6s 1.45s ease forwards; }
+
+  .bar { margin-top: 30px; width: min(46vmin, 220px); height: 6px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; opacity: 0; animation: fade .4s 1.5s ease forwards; }
+  .bar::after {
+    content: ""; display: block; height: 100%; width: 40%; border-radius: 6px;
+    background: linear-gradient(90deg, var(--purple), var(--pink), var(--sun));
+    animation: slide 1.3s 1.5s ease-in-out infinite;
+    transform: translateX(-110%);
+  }
+
+  .footer { position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; color: #B9A8E0; opacity: 0; animation: fade .6s 1.6s ease forwards; }
+  .footer strong { font-weight: 500; color: #fff; }
+  .footer .ver { display: block; margin-top: 4px; font-size: 12px; color: #8C7AB8; }
+
+  @keyframes glowIn { to { opacity: 1; } }
+  @keyframes glowPulse { 0%,100% { transform: translate(-50%,-50%) scale(1); opacity: 1; } 50% { transform: translate(-50%,-50%) scale(1.08); opacity: .75; } }
+  @keyframes iconDrop { to { transform: translateY(0) scale(1) rotate(0); } }
+  @keyframes iconFloat { 0%,100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-8px) rotate(1.5deg); } }
+  @keyframes burst {
+    0%   { opacity: 0; transform: translate(-50%,-50%) rotate(0) scale(.4); }
+    12%  { opacity: 1; }
+    60%  { opacity: 1; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--r)) scale(1); }
+    100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y) + 120px)) rotate(calc(var(--r) * 1.6)) scale(1); }
+  }
+  @keyframes rise { to { opacity: 1; transform: translateY(0); } }
+  @keyframes fade { to { opacity: 1; } }
+  @keyframes slide { 0% { transform: translateX(-110%); } 100% { transform: translateX(260%); } }
+
+  /* Respect people who turn off motion: show everything still */
+  @media (prefers-reduced-motion: reduce) {
+    .glow, .icon, .confetti i, .wordmark span, .tagline, .bar, .footer, .bar::after { animation: none !important; opacity: 1; transform: none; }
+    .glow { transform: translate(-50%,-50%); }
+    .confetti { display: none; }
+    .bar::after { width: 100%; }
+  }
+</style>
+</head>
+<body>
+  <div class="gt-splash" role="status" aria-label="Loading The Get Together">
+    <div class="glow"></div>
+    <div class="stage">
+      <img class="icon" src="../icons/icon-master.svg" alt="">
+      <div class="confetti" aria-hidden="true"></div>
+    </div>
+    <div class="wordmark" aria-hidden="true">
+      <span class="w-the">THE</span>
+      <span class="w-get">GET</span>
+      <span class="w-tog">TOGET<b>HER</b></span>
+    </div>
+    <p class="tagline">Find the date. Throw the party.</p>
+    <div class="bar" aria-hidden="true"></div>
+    <p class="footer">by <strong>Mark 1 Apps</strong><span class="ver">v1.0.0</span></p>
+  </div>
+<script>
+  // Confetti burst: 18 pieces in brand colours, fanned out around the icon.
+  (function () {
+    var box = document.querySelector('.confetti');
+    var cols = ['#FF3D8B', '#FFC531', '#22E1A5', '#36B5FF', '#9B5CFF', '#FFFFFF'];
+    for (var i = 0; i < 18; i++) {
+      var p = document.createElement('i');
+      var a = (i / 18) * Math.PI * 2 + (Math.random() - .5) * .4;
+      var dist = 120 + Math.random() * 90;
+      p.style.setProperty('--x', Math.cos(a) * dist + 'px');
+      p.style.setProperty('--y', Math.sin(a) * dist * .8 - 30 + 'px');
+      p.style.setProperty('--r', (Math.random() * 540 - 270) + 'deg');
+      p.style.setProperty('--d', (Math.random() * .12) + 's');
+      p.style.background = cols[i % cols.length];
+      if (i % 3 === 0) p.className = 'dot';
+      box.appendChild(p);
+    }
+  })();
+</script>
+</body>
+</html>

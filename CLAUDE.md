@@ -9,3 +9,4 @@
 - Don't stop to ask questions: make the sensible premium choice and log it in docs/DECISIONS.md.
 - Keep docs/PROGRESS.md current, including a "Mark needs to do" list in plain English.
 - Mark is not a developer: any instructions for him must be tiny steps with full https:// links.
+- Mark's accounts (don't ask him to create these): Apple Developer Programme, and a Google Play Console organisation account for Mark 1 Apps Ltd with its D-U-N-S number. The D-U-N-S number itself is on record in both consoles; never commit it.

@@ -37,9 +37,13 @@
     align-items: center; justify-content: center; overflow: hidden;
     background: radial-gradient(120% 80% at 50% 38%, #3A1670 0%, #24104A 45%, var(--night) 100%);
     color: #fff; font-family: "Poppins", system-ui, sans-serif;
-    padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom);
+    /* The middle group centres in the space above the footer, so the two never overlap. */
+    --logo: clamp(52px, 10.5vh, 92px); --foot: 44px;
+    padding: env(safe-area-inset-top) 24px calc(var(--foot) + 28px + env(safe-area-inset-bottom));
     transition: opacity .45s ease, transform .45s ease;
   }
+  .gt-splash:has(.maker) { --foot: calc(var(--logo) + 54px); }
+  @media (max-height: 620px) { .gt-splash .stage { width: min(36vmin, 200px); } .gt-splash .wordmark { margin-top: 22px; } }
   .gt-splash * { box-sizing: border-box; margin: 0; padding: 0; }
   .gt-splash.gt-exit { opacity: 0; transform: scale(1.04); pointer-events: none; }
 
@@ -81,7 +85,7 @@
   .gt-splash .footer { position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); text-align: center; font-size: 13px; color: #B9A8E0; opacity: 0; animation: gtFade .6s 1.6s ease forwards; }
   .gt-splash .footer strong { font-weight: 500; color: #fff; }
   /* The Mark 1 Apps logo, shown in place of the name once brand/logo/mark1apps-on-dark.svg (or .png) exists. */
-  .gt-splash .footer .maker { display: block; height: 34px; width: auto; max-width: 190px; margin: 8px auto 2px; object-fit: contain; }
+  .gt-splash .footer .maker { display: block; height: var(--logo); width: auto; margin: 6px auto 4px; }
   .gt-splash .footer .ver { display: block; margin-top: 4px; font-size: 12px; color: #A998CF; }
 
   @keyframes gtGlowIn { to { opacity: 1; } }

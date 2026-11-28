@@ -33,10 +33,10 @@ I cannot run the apps on a real iPhone or Android phone from here, so the first 
 | Item | Cost | Notes |
 |---|---|---|
 | Apple Developer Programme | £79 a year | You already have this |
-| Google Play developer account | 25 US dollars, once (about £20) | **New cost. Only you can pay it** |
+| Google Play developer account | Already paid | You already have this, set up as Mark 1 Apps Ltd with its D-U-N-S number |
 | Firebase, GitHub | Free | Unchanged |
 
-Nothing else is needed. The app itself stays free to run.
+There are no new costs. The app itself stays free to run.
 
 ## What only you can do
 
@@ -46,15 +46,11 @@ The stores insist that the account holder does these. I have kept the list as sh
 
 The store apps use the same Firebase project as the website, so the website needs to be live first: https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 
-### 2. Open a Google Play developer account
+### 2. Google Play developer account: already done
 
-1. Go to https://play.google.com/console/signup
-2. Choose the account type. This choice matters:
-   - **Organisation** (Mark 1 Apps Ltd): Google asks for a D-U-N-S number for the company (free from Dun and Bradstreet, but it can take a few weeks to arrive). Once approved you can publish straight away.
-   - **Personal**: quicker to open, but Google makes new personal accounts run a private test with at least 12 people for 14 days before the app can go public.
-3. Pay the 25 dollar fee and finish Google's identity checks.
+You already have a Google Play Console account for Mark 1 Apps Ltd, with its D-U-N-S number. Because it is an organisation account, Google does not require the 14 day test with 12 people that new personal accounts need, so the app can go public as soon as it passes review.
 
-My recommendation: if Mark 1 Apps Ltd already has a D-U-N-S number, choose Organisation. If not, choose Personal and use your friends as the 12 testers, because they are your first users anyway.
+The only Google Play step left is creating the app itself in the Console. That is part of the "signing and upload" work in the table below, and I will write you the exact clicks when we get there.
 
 ### 3. Create the app in App Store Connect
 
@@ -91,7 +87,7 @@ My recommendation: if Mark 1 Apps Ltd already has a D-U-N-S number, choose Organ
 | Step | Who | What |
 |---|---|---|
 | 1 | You | SETUP.md, so the website is live |
-| 2 | You | Parts 2 to 5 above |
+| 2 | You | Parts 3 to 5 above (part 2 is already done) |
 | 3 | Me | Build the signing and upload step, so every change goes to TestFlight (Apple's test system) and Google Play's test track by itself |
 | 4 | Me | Draft the store listings, the privacy answers both stores ask for, and the screenshots |
 | 5 | You | Install the test builds on a real iPhone and a real Android phone and try the checklist below |
@@ -103,7 +99,6 @@ My recommendation: if Mark 1 Apps Ltd already has a D-U-N-S number, choose Organ
 
 - **Apple review:** usually one to three days per submission.
 - **Google review:** up to a week for a brand new app, sometimes longer.
-- **Google personal accounts:** add the 14 day private test before going public.
 
 So "as soon as possible" is realistically two to four weeks from the day the accounts are ready, most of it waiting on the stores.
 

@@ -241,7 +241,7 @@ Work down this list. Tick each one off.
 - [ ] Go to **Parties**, nominate a party, then confirm it. Enjoy the confetti.
 - [ ] On the second device, check a notification arrives within about 15 minutes. (You never get a notification for something you did yourself, which is why the second device needs its own account.)
 
-## Part 12: Three things to finish later
+## Part 12: Two things to finish later
 
 **Add the "When's the Party" background picture**
 
@@ -250,16 +250,6 @@ Work down this list. Tick each one off.
 3. Drag the picture onto the page.
 4. Click **Commit changes**.
 5. Wait about 3 minutes. The calendar called "When's the Party" picks it up by itself. Any other picture you add to that folder appears as a choice in a calendar's settings.
-
-**Add the Mark 1 Apps logo to the loading screen**
-
-The loading screen says "by Mark 1 Apps" in words until the logo file is added. The loading screen is dark, so use the version of the logo made for dark backgrounds, with a transparent background.
-
-1. Name the file exactly `mark1apps-on-dark.svg` (best) or `mark1apps-on-dark.png` (make it at least 400 pixels wide).
-2. Go to https://github.com/Learning-Development667/When-s_the_party/upload/main/brand/logo
-3. Drag the file onto the page.
-4. Click **Commit changes**.
-5. Wait about 3 minutes. The logo now appears on the loading screen, under the word "by".
 
 **Add your contact email to the privacy policy**
 

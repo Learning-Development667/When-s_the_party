@@ -15,6 +15,7 @@ Current version: see `package.json` (shown on the loading screen and in Settings
 - Phase (h) v1.7.0: full Settings (profile, photo, birthday, notifications, layers, dark mode, sign in methods, replay tour, install help, privacy policy, version, sign out), Delete my account (with the "only admin" safeguard), first-time tour, accessibility and offline polish, SETUP.md
 - Independent review v1.8.0: a fresh reviewer checked security rules, privacy, iPhone PWA behaviour, accessibility and cost. No critical issues; 3 high, 16 medium and 15 low findings. All high and medium findings are fixed or handled as listed below, and the rules tests grew from 64 to 73.
 - Changes after Mark's review v1.9.0: everyone gets their own blank Get Together on first sign in; new Home ("My Get Together" and "Calendars I've joined"); going to a confirmed party shows as Busy in your other calendars without saying why; import busy days from a calendar file (busy only, read on the device, never uploaded); privacy policy updated
+- Mark 1 Apps logo on the loading screen v1.11.3: traced from Mark's artwork into a crisp white version for the dark screen (plus a navy version for light backgrounds), sized to fit every phone without touching the loading bar
 - Store app foundation v1.11.0: iPhone and Android app projects (Capacitor) around the existing app, a native plugin that reads busy times only from the phone's calendar, native Google and Apple sign in, native push, store icons and launch screens, and a GitHub workflow that compiles both apps. Calendar import is "Coming soon" on the website and real in the store apps. See STORE.md
 
 ## Tests
@@ -38,14 +39,12 @@ These could not be fixed or fully checked without the live site and real phones.
 - Not built: signing, upload to TestFlight and Google Play, store listings and screenshots. These wait on the accounts in STORE.md.
 
 ## Decisions waiting for Mark
-- **Google Play account type** (STORE.md, part 2): Organisation needs a D-U-N-S number; Personal needs a 14 day test with 12 people. It also costs 25 US dollars, once.
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
 ## Mark needs to do
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.
 3. Add your contact email to the privacy policy (SETUP.md, Part 12). It currently shows a clear placeholder.
-   - Also in Part 12: add the Mark 1 Apps logo (`mark1apps-on-dark.svg` or `.png`) so it shows on the loading screen. The brand kit has no Mark 1 Apps logo file yet, so the screen says "by Mark 1 Apps" in words for now.
 4. Try the app on a real iPhone and a real Android phone using the checklist in SETUP.md, Part 11, with a second account on a second device. Tell me about anything in "Left over from the review", item 1, that doesn't behave.
-5. Read STORE.md and do parts 2 to 5 when you're ready for the store apps: https://github.com/Learning-Development667/When-s_the_party/blob/main/STORE.md
+5. Read STORE.md and do parts 3 to 5 when you're ready for the store apps (your Google Play account is already set up): https://github.com/Learning-Development667/When-s_the_party/blob/main/STORE.md
 6. Keep the GitHub repository public (that is what keeps the reminders free) and never click "Upgrade" in Firebase.

@@ -22,7 +22,7 @@ const MAKER_FILES = ['mark1apps-on-dark.svg', 'mark1apps-on-dark.png'];
 function makerMark() {
   const file = MAKER_FILES.find((f) => existsSync(path.resolve('brand/logo', f)));
   return file
-    ? `<img class="maker" src="/brand/logo/${file}" alt="Mark 1 Apps" height="34">`
+    ? `<img class="maker" src="/brand/logo/${file}" alt="Mark 1 Apps" width="742" height="628">`
     : '<strong>Mark 1 Apps</strong>';
 }
 

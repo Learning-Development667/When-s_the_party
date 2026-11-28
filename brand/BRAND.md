@@ -36,6 +36,7 @@ Load them as web fonts from the files in this kit (self-host, no Google Fonts ca
 - `icons/icon-maskable-512.png` and `-192.png`: Android adaptive icons (full bleed, artwork in the safe zone). Use with `"purpose": "maskable"` in the manifest.
 - `logo/wordmark-on-light.svg|png`, `logo/wordmark-on-dark.svg|png`
 - `logo/lockup-on-light.svg|png`, `logo/lockup-on-dark.svg|png`: icon plus wordmark side by side
+- `logo/mark1apps-on-dark.svg` (white) and `logo/mark1apps-on-light.svg` (navy #17263A): the Mark 1 Apps company logo, traced from `logo/mark1apps-original.png`. The white one sits under "by" at the foot of the loading screen.
 - `splash/loading-screen.svg|png`: reference design for the loading screen. Build it in HTML/CSS using these assets; the version number at the bottom must come from the app's VERSION, not be hard-coded.
 
 ## Animated loading screen (required)

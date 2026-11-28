@@ -176,3 +176,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Mark 1 Apps logo on the loading screen (v1.11.2)
 - The brand kit has no Mark 1 Apps logo file, and the reference loading screen showed the name as text, so that is what was built. A logo was not invented: it is Mark's company mark and must be the real artwork.
 - The loading screen now has a slot for it. Once brand/logo/mark1apps-on-dark.svg (or .png) is added, the build swaps the text for the logo, with no code change. It is decided at build time, so there is no flicker and no wasted download.
+
+## Mark 1 Apps logo (v1.11.3)
+- Mark supplied the logo as navy line art on white. It was traced into a vector (one clean shape) rather than simply recoloured, because the original has a soft shadow that turned into a white glow on the dark screen.
+- On the loading screen the logo sits under "by" and above the version, sized to the screen height (52 to 92 pixels tall) so "MARK 1 APPS" stays readable.
+- The middle of the loading screen now centres in the space above the footer, so the bigger logo can never overlap the loading bar, even on the smallest iPhone.
+- A navy version is kept for light backgrounds (store listings, documents); the original file is kept alongside for reference.

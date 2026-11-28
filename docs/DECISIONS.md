@@ -189,3 +189,12 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Loading screen timing (v1.11.8)
 - The loading screen now stays at least 2.8 seconds (BRAND.md asks for at least 1.8). At 1.8 it left just as the "by Mark 1 Apps" line and logo were fading in, so they were barely seen. Mark asked for an extra second.
 - The computer install help now also covers Safari on a Mac (File, then Add to Dock).
+
+## Checking every screen size (v1.11.9)
+- Sign in on laptops: the sign in panel was centred even when it was taller than the window, which pushed the Apple button out of reach above the top. It now starts at the top whenever it doesn't fit.
+- Two kinds of device check, because they catch different things:
+  - A size sweep in Chrome's engine across 27 screen sizes (iPhones including both iPhone Duo screens, Android phones and foldables, tablets, laptops), 11 screens each, with automatic checks for anything spilling off the side, cut off at the top or clipped. Android's Chrome uses the same engine, so this is a faithful check for Android.
+  - Real iPhone Safari, in Apple's own simulators on a GitHub Mac ("iPhone check" workflow), because Safari has its own quirks a size check can't see. It uses local test emulators and made-up demo people, never real data, and saves contact sheets into docs/device-screenshots/iphone/.
+- iPhone Duo screen sizes in the sweep are estimates from Apple's published resolutions, until a simulator for it is available on GitHub's Macs.
+- Calendar links can now open a particular tab or view (?tab=, ?mode=mine, ?zoom=, ?day=), which the simulator check uses and which can be used in notifications later.
+- A test-only sign in (?demo=) exists only in builds made with VITE_DEMO_SIGNIN=1 and only talks to the local emulators. The real website build doesn't contain it (checked).

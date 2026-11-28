@@ -44,6 +44,8 @@ async function start() {
   }
   const [{ App }, session, cals] = await Promise.all([import('./app.jsx'), import('./store/session.js'), import('./store/calendars.js')]);
   session.startSession();
+  // Test builds only (see src/demo.js). In the real app this line is removed when it is built.
+  if (import.meta.env.VITE_DEMO_SIGNIN === '1') import('./demo.js').then((m) => m.demoSignIn());
   cals.startCalendars();
   if (isNative) import('./router.js').then((r) => startNativeShell(r.navigate));
   import('./store/calendarOps.js').then((m) => m.startPartyDays());

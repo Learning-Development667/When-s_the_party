@@ -87,11 +87,18 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
 
-  const [mode, setMode] = useState('group');
-  const [zoom, setZoom] = useState('year');
+  // A link can open a particular view: ?mode=mine, ?zoom=2026-12, ?day=2026-12-19
+  const [linked] = useState(() => {
+    const q = new URLSearchParams(location.search);
+    const zoomKey = /^\d{4}-\d{2}$/.test(q.get('zoom') || '') ? q.get('zoom') : null;
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(q.get('day') || '') ? q.get('day') : null;
+    return { mine: q.get('mode') === 'mine', zoomKey, day };
+  });
+  const [mode, setMode] = useState(linked.mine ? 'mine' : 'group');
+  const [zoom, setZoom] = useState(linked.zoomKey ? 'month' : 'year');
   const [brush, setBrush] = useState('b');
   const [sheet, setSheet] = useState(null);
-  const [picked, setPicked] = useState(null);
+  const [picked, setPicked] = useState(linked.day);
   const [filters, setFilterState] = useState(() => loadFilters(calId));
   const setFilters = (next) => { setFilterState(next); try { sessionStorage.setItem(`gt.filters.${calId}`, JSON.stringify(next)); } catch { /* ignore */ } };
   const { draft, setDraft, state, flush } = useMyDates(remote ? remote[me] : null);
@@ -123,6 +130,17 @@ export function DatesTab({ calId, cal, detail, onNominate }) {
   }, [partyList, today]);
   const partyFor = (ymd) => partyByDay[ymd];
   const shownTypes = OVERLAY_TYPES.filter((o) => toggles[o.key] !== false);
+
+  // Once the calendar has drawn, bring a linked month into view.
+  const scrolledToLink = useRef(false);
+  useEffect(() => {
+    if (scrolledToLink.current || !linked.zoomKey || !members || !remote) return;
+    scrolledToLink.current = true;
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-month="${linked.zoomKey}"]`);
+      if (el) el.scrollIntoView({ block: 'start' });
+    });
+  }, [members, remote]);
 
   const changeZoom = (dir, key) => {
     const next = dir === 'in' ? 'month' : 'year';

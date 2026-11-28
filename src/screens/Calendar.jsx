@@ -17,7 +17,12 @@ const tabKey = (calId) => `gt.tab.${calId}`;
 export function CalendarScreen({ calId }) {
   const entry = calendars.value[calId];
   const detail = useCalendarDetail(calId);
-  const [tab, setTabState] = useState(() => { try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; } });
+  const [tab, setTabState] = useState(() => {
+    // A link can open a tab directly: /c/ID?tab=parties
+    const asked = new URLSearchParams(location.search).get('tab');
+    if (['dates', 'parties', 'people'].includes(asked)) return asked;
+    try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; }
+  });
   const [sheet, setSheet] = useState(null);
   const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);
@@ -53,7 +58,7 @@ export function CalendarScreen({ calId }) {
         </div>
         <div class="cal-hero-body">
           <h1>{cal.name}</h1>
-          <button class="cal-hero-people" onClick={() => setTab('people')} aria-label={`${members.length} members. Show people`}>
+          <button class="cal-hero-people" onClick={() => setTab('people')} aria-label={`${members.length} ${members.length === 1 ? 'member' : 'members'}. Show people`}>
             <span class="avatar-stack">
               {members.slice(0, 6).map((m) => <Avatar key={m.uid} name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={30} />)}
             </span>

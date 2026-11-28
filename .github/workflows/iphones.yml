@@ -1,0 +1,78 @@
+# Real iPhone and iPad check: runs the app in Apple's own simulators (real
+# iPhone Safari) on a GitHub Mac, takes screenshots of the key screens on each
+# model, and saves contact sheets into docs/device-screenshots/iphone/.
+#
+# It uses local test emulators with made-up demo people, never the real app's
+# data. Run it from the Actions tab: "iPhone check", then "Run workflow".
+name: iPhone check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iphone-check
+  cancel-in-progress: false
+
+jobs:
+  iphones:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: npm ci
+
+      - name: Build a test copy that talks to the local emulators
+        env:
+          VITE_USE_EMULATORS: '1'
+          VITE_DEMO_SIGNIN: '1'
+        run: npm run build
+
+      - name: Start the emulators and serve the app
+        run: |
+          npx firebase emulators:start --only auth,firestore --project demo-get-together > emulators.log 2>&1 &
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort > preview.log 2>&1 &
+          for port in 8080 9099 4173; do
+            for i in $(seq 1 90); do nc -z 127.0.0.1 $port && break; sleep 2; done
+            nc -z 127.0.0.1 $port || { echo "Port $port never opened"; cat emulators.log preview.log; exit 1; }
+          done
+          echo "Everything is up."
+
+      - name: Add the demo group
+        run: node tests/devices/seed.mjs | tee seed.json
+
+      - name: Screenshots on each iPhone and iPad
+        run: bash tests/devices/iphones.sh shots
+
+      - name: Contact sheets
+        run: node tests/devices/contact-sheets.mjs shots docs/device-screenshots/iphone "iPhone and iPad check (real Safari, in Apple's simulators)"
+
+      - name: Keep the raw screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: iphone-screenshots
+          path: shots
+          retention-days: 14
+
+      - name: Save the contact sheets into the project
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/device-screenshots/iphone
+          if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
+          git commit -m "iPhone check screenshots (no app change) [skip ci]"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done

@@ -17,8 +17,10 @@
   .login-hero { flex: 1 1 50%; display: flex; flex-direction: column; justify-content: center; }
   .login-wordmark { width: min(32vw, 420px); }
   .login-tag { font-size: 20px; }
-  .login-panel { flex: 0 1 520px; border-radius: 0; display: flex; align-items: center; overflow-y: auto; max-height: 100dvh; }
-  .login-inner { width: 100%; }
+  /* Centred when there's room, but starts at the top when the panel is taller than the window,
+     so nothing (like the Apple button) is ever cut off above the scroll. */
+  .login-panel { flex: 0 1 520px; border-radius: 0; display: flex; flex-direction: column; overflow-y: auto; max-height: 100dvh; }
+  .login-inner { width: 100%; margin-block: auto; }
 }
 
 /* ---------- Install help ---------- */

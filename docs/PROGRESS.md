@@ -41,6 +41,9 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## IDEA QUEUED (Mark, 29 Nov): choose your region
+- Pick a region at sign up (default from the phone's language/region): England and Wales, Scotland, Northern Ireland, Ireland, USA, Canada, Australia, New Zealand, South Africa. Bank holidays then come from GOV.UK (UK, already used) or the free Nager.Date public holidays API (no key), fetched by the weekly GitHub job into Firestore, so still free. Do after the store review is submitted; updates go out automatically.
+
 ## NEXT: get through the store steps (Mark's priority, 29 Nov 2026)
 Mark's step-by-step checklist (artifact, mirrors the steps below): https://claude.ai/artifact/Cbctu57kmR9NziKLvNhexu
 Status 29 Nov: FIRST TESTFLIGHT UPLOAD SUCCEEDED (v1.12.10 build 101, run 46248128956). A and B DONE (check-appstore workflow passed: key accepted, app record exists). C PARKED: Safari on Mark's Mac auto-signs Apple sites in with his personal Apple Account (markbrown667), which is not on the team; use Chrome signed in as mark@mark1apps.co.uk (the Account Holder) for developer.apple.com. Make a NEW APNs key (old .p8 files deleted). Not needed for TestFlight builds, only for iPhone notifications. D to F (Google) not started.

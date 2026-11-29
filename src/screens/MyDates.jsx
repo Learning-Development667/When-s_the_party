@@ -117,7 +117,8 @@ function MyDatesEditor({ remote }) {
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
   const { draft, setDraft, state, flush, undo, canUndo } = useMyDates(remote);
   const way = markingMode(draft);
-  const [brush, setBrush] = useState(way === 'free' ? 'clear' : 'b');
+  // 'look' (the default) opens a day to see it and change it; the others paint days quickly.
+  const [brush, setBrush] = useState('look');
   const [zoom, setZoom] = useState('month');
   const [sheet, setSheet] = useState(null);
   const from = new URLSearchParams(location.search).get('from');
@@ -176,17 +177,20 @@ function MyDatesEditor({ remote }) {
     }
     haptic(8);
     setDraft(setMarkingMode(draft, next));
-    setBrush(next === 'free' ? 'clear' : 'b');
+    setBrush('look');
   };
-  // "What's on" (store apps): tapping a day shows what the phone calendar has on it, instead of marking it.
-  const [checking, setChecking] = useState(false);
   const [checkDay, setCheckDay] = useState(null);
   const onDay = (ymd) => {
-    if (checking) { haptic(6); setCheckDay(ymd); return; }
+    if (brush === 'look') { haptic(6); setCheckDay(ymd); return; }
     haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true }));
   };
   const onRange = (days) => {
     if (!days.length) return;
+    if (brush === 'look') {
+      if (days.length === 1) setCheckDay(days[0]);
+      else toast('To mark several days, choose Busy, Free or another button first.');
+      return;
+    }
     let next = draft;
     for (const d of days) next = applyBrush(next, d, brush);
     setDraft(next);
@@ -211,11 +215,11 @@ function MyDatesEditor({ remote }) {
             <button aria-pressed={way === 'free'} onClick={() => chooseWay('free')}>I'll mark free days</button>
           </div>
           <p class="small muted">{way === 'free'
-            ? 'Tap the days you can do. Blank days count as busy.'
-            : 'Tap the days you can\'t do. Blank days count as free.'} Half days: the top-left corner is the morning.</p>
+            ? 'Mark the days you can do. Blank days count as busy.'
+            : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free and so on below to mark lots of days quickly.</p>
           <details class="mydates-how">
             <summary>How it works</summary>
-            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Tap a day to mark it with the button chosen below, tap it again to clear it, or press and drag across several days. Undo takes back the last change.</p>
+            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it. To mark lots of days quickly, choose Busy, Free or another button, then tap days or press and drag across them. Undo takes back the last change.</p>
             <ul class="mydates-key" aria-label="What the colours mean">
               <li><i class="sw my-b" aria-hidden="true" />Busy</li>
               <li><i class="sw my-m" aria-hidden="true" />Maybe</li>
@@ -234,7 +238,10 @@ function MyDatesEditor({ remote }) {
 
       <div class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
         <div class="dock-inner">
-          <div class="brushes" role="group" aria-label="Choose what to mark">
+          <div class="brushes" role="group" aria-label="Choose what tapping a day does">
+            <button class="brush look" aria-pressed={brush === 'look'} aria-label="Look: tap a day to see what's on and change it" onClick={() => { setBrush('look'); haptic(6); }}>
+              <Icon name="eye" size={20} />Look
+            </button>
             {brushesFor(way).map(([id, label, full]) => (
               <button key={id} class="brush" aria-pressed={brush === id} aria-label={`${label}: ${full}`} onClick={() => { setBrush(id); haptic(6); }}>
                 <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" />{label}
@@ -246,11 +253,6 @@ function MyDatesEditor({ remote }) {
               <button class="btn sm" disabled={!canUndo} onClick={undo}><Icon name="back" size={16} /> Undo</button>
               <button class="btn sm" onClick={() => setSheet('repeat')}><Icon name="repeat" size={16} /> Repeat</button>
               <button class="btn sm" onClick={() => setSheet('range')}><Icon name="calendar" size={16} /> Range</button>
-              {isNative && (
-                <button class="btn sm" aria-pressed={checking} onClick={() => { setChecking(!checking); haptic(6); toast(checking ? 'Back to marking days.' : 'Tap any day to see what\'s on in your phone calendar.'); }}>
-                  <Icon name="eye" size={16} /> What's on
-                </button>
-              )}
               <button class="btn sm" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}>
                 <Icon name="download" size={16} /> Import {!isNative && <span class="tag sun soon">Soon</span>}
               </button>

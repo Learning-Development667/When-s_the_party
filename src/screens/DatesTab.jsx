@@ -382,8 +382,9 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
  * with buttons to mark the day. Used in My dates in the store apps.
  */
 export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
-  const [state, setState] = useState({ loading: true });
+  const [state, setState] = useState(isNative ? { loading: true } : { web: true });
   useEffect(() => {
+    if (!isNative) return undefined;
     let gone = false;
     readPhoneDay(ymd).then(({ spans, calendars }) => {
       if (gone) return;
@@ -401,6 +402,7 @@ export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
           <p class="label">In your phone calendar</p>
           {state.loading && <p class="muted">Looking…</p>}
           {state.error && <p class="error-text" role="alert">{state.error}</p>}
+          {state.web && <p class="muted">In the App Store and Google Play apps, your phone calendar's events for this day show here.</p>}
           {state.list && state.list.length === 0 && <p class="muted">Nothing on this day.</p>}
           {state.list && state.list.length > 0 && (
             <ul class="list">
@@ -410,7 +412,7 @@ export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
               ))}
             </ul>
           )}
-          <p class="small muted">Only you can see this, on this phone. It's never saved or shared.</p>
+          {!state.web && <p class="small muted">Only you can see this, on this phone. It's never saved or shared.</p>}
         </div>
         <div class="stack">
           <p class="label">Mark this day as</p>

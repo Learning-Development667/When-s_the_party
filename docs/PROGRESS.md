@@ -42,6 +42,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
 ## NEXT: get through the store steps (Mark's priority, 29 Nov 2026)
+Mark's step-by-step checklist (artifact, mirrors the steps below): https://claude.ai/artifact/Cbctu57kmR9NziKLvNhexu
 Mark is doing these (instructions given in chat, mirror of STORE.md with two changes):
 - A. Create the app in App Store Connect (bundle uk.co.mark1apps.gettogether, SKU gettogether).
 - B. App Store Connect API key with **Admin** access (so CI can manage signing itself), then GitHub secrets APP_STORE_KEY_ID, APP_STORE_ISSUER_ID, APP_STORE_PRIVATE_KEY (whole .p8 text).

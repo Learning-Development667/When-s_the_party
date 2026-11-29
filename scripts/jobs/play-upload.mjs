@@ -13,7 +13,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PKG = JSON.parse(readFileSync(path.join(root, 'capacitor.config.json'), 'utf8')).appId;
-const [aab, track = 'internal'] = process.argv.slice(2);
+const [aab, asked = 'open'] = process.argv.slice(2);
+// Play Console's names to the API's: open testing is "beta", closed testing is "alpha".
+const track = ({ open: 'beta', closed: 'alpha' })[asked] || asked;
 const account = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT || '{}');
 const summary = (line) => { console.log(line); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`); };
 

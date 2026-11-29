@@ -1,5 +1,5 @@
-# Builds the signed Android app (.aab) and sends it to Google Play's internal
-# testing track.
+# Builds the signed Android app (.aab) and sends it to Google Play's open testing
+# track (anyone can join from the Play Store link, no codes or email lists).
 #
 # Run it from the Actions tab: "Android to Google Play", then "Run workflow".
 # Needs FIREBASE_SERVICE_ACCOUNT (also used to keep the upload key safe, see
@@ -11,8 +11,8 @@ on:
   workflow_dispatch:
     inputs:
       track:
-        description: 'Google Play track (internal, alpha, beta or production)'
-        default: internal
+        description: 'Google Play track: open (open testing, anyone can join from the Play Store), internal, closed or production'
+        default: open
         required: true
 
 permissions:

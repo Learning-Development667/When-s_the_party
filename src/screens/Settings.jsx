@@ -10,6 +10,7 @@ import { pushState, refreshPushState, enablePush, disablePush } from '../store/p
 import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWithPassword, confirmWithProvider } from '../store/account.js';
 import { LayerSwitches } from './DatesTab.jsx';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
+import { AppFooter } from '../ui/footer.jsx';
 import { friendlyError, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
 import { VERSION, COPYRIGHT } from '../version.js';
@@ -253,7 +254,7 @@ export function Settings() {
         </section>
 
         <FeedbackButton onClick={() => setSheet('feedback')} />
-        <p class="version-line">The Get Together v{VERSION}<br />{COPYRIGHT}. All rights reserved.</p>
+        <AppFooter />
       </main>
       {sheet === 'feedback' && <FeedbackSheet onClose={() => setSheet(null)} />}
       {sheet === 'profile' && (

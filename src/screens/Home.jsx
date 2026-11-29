@@ -9,6 +9,7 @@ import { navigate } from '../router.js';
 import { countdownParts, fmtDay, fmtTime, partyMoment, relativeDay } from '../lib/dates.js';
 import { haptic, plural } from '../lib/util.js';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
+import { AppFooter } from '../ui/footer.jsx';
 import { myInvites, acceptInvite, declineInvite } from '../store/directInvites.js';
 
 /** The next confirmed party across all my calendars. */
@@ -208,6 +209,7 @@ export function Home() {
           </>
         )}
         <FeedbackButton onClick={() => setSheet('feedback')} />
+        <AppFooter />
       </main>
       {sheet === 'feedback' && <FeedbackSheet onClose={() => setSheet(null)} />}
       {sheet === 'add' && <AddCalendar onClose={() => setSheet(null)} />}

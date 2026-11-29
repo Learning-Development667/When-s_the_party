@@ -136,7 +136,14 @@
 /* ---------- Settings ---------- */
 .settings-group { margin-top: 22px; }
 .settings-group > h2 { font-size: 16px; margin: 0 4px 8px; }
-.version-line { text-align: center; color: var(--text-2); font-size: 13px; margin-top: 28px; }
+.version-line { text-align: center; color: var(--text-2); font-size: 13px; margin: 0; }
+.app-footer { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 28px 0 8px; }
+.m1-logo { display: inline-flex; padding: 6px; border-radius: 12px; }
+.m1-logo img { width: 74px; height: auto; display: block; }
+.m1-logo .on-dark { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .m1-logo .on-light { display: none; } :root:not([data-theme="light"]) .m1-logo .on-dark { display: block; } }
+:root[data-theme="dark"] .m1-logo .on-light { display: none; }
+:root[data-theme="dark"] .m1-logo .on-dark { display: block; }
 
 /* ---------- Invite ---------- */
 .qr-wrap { display: inline-flex; padding: 12px; background: #fff; border-radius: 22px; box-shadow: var(--shadow-1); margin: 0 auto; }

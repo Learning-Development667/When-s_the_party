@@ -349,3 +349,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## App Store key check (v1.12.8)
 - A new key just for this app, "GitHub" (Admin), in App Store Connect. Its Key ID is not secret but lives in the APP_STORE_KEY_ID secret with the other two.
 - .github/workflows/check-appstore.yml runs scripts/store/check-appstore.mjs: it makes a short-lived App Store Connect token from the three secrets and asks Apple whether the app record exists. It prints only pass or fix lines, never the key, so it is safe in a public repo's logs.
+
+## iPhone to TestFlight pipeline (v1.12.10)
+- .github/workflows/ios-release.yml, run by hand from the Actions tab ("iPhone to TestFlight"). Not on every push: the version goes up on every push, and a TestFlight build each time would bombard testers.
+- Signing without a Mac or the developer website: scripts/jobs/ios-signing.mjs uses the App Store Connect key (Admin) to switch on push and Sign in with Apple for the app identifier, make an Apple Distribution certificate once, and make a fresh App Store profile each build. Xcode's own "automatic" signing was not used because it needs a development certificate and a registered device on a CI machine.
+- The certificate's private key is kept in Firestore at ciSigning/ios, AES-256-GCM encrypted with a key derived from the App Store private key. The collection is not matched by the security rules, so no app user can read it; only the service account can. If the App Store key is ever replaced, the job revokes its own old certificate and makes a new one. It never touches other certificates (Daybook's).
+- Build number: the workflow run number plus 100. Version: package.json. aps-environment is set to production for the store build only. No .ipa is kept on GitHub (the repo is public).

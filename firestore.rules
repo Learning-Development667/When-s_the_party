@@ -10,6 +10,10 @@ rules_version = '2';
 //     birthdays) are enforced here, not just in the app.
 //
 // Proved by the emulator tests in tests/rules.
+//
+// Anything not matched below is denied to every app user. That includes
+// ciSigning/ios, where the store build keeps its encrypted signing certificate
+// (read only by GitHub Actions with the service account, which skips these rules).
 
 service cloud.firestore {
   match /databases/{database}/documents {

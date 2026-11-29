@@ -1,0 +1,181 @@
+# Builds the iPhone app and sends it to TestFlight.
+#
+# Run it from the Actions tab: "iPhone to TestFlight", then "Run workflow".
+# Needs the secrets APP_STORE_KEY_ID, APP_STORE_ISSUER_ID, APP_STORE_PRIVATE_KEY
+# (App Store Connect key with Admin access) and FIREBASE_SERVICE_ACCOUNT.
+# Signing is done entirely here (scripts/jobs/ios-signing.mjs), so nobody needs a
+# Mac or Xcode. Nothing secret is printed, and no app file is kept on GitHub.
+name: iPhone to TestFlight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-release
+  cancel-in-progress: false
+
+env:
+  TEAM_ID: A392BQGV4Z
+
+jobs:
+  testflight:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix scripts/jobs
+
+      - name: Check the App Store key
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_PRIVATE_KEY: ${{ secrets.APP_STORE_PRIVATE_KEY }}
+        run: node scripts/store/check-appstore.mjs
+
+      - name: Firebase settings
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: npm run native:config
+
+      - name: Build the app and copy it into the iPhone project
+        run: npm run build:native
+
+      - name: Certificate and profile
+        id: signing
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_PRIVATE_KEY: ${{ secrets.APP_STORE_PRIVATE_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/jobs/ios-signing.mjs "$RUNNER_TEMP/signing"
+
+      - name: Put the certificate in a temporary keychain
+        run: |
+          set -e
+          S="$RUNNER_TEMP/signing"
+          KC="$RUNNER_TEMP/build.keychain-db"
+          KCPASS=$(openssl rand -hex 24)
+          echo "::add-mask::$KCPASS"
+          security create-keychain -p "$KCPASS" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KCPASS" "$KC"
+          security import "$S/key.pem" -k "$KC" -t priv -f openssl -A
+          security import "$S/cert.cer" -k "$KC" -t cert -f x509 -A
+          curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$S/wwdr.cer"
+          security import "$S/wwdr.cer" -k "$KC" -t cert -f x509 -A || true
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPASS" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC"
+          rm -f "$S/key.pem"
+          for d in "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"; do
+            mkdir -p "$d"
+            cp "$S/profile.mobileprovision" "$d/${{ steps.signing.outputs.profile_uuid }}.mobileprovision"
+          done
+          echo "KEYCHAIN=$KC" >> "$GITHUB_ENV"
+
+      - name: Set the project up for App Store signing (this build only)
+        run: |
+          set -e
+          PBX=ios/App/App.xcodeproj/project.pbxproj
+          perl -0pi -e 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;\n\t\t\t\tDEVELOPMENT_TEAM = $ENV{TEAM_ID};\n\t\t\t\tCODE_SIGN_IDENTITY = "Apple Distribution";\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "$ENV{PROFILE_NAME}";/g' "$PBX"
+          grep -c "CODE_SIGN_STYLE = Manual" "$PBX"
+          # App Store builds use the live push service.
+          /usr/libexec/PlistBuddy -c "Set :aps-environment production" ios/App/App/App.entitlements
+        env:
+          PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build for the App Store (archive)
+        run: |
+          set -o pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          BUILD=$(( ${{ github.run_number }} + 100 ))
+          echo "Version $VERSION, build $BUILD"
+          echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "APP_BUILD=$BUILD" >> "$GITHUB_ENV"
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -skipPackagePluginValidation -skipMacroValidation \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KEYCHAIN" \
+            | tee archive.log | grep -E "error:|ARCHIVE|Signing Identity|Provisioning Profile|fatal" || true
+          grep -q "ARCHIVE SUCCEEDED" archive.log
+
+      - name: Make the .ipa
+        env:
+          PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
+        run: |
+          set -e
+          BUNDLE=$(node -p "require('./capacitor.config.json').appId")
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$BUNDLE</key><string>$PROFILE_NAME</string></dict>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          EOF
+          set -o pipefail
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            | tee export.log | grep -E "error|EXPORT" || true
+          grep -q "EXPORT SUCCEEDED" export.log
+          ls -la "$RUNNER_TEMP/export"
+
+      - name: Send to TestFlight
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_PRIVATE_KEY: ${{ secrets.APP_STORE_PRIVATE_KEY }}
+        run: |
+          set -e
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEYFILE="$HOME/.appstoreconnect/private_keys/AuthKey_${APP_STORE_KEY_ID}.p8"
+          printf '%s\n' "$APP_STORE_PRIVATE_KEY" > "$KEYFILE"
+          chmod 600 "$KEYFILE"
+          IPA=$(ls "$RUNNER_TEMP"/export/*.ipa | head -n 1)
+          xcrun altool --upload-app --type ios --file "$IPA" --apiKey "$APP_STORE_KEY_ID" --apiIssuer "$APP_STORE_ISSUER_ID" --output-format normal
+          echo "Sent version $APP_VERSION (build $APP_BUILD) to App Store Connect. Apple takes 5 to 30 minutes to process it, then it appears in TestFlight."
+
+      - name: Show the end of the build logs if it failed
+        if: failure()
+        run: |
+          tail -n 80 archive.log 2>/dev/null || true
+          tail -n 60 export.log 2>/dev/null || true
+          ls "$RUNNER_TEMP"/export 2>/dev/null && cat "$RUNNER_TEMP"/export/*.log 2>/dev/null | tail -n 60 || true
+
+      - name: Tidy up
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/signing" "$HOME/.appstoreconnect" 2>/dev/null || true

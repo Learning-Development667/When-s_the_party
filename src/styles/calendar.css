@@ -308,3 +308,12 @@ input[type="date"].input { min-width: 0; }
 .dates-bar .tool-btn.opts { margin-left: auto; }
 .dates-bar .tool-btn.opts .tool-label { display: inline; }
 @media (max-width: 520px) { .dates-bar .tool-btn.opts { padding: 0 14px; } }
+
+/* Part day: free in the morning or the afternoon? */
+.part-choice { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 16px; border-radius: 18px; text-align: left; color: var(--text);
+  background: var(--surface); box-shadow: var(--shadow-1), var(--edge); }
+.part-choice:active { transform: scale(.98); }
+.part-choice .sw { width: 30px; height: 30px; border-radius: 9px; flex: none; }
+.part-choice strong { display: block; font-size: 16px; }
+.part-choice .sub { display: block; font-size: 13px; color: var(--text-2); }
+.list-item > svg:first-child { color: var(--purple-light); flex: none; }

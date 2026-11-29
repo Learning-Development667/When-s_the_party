@@ -416,3 +416,8 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - One labelled Options button replaces Show, Filters and Zoom: it holds the view (Months or Whole year), Filters and Show on calendar. Months is the starting view (the year overview was too small to read or tap).
 - People, not percentages: month cells show free/total (4/5), the legend says Everyone free, Nearly everyone, Some can't, Most can't, and screen readers hear "4 of 5 free". The Get started box is now one line ("Just you so far. Invite your people"), as What's next on the home page covers the steps.
 - Moving from Options to Filters waits for the first panel to close, so the Back step doesn't close the new one.
+
+## Simpler, batch D (v1.12.41): marking
+- The marking bar is Look, Busy, Free and Part day. Part day asks "When are you free? In the morning / In the afternoon and evening" after a tap or a drag (once for the whole drag). Maybe is still there for any day through Look (the day panel's buttons).
+- Repeat, Range and Import sit behind one Add button (a short list), so the bottom row is just Undo, Add and Done.
+- The "I'll mark busy days / I'll mark free days" switch has moved into How it works ("Prefer to mark the days you can do instead?"). Busy is the default; people already marking free days keep their way, and the bar puts Free first for them.

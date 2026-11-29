@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { Icon } from '../ui/icons.jsx';
-import { Busy, confirmDialog, toast } from '../ui/kit.jsx';
+import { Busy, Sheet, confirmDialog, toast } from '../ui/kit.jsx';
 import { YearGrid } from '../ui/yearGrid.jsx';
 import { user, profile } from '../store/session.js';
 import { f1Races, bankRows } from '../store/overlays.js';
@@ -180,17 +180,27 @@ function MyDatesEditor({ remote }) {
     setBrush('look');
   };
   const [checkDay, setCheckDay] = useState(null);
+  const [partFor, setPartFor] = useState(null);
+  const switchSheet = (name) => { setSheet(null); setTimeout(() => setSheet(name), 320); };
+  const markDays = (days, status) => {
+    let next = draft;
+    for (const d of days) next = applyBrush(next, d, status);
+    setDraft(next); haptic([10, 30, 10]);
+    if (days.length > 1) toast(`${days.length} days set to ${STATUS_LABEL[status]}.`, { duration: 6000, action: { label: 'Undo', run: undo } });
+  }; // days waiting for "morning or afternoon?"
   const onDay = (ymd) => {
     if (brush === 'look') { haptic(6); setCheckDay(ymd); return; }
+    if (brush === 'part') { haptic(6); setPartFor([ymd]); return; }
     haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true }));
   };
   const onRange = (days) => {
     if (!days.length) return;
     if (brush === 'look') {
       if (days.length === 1) setCheckDay(days[0]);
-      else toast('To mark several days, choose Busy, Free or another button first.');
+      else toast('To mark several days, choose Busy, Free or Part day first.');
       return;
     }
+    if (brush === 'part') { haptic(6); setPartFor(days); return; }
     let next = draft;
     for (const d of days) next = applyBrush(next, d, brush);
     setDraft(next);
@@ -210,24 +220,24 @@ function MyDatesEditor({ remote }) {
       </header>
       <main class="page mydates-page">
         <section class="mydates-intro">
-          <div class="seg" role="group" aria-label="How I mark my dates">
-            <button aria-pressed={way === 'busy'} onClick={() => chooseWay('busy')}>I'll mark busy days</button>
-            <button aria-pressed={way === 'free'} onClick={() => chooseWay('free')}>I'll mark free days</button>
-          </div>
           <p class="small muted">{way === 'free'
             ? 'Mark the days you can do. Blank days count as busy.'
-            : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free and so on below to mark lots of days quickly.</p>
+            : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free or Part day below to mark lots of days quickly.</p>
           <details class="mydates-how">
             <summary>How it works</summary>
-            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it. To mark lots of days quickly, choose Busy, Free or another button, then tap days or press and drag across them. Undo takes back the last change.</p>
+            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're free in the morning or the afternoon. Undo takes back the last change, and Add has repeating patterns, date ranges{isNative ? ' and your phone calendar' : ''}.</p>
             <ul class="mydates-key" aria-label="What the colours mean">
               <li><i class="sw my-b" aria-hidden="true" />Busy</li>
               <li><i class="sw my-m" aria-hidden="true" />Maybe</li>
-              <li><i class="sw my-a" aria-hidden="true" />AM free: free in the morning only</li>
-              <li><i class="sw my-e" aria-hidden="true" />PM free: free in the afternoon and evening only</li>
+              <li><i class="sw my-a" aria-hidden="true" />Free in the morning only (top-left half)</li>
+              <li><i class="sw my-e" aria-hidden="true" />Free in the afternoon and evening only</li>
               <li><i class="sw my-f" aria-hidden="true" />Free</li>
             </ul>
-            <p class="small">Busy in the evening? Choose AM free. Busy every week, or 3 weeks in 4? Use Repeat.</p>
+            <p class="small" id="way-label" style={{ marginTop: '12px' }}>Prefer to mark the days you <em>can</em> do instead?</p>
+            <div class="seg" role="group" aria-labelledby="way-label">
+              <button aria-pressed={way === 'busy'} onClick={() => chooseWay('busy')}>I'll mark busy days</button>
+              <button aria-pressed={way === 'free'} onClick={() => chooseWay('free')}>I'll mark free days</button>
+            </div>
           </details>
         </section>
 
@@ -242,19 +252,20 @@ function MyDatesEditor({ remote }) {
             <button class="brush look" role="radio" aria-checked={brush === 'look'} aria-label="Look: tap a day to see what's on and change it" onClick={() => { setBrush('look'); haptic(6); }}>
               <Icon name="eye" size={17} /><span>Look</span>
             </button>
-            {brushesFor(way).map(([id, label, full]) => (
+            {(way === 'free' ? [['clear', 'Free', 'Free'], ['b', 'Busy', 'Busy']] : [['b', 'Busy', 'Busy'], ['clear', 'Free', 'Free']]).map(([id, label, full]) => (
               <button key={id} class="brush" role="radio" aria-checked={brush === id} aria-label={`${label}: ${full}`} onClick={() => { setBrush(id); haptic(6); }}>
                 <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" /><span>{label}</span>
               </button>
             ))}
+            <button class="brush" role="radio" aria-checked={brush === 'part'} aria-label="Part day: free in the morning or the afternoon only" onClick={() => { setBrush('part'); haptic(6); }}>
+              <i class="sw my-e" aria-hidden="true" /><span>Part day</span>
+            </button>
           </div>
           <div class="dock-row">
             <span class="dock-tools">
               <button class="tool" disabled={!canUndo} onClick={undo}><Icon name="undo" size={19} /><span>Undo</span></button>
-              <button class="tool" onClick={() => setSheet('repeat')}><Icon name="repeat" size={19} /><span>Repeat</span></button>
-              <button class="tool" onClick={() => setSheet('range')}><Icon name="calendar" size={19} /><span>Range</span></button>
-              <button class="tool" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}>
-                <Icon name="download" size={19} /><span>Import</span>{!isNative && <i class="soon-dot" aria-hidden="true" />}
+              <button class="tool" onClick={() => setSheet('add')} aria-label="Add a repeating pattern, a date range or your calendar">
+                <Icon name="plus" size={19} /><span>Add</span>
               </button>
             </span>
             <button class="done-btn" onClick={done}><Icon name="check" size={18} /> Done</button>
@@ -262,6 +273,34 @@ function MyDatesEditor({ remote }) {
         </div>
       </div>
 
+      {sheet === 'add' && (
+        <Sheet title="Add" onClose={() => setSheet(null)}>
+          <div class="list">
+            <button class="list-item" onClick={() => switchSheet('repeat')}>
+              <Icon name="repeat" size={20} /><span class="grow"><span class="label">A repeating pattern</span><span class="sub" style={{ display: 'block' }}>Busy every Tuesday evening, or 3 weeks in 4</span></span><Icon name="chevR" size={18} />
+            </button>
+            <button class="list-item" onClick={() => switchSheet('range')}>
+              <Icon name="calendar" size={20} /><span class="grow"><span class="label">A date range</span><span class="sub" style={{ display: 'block' }}>Away from one date to another</span></span><Icon name="chevR" size={18} />
+            </button>
+            <button class="list-item" onClick={() => switchSheet('import')}>
+              <Icon name="download" size={20} /><span class="grow"><span class="label">From my phone calendar {!isNative && <span class="tag sun soon">Soon</span>}</span><span class="sub" style={{ display: 'block' }}>Brings in the days you're busy</span></span><Icon name="chevR" size={18} />
+            </button>
+          </div>
+        </Sheet>
+      )}
+      {partFor && (
+        <Sheet title={partFor.length === 1 ? 'Part day' : `Part day, ${partFor.length} days`} onClose={() => setPartFor(null)}>
+          <div class="stack">
+            <p class="muted">When are you free?</p>
+            <button class="part-choice" data-autofocus onClick={() => { markDays(partFor, 'a'); setPartFor(null); }}>
+              <i class="sw my-a" aria-hidden="true" /><span><strong>In the morning</strong><span class="sub">Busy from the afternoon</span></span>
+            </button>
+            <button class="part-choice" onClick={() => { markDays(partFor, 'e'); setPartFor(null); }}>
+              <i class="sw my-e" aria-hidden="true" /><span><strong>In the afternoon and evening</strong><span class="sub">Busy in the morning</span></span>
+            </button>
+          </div>
+        </Sheet>
+      )}
       {checkDay && (
         <DayCheckSheet ymd={checkDay} current={statusOn(draft, checkDay, { own: true })} way={way}
           onMark={(id) => setDraft(applyBrush(draft, checkDay, id))}

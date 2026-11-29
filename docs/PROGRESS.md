@@ -50,6 +50,7 @@ Mark is doing these (instructions given in chat, mirror of STORE.md with two cha
 - D. Create the app in Google Play Console (English UK, App, Free).
 - E. Enable the Google Play Android Developer API on project the-get-together-74db2 and invite the existing firebase-adminsdk service account in Play Console (Release apps to testing tracks), so the FIREBASE_SERVICE_ACCOUNT secret can upload builds.
 - F. Google requires the first .aab to be uploaded by hand (Internal testing); later ones go up automatically.
+- Mac: no separate Mac app. In App Store Connect, Pricing and Availability, keep "iPhone and iPad Apps on Apple Silicon Macs" ticked; Intel Macs use the website (Safari, File, Add to Dock). See DECISIONS.md.
 Claude builds next:
 1. .github/workflows/ios-release.yml: build web, cap sync ios, xcodebuild archive with automatic signing using the App Store Connect key (-allowProvisioningUpdates -authenticationKey*), export .ipa, upload to TestFlight (altool / App Store Connect API). Version from package.json; build number from the run number.
 2. .github/workflows/android-release.yml: signed .aab. Upload key: generate once in CI and keep it somewhere only CI can read (e.g. a Firestore doc that the rules deny to every client, read with FIREBASE_SERVICE_ACCOUNT), so Mark never handles a keystore. First .aab as a run artifact for Mark's one hand upload; then upload to the internal track with the Play Developer API.

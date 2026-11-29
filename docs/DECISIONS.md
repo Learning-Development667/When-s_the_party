@@ -339,3 +339,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - WCAG 2.4.11: the page keeps the focused item clear of the sticky top bars and the bottom marking bar (scroll padding).
 - WCAG 3.3.1: the sign in error is linked to the email field.
 - Checked with axe-core on sign in, home, feedback, My dates, a group and the invite sheet, light and dark: no serious or critical failures (most of these screens had failures in the agents' review). A real VoiceOver / TalkBack check on phones is still needed before claiming full compliance.
+
+## Mac: the iPhone app on Apple silicon Macs, plus the website (v1.12.7)
+- Mark wants The Get Together on macOS. No separate Mac app (Mac Catalyst or Electron): that means a second build, second signing set-up and a second set of screens to test, for little gain.
+- Instead: the iOS app already targets iPhone and iPad (TARGETED_DEVICE_FAMILY 1,2), so Apple lists it on the Mac App Store for Apple silicon Macs ("Designed for iPad") at no extra cost. In App Store Connect, Pricing and Availability, leave "Make this app available" ticked under "iPhone and iPad Apps on Apple Silicon Macs".
+- Intel Macs and anyone else: the website, which Safari on macOS 14 or later can add to the Dock (File, Add to Dock) so it opens like an app.
+- Before release, check the TestFlight build on a Mac (TestFlight for Mac) for sign in, notifications and the window resizing. The busy-only calendar plugin uses EventKit, which also works on the Mac.

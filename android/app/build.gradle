@@ -15,11 +15,11 @@ android {
         versionCode versionParts[0] * 1000000 + versionParts[1] * 1000 + versionParts[2]
         versionName appPackage.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
-            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
-        }
+    }
+    androidResources {
+         // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+         // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
     }
     // Store builds are signed with the upload key, which only GitHub Actions has
     // (see scripts/jobs/android-signing.mjs). Without it, release builds are unsigned.
@@ -42,7 +42,7 @@ android {
             // Put the native crash symbols inside the .aab so Play can read crash reports.
             ndk { debugSymbolLevel 'SYMBOL_TABLE' }
             minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }

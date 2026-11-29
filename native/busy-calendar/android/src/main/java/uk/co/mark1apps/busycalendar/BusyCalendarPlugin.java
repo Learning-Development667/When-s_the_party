@@ -22,11 +22,13 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Reads busy times from the phone's calendar, and nothing else.
+ * Reads busy times from the phone's calendar.
  *
  * The query below names the only columns ever read: start, end, all-day,
- * availability, status and my own reply. Titles, locations, descriptions and
- * attendees are not in the list, so the phone never hands them over.
+ * availability, status, my own reply, the title and which calendar. The title
+ * and calendar are only shown to the person on their own phone, so they can
+ * check what a busy day is; the app never saves or uploads them. Locations,
+ * descriptions and attendees are not in the list.
  */
 @CapacitorPlugin(
     name = "BusyCalendar",
@@ -40,8 +42,51 @@ public class BusyCalendarPlugin extends Plugin {
         CalendarContract.Instances.ALL_DAY,
         CalendarContract.Instances.AVAILABILITY,
         CalendarContract.Instances.STATUS,
-        CalendarContract.Instances.SELF_ATTENDEE_STATUS
+        CalendarContract.Instances.SELF_ATTENDEE_STATUS,
+        CalendarContract.Instances.TITLE,
+        CalendarContract.Instances.CALENDAR_ID
     };
+
+    private static final String[] CALENDAR_COLUMNS = {
+        CalendarContract.Calendars._ID,
+        CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+        CalendarContract.Calendars.OWNER_ACCOUNT,
+        CalendarContract.Calendars.ACCOUNT_NAME,
+        CalendarContract.Calendars.VISIBLE
+    };
+
+    /** The phone's calendars, so the person can choose which ones count. */
+    @PluginMethod
+    public void calendars(PluginCall call) {
+        if (!hasAccess()) {
+            call.reject("Calendar access has not been allowed.");
+            return;
+        }
+        JSArray list = new JSArray();
+        try (Cursor cursor = getContext().getContentResolver().query(CalendarContract.Calendars.CONTENT_URI, CALENDAR_COLUMNS, null, null, null)) {
+            while (cursor != null && cursor.moveToNext()) {
+                String name = cursor.isNull(1) ? "" : cursor.getString(1);
+                String owner = cursor.isNull(2) ? "" : cursor.getString(2).toLowerCase(Locale.ROOT);
+                String lower = name.toLowerCase(Locale.ROOT);
+                String kind = "own";
+                if (owner.contains("#contacts@") || lower.contains("birthday")) kind = "birthdays";
+                else if (owner.contains("#holiday@") || lower.contains("holiday")) kind = "holidays";
+                else if (owner.contains("@group.v.calendar.google.com") || owner.contains("@import.calendar.google.com")) kind = "subscribed";
+                JSObject cal = new JSObject();
+                cal.put("id", String.valueOf(cursor.getLong(0)));
+                cal.put("name", name);
+                cal.put("kind", kind);
+                cal.put("source", cursor.isNull(3) ? "" : cursor.getString(3));
+                list.put(cal);
+            }
+        } catch (Exception e) {
+            call.reject("The calendars could not be read.");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("calendars", list);
+        call.resolve(result);
+    }
 
     private boolean hasAccess() {
         return getPermissionState("calendar") == PermissionState.GRANTED;
@@ -128,6 +173,8 @@ public class BusyCalendarPlugin extends Plugin {
                         span.put("e", localTime.format(new Date(end)));
                     }
                     span.put("a", allDay);
+                    span.put("t", cursor.isNull(6) ? "" : cursor.getString(6));
+                    span.put("k", String.valueOf(cursor.getLong(7)));
                     spans.put(span);
                 }
             } catch (Exception e) {

@@ -38,9 +38,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>If you choose to import your busy days, The Get Together checks when you are busy. It never reads what your events are, and nothing from your calendar is uploaded.</string>
+	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only Busy or Free for each day is saved. Your events, their titles and details are never uploaded or shared.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>If you choose to import your busy days, The Get Together checks when you are busy. It never reads what your events are, and nothing from your calendar is uploaded.</string>
+	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only Busy or Free for each day is saved. Your events, their titles and details are never uploaded or shared.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo for your profile or a calendar background.</string>
 	<key>UIBackgroundModes</key>

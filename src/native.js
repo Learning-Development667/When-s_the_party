@@ -1,7 +1,6 @@
 // Everything that is different when the app runs as a store app (App Store or
 // Google Play) rather than in a browser. Native code is only loaded when it is
 // actually running natively, so the web version stays small.
-import { busyDaysFromSpans } from './lib/icsImport.js';
 
 const cap = typeof window !== 'undefined' ? window.Capacitor : null;
 export const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
@@ -18,27 +17,42 @@ function fail(message, code) {
   return e;
 }
 
-/* ---------- Calendar: busy times only ---------- */
+/* ---------- Calendar: busy times, and titles shown only on this phone ---------- */
 
-/**
- * Asks the phone for busy times between two dates and sorts them into days.
- * The native side only ever returns start and end times: no titles, places,
- * people or notes exist anywhere in what comes back.
- */
-export async function readPhoneCalendar(from, to) {
+async function calendarPlugin() {
   if (!isNative) throw fail('Calendar import is coming soon.', 'gt/not-native');
   const { BusyCalendar } = await import('busy-calendar');
   const access = await BusyCalendar.requestAccess();
   if (!access || !access.granted) {
     throw fail('Calendar access is switched off for The Get Together. You can allow it in your phone\'s Settings, then try again.', 'gt/calendar-denied');
   }
-  const result = await BusyCalendar.busyTimes({ from, to });
+  return BusyCalendar;
+}
+
+/**
+ * Reads the phone's events between two dates, and its list of calendars.
+ * Returns { spans: [{ start, end, allDay, title, calId }], calendars: [{ id, name, kind, source }] }.
+ * Titles stay in memory on this phone, to show the person what a day is.
+ * Only "busy" for a day is ever saved.
+ */
+export async function readPhoneCalendar(from, to) {
+  const BusyCalendar = await calendarPlugin();
+  const [result, cals] = await Promise.all([
+    BusyCalendar.busyTimes({ from, to }),
+    BusyCalendar.calendars ? BusyCalendar.calendars().catch(() => ({ calendars: [] })) : { calendars: [] },
+  ]);
   const spans = [];
   for (const row of (result && result.spans) || []) {
     const start = parseLocal(row.s); const end = parseLocal(row.e);
-    if (start && end) spans.push({ start, end, allDay: !!row.a });
+    if (start && end) spans.push({ start, end, allDay: !!row.a, title: row.t || '', calId: row.k || '' });
   }
-  return busyDaysFromSpans(spans, { from, to });
+  return { spans, calendars: (cals && cals.calendars) || [] };
+}
+
+/** What the phone calendar has on one day (for "What's on" in My dates). */
+export async function readPhoneDay(ymd) {
+  const { spans, calendars } = await readPhoneCalendar(ymd, ymd);
+  return { spans, calendars };
 }
 
 /** 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:mm' as a local time. */

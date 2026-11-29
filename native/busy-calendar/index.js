@@ -3,12 +3,16 @@
 //   BusyCalendar.checkAccess()    -> { granted: boolean }
 //   BusyCalendar.requestAccess()  -> { granted: boolean }   (shows the phone's own permission prompt)
 //   BusyCalendar.busyTimes({ from: 'YYYY-MM-DD', to: 'YYYY-MM-DD' })
-//        -> { spans: [{ s, e, a }] }
+//        -> { spans: [{ s, e, a, t, k }] }
 //           a = true  : an all-day event, s and e are dates ('YYYY-MM-DD', e is the day after it ends)
 //           a = false : a timed event, s and e are local times ('YYYY-MM-DDTHH:mm')
+//           t = the event's title, k = the id of its calendar
+//   BusyCalendar.calendars() -> { calendars: [{ id, name, kind, source }] }
+//           kind: 'own' | 'birthdays' | 'holidays' | 'subscribed'
 //
-// That is everything the native code ever returns. It does not ask the phone
-// for titles, places, people or notes, so they never reach the app.
+// Titles are only ever shown to the person on their own phone, so they can see
+// what a busy day is. The app never saves or uploads them. It never asks the
+// phone for places, people or notes.
 import { registerPlugin } from '@capacitor/core';
 
 export const BusyCalendar = registerPlugin('BusyCalendar', {
@@ -17,5 +21,6 @@ export const BusyCalendar = registerPlugin('BusyCalendar', {
     checkAccess: async () => ({ granted: false }),
     requestAccess: async () => ({ granted: false }),
     busyTimes: async () => ({ spans: [] }),
+    calendars: async () => ({ calendars: [] }),
   }),
 });

@@ -370,3 +370,10 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Social apps must publish child safety (CSAE) standards: added a "Child safety standards" section to the privacy page (https://the-get-together-74db2.web.app/privacy#child-safety) with zero tolerance, invite-only groups, how to report, review and reporting to the NCA / IWF, and Mark as the contact.
 - In-app reporting: Give feedback has a new topic, "Report a safety concern" (topic 'safety', allowed by the rules; rules test added).
 - Advertising ID declared No, and the Android manifest removes com.google.android.gms.permission.AD_ID in case a library adds it.
+
+## Calendar import: check what each day is (v1.12.20)
+- Mark imported his phone calendar and most days went busy, with no way to see why. The native plugin now also reads each event's title and calendar, and lists the phone's calendars. Titles are only ever held in memory and shown on the person's own phone; only Busy or Free per day is saved, as before. Privacy page, iPhone permission text and plugin comments updated to say exactly that. (Play data safety unchanged: titles are processed on the device, not collected.)
+- Import sheet: choose which calendars count (birthdays, holidays and subscribed calendars start off), then "Check the days" lists every day with its events and a tick box, so reminders can be left out.
+- My dates (store apps): a "What's on" button. While on, tapping a day opens a sheet with that day's phone calendar events and buttons to mark it, instead of painting.
+- Others' dates still never show reasons: the brief's rule (never store or show reasons) stands. You only ever see your own events, on your own phone.
+- Shared logic in src/lib/phoneCalendar.js with unit tests. Android build held back until Google's first open testing review is approved, so the review isn't restarted; the iPhone build goes to TestFlight now.

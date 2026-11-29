@@ -2,11 +2,13 @@ import Foundation
 import Capacitor
 import EventKit
 
-/// Reads busy times from the phone's calendar, and nothing else.
+/// Reads busy times from the phone's calendar.
 ///
-/// The only fields ever read from an event are its start, its end, whether it
-/// is all-day, whether it is marked "free", and whether it was cancelled.
-/// Titles, locations, notes, attendees and links are never touched.
+/// Fields read from an event: start, end, all-day, "free", cancelled, its title
+/// and which calendar it is in. The title and calendar are only ever shown to
+/// the person on their own phone (so they can check what a busy day is) and
+/// are never saved or uploaded by the app. Locations, notes, attendees and links
+/// are never touched.
 @objc(BusyCalendarPlugin)
 public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "BusyCalendarPlugin"
@@ -14,7 +16,8 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "checkAccess", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestAccess", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "busyTimes", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "busyTimes", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "calendars", returnType: CAPPluginReturnPromise)
     ]
 
     private let store = EKEventStore()
@@ -45,6 +48,24 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["granted": granted])
             }
         }
+    }
+
+    /// The phone's calendars, so the person can choose which ones count.
+    @objc func calendars(_ call: CAPPluginCall) {
+        guard hasAccess() else {
+            call.reject("Calendar access has not been allowed.")
+            return
+        }
+        var list: [[String: Any]] = []
+        for cal in store.calendars(for: .event) {
+            var kind = "own"
+            if cal.type == .birthday { kind = "birthdays" }
+            else if cal.type == .subscription { kind = "subscribed" }
+            let name = cal.title.lowercased()
+            if name.contains("holiday") { kind = "holidays" }
+            list.append(["id": cal.calendarIdentifier, "name": cal.title, "kind": kind, "source": cal.source?.title ?? ""])
+        }
+        call.resolve(["calendars": list])
     }
 
     @objc func busyTimes(_ call: CAPPluginCall) {
@@ -82,12 +103,14 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
                     if event.availability == .free { continue }
                     if event.status == .canceled { continue }
                     guard let start = event.startDate, let end = event.endDate else { continue }
+                    let title = event.title ?? ""
+                    let calId = event.calendar?.calendarIdentifier ?? ""
                     if event.isAllDay {
                         let lastDay = calendar.startOfDay(for: end)
                         let dayAfter = calendar.date(byAdding: .day, value: 1, to: lastDay) ?? end
-                        spans.append(["s": dayFormat.string(from: start), "e": dayFormat.string(from: dayAfter), "a": true])
+                        spans.append(["s": dayFormat.string(from: start), "e": dayFormat.string(from: dayAfter), "a": true, "t": title, "k": calId])
                     } else {
-                        spans.append(["s": timeFormat.string(from: start), "e": timeFormat.string(from: end), "a": false])
+                        spans.append(["s": timeFormat.string(from: start), "e": timeFormat.string(from: end), "a": false, "t": title, "k": calId])
                     }
                 }
                 cursor = next

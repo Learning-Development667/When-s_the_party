@@ -25,7 +25,7 @@ export function Privacy() {
         </ul>
 
         <h2>Importing from your own calendar</h2>
-        <p>In the App Store and Google Play apps you can choose to import busy days from your phone's calendar (on the website this is coming soon). It only happens if you ask for it and allow it on your phone. The app only asks your phone when you are busy, and saves those days as Busy in your dates, like days you mark yourself. It never reads, stores or shows what your events are: no titles, places, people, notes or links. You can change or clear the imported days at any time.</p>
+        <p>In the App Store and Google Play apps you can choose to import busy days from your phone's calendar (on the website this is coming soon). It only happens if you ask for it and allow it on your phone. The app reads your events' times, titles and which calendar they're in, only so it can show you, on your own phone, what each day is before you import it and when you tap What's on. Only Busy or Free for each day is saved, like days you mark yourself. Event titles, places, people, notes and links are never saved, uploaded or shown to anyone else. You choose which calendars count, and you can change or clear the imported days at any time.</p>
 
         <h2>Who can see it</h2>
         <ul>

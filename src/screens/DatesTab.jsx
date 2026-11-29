@@ -13,8 +13,9 @@ import {
   activeFilterCount, applyBrush, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
-import { statusesFromImport } from '../lib/icsImport.js';
-import { isNative, readPhoneCalendar } from '../native.js';
+import { statusesFromImport, busyDaysFromSpans } from '../lib/icsImport.js';
+import { defaultCalendarChoice, spansInCalendars, eventsByDay, countByCalendar } from '../lib/phoneCalendar.js';
+import { isNative, readPhoneCalendar, readPhoneDay } from '../native.js';
 import { navigate } from '../router.js';
 import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 
@@ -262,6 +263,8 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const [found, setFound] = useState(null);
   const [error, setError] = useState('');
   const [use, setUse] = useState({ allDay: true, evening: true, daytime: true });
+  const [on, setOn] = useState({});
+  const [skip, setSkip] = useState({});
   const [busy, run] = useAction();
 
   if (!isNative) {
@@ -283,18 +286,29 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
 
   const read = () => run(async () => {
     setError(''); setFound(null);
-    // Only lists of dates come back. The app never asks the phone what the events are.
-    setFound(await readPhoneCalendar(today, last));
+    const got = await readPhoneCalendar(today, last);
+    setOn(defaultCalendarChoice(got.calendars));
+    setFound(got);
   }, (err) => setError((err && err.userMessage) || 'We couldn\'t read your calendar. Please try again.'));
-  const statuses = found ? statusesFromImport(found, use) : {};
+
+  // Everything below is worked out on this phone from the events in memory.
+  const spans = found ? spansInCalendars(found.spans, on) : [];
+  const days = found ? busyDaysFromSpans(spans, { from: today, to: last }) : null;
+  const whatsOn = found ? eventsByDay(spans, { from: today, to: last }) : {};
+  const all = days ? statusesFromImport(days, use) : {};
+  const statuses = Object.fromEntries(Object.entries(all).filter(([d]) => !skip[d]));
+  const freshDays = Object.keys(all).filter((d) => statusOn(draft, d, { own: true }) === 'f').sort();
   const fresh = Object.keys(statuses).filter((d) => statusOn(draft, d, { own: true }) === 'f').length;
-  const total = found ? found.allDay.length + found.evening.length + found.daytime.length : 0;
+  const total = days ? days.allDay.length + days.evening.length + days.daytime.length : 0;
+  const counts = found ? countByCalendar(found.spans) : {};
+  const calName = Object.fromEntries(((found && found.calendars) || []).map((c) => [c.id, c.name]));
   const row = (key, label, hint, n) => (
     <label class="list-item">
       <span class="grow"><span class="label">{label} <span class="muted">({n})</span></span><span class="sub" style={{ display: 'block' }}>{hint}</span></span>
       <Switch checked={use[key]} disabled={!n} onChange={(v) => setUse({ ...use, [key]: v })} label={label} />
     </label>
   );
+  const KIND = { birthdays: 'Birthdays', holidays: 'Holidays', subscribed: 'Subscribed calendar', own: '' };
   return (
     <Sheet title="Import from your calendar" onClose={onClose}
       footer={found && total > 0 ? (close) => (
@@ -304,25 +318,108 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
       ) : null}>
       <div class="stack lg">
         <p class="notice">
-          <strong>Only "busy" comes across.</strong> The app asks your phone when you're busy over the next 12 months, and nothing else. It never sees what your events are: no titles, places, people or notes. Nothing is uploaded from your calendar.
+          <strong>Only "busy" is saved.</strong> The app reads your phone's calendar over the next 12 months so you can check what each day is, right here on your phone. What your events are (titles and times) is never saved or uploaded, and nobody else ever sees it.
         </p>
         {!found && (
           <button class="btn primary block" disabled={busy} onClick={read}><Icon name="calendar" size={18} /> {busy ? 'Reading…' : 'Read my calendar'}</button>
         )}
-        {!found && <p class="small muted">Your phone will ask you to allow this the first time. It covers every calendar on this phone, such as iCloud, Google or Outlook.</p>}
+        {!found && <p class="small muted">Your phone will ask you to allow this the first time. You choose which calendars count on the next step.</p>}
         {error && <p class="error-text" role="alert">{error}</p>}
-        {found && total === 0 && <p class="notice warn" role="status">Your calendar has nothing in the next 12 months.</p>}
-        {found && total > 0 && (
-          <div class="stack" role="status">
-            <p><strong>{total} {total === 1 ? 'day has' : 'days have'} something on</strong> in the next 12 months. Choose what to bring in:</p>
+        {found && found.calendars.length > 0 && (
+          <div class="stack">
+            <p class="label">Which calendars count?</p>
             <div class="list">
-              {row('allDay', 'All-day events', 'Marked as Busy', found.allDay.length)}
-              {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', found.evening.length)}
-              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as PM free', found.daytime.length)}
+              {found.calendars.filter((c) => counts[c.id]).map((c) => (
+                <label class="list-item" key={c.id}>
+                  <span class="grow"><span class="label">{c.name || 'Calendar'} <span class="muted">({counts[c.id]})</span></span>
+                    <span class="sub" style={{ display: 'block' }}>{[KIND[c.kind], c.source].filter(Boolean).join(' · ')}</span></span>
+                  <Switch checked={on[c.id] !== false} onChange={(v) => setOn({ ...on, [c.id]: v })} label={c.name || 'Calendar'} />
+                </label>
+              ))}
             </div>
-            <p class="small muted">Days you've already marked yourself are left as they are. You can import again whenever your calendar changes.</p>
+            <p class="small muted">Birthdays, holidays and subscribed calendars start switched off, as they're usually not things that stop you going out.</p>
           </div>
         )}
+        {found && total === 0 && <p class="notice warn" role="status">Nothing to bring in from the calendars you've chosen.</p>}
+        {found && total > 0 && (
+          <div class="stack" role="status">
+            <p><strong>{total} {total === 1 ? 'day has' : 'days have'} something on.</strong> Choose what to bring in:</p>
+            <div class="list">
+              {row('allDay', 'All-day events', 'Marked as Busy', days.allDay.length)}
+              {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', days.evening.length)}
+              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as PM free', days.daytime.length)}
+            </div>
+            {freshDays.length > 0 && (
+              <details class="import-review">
+                <summary>Check the days ({fresh} of {freshDays.length} ticked)</summary>
+                <p class="small muted">Untick anything that isn't really busy, such as a reminder.</p>
+                <ul class="import-days">
+                  {freshDays.map((d) => (
+                    <li key={d}>
+                      <label class="row" style={{ gap: '10px', alignItems: 'flex-start' }}>
+                        <input type="checkbox" checked={!skip[d]} onChange={(e) => setSkip({ ...skip, [d]: !e.currentTarget.checked })} style={{ marginTop: '3px', width: '20px', height: '20px' }} />
+                        <span class="grow"><strong>{fmtDay(d)}</strong> <span class="muted small">{all[d] === 'e' ? 'PM free' : 'Busy'}</span>
+                          {(whatsOn[d] || []).map((ev, i) => (
+                            <span class="sub" key={i} style={{ display: 'block' }}>{ev.time}: {ev.title}{calName[ev.calId] ? ` (${calName[ev.calId]})` : ''}</span>
+                          ))}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            <p class="small muted">Days you've already marked yourself are left as they are. You can import again whenever your calendar changes, and tap What's on in My dates to see any day's events.</p>
+          </div>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+/**
+ * "What's on": what the phone calendar has on one day, shown only on this phone,
+ * with buttons to mark the day. Used in My dates in the store apps.
+ */
+export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
+  const [state, setState] = useState({ loading: true });
+  useEffect(() => {
+    let gone = false;
+    readPhoneDay(ymd).then(({ spans, calendars }) => {
+      if (gone) return;
+      const names = Object.fromEntries(calendars.map((c) => [c.id, c.name]));
+      const list = (eventsByDay(spans, { from: ymd, to: ymd })[ymd] || []).map((e) => ({ ...e, cal: names[e.calId] || '' }));
+      setState({ list });
+    }).catch((err) => { if (!gone) setState({ error: (err && err.userMessage) || 'We couldn\'t read your calendar.' }); });
+    return () => { gone = true; };
+  }, [ymd]);
+  return (
+    <Sheet title={fmtDay(ymd, { weekday: 'long', month: 'long' })} onClose={onClose}>
+      <div class="stack lg">
+        <p>Marked as <strong>{current === 'f' ? 'Free' : STATUS_LABEL[current] || 'Free'}</strong></p>
+        <div class="stack">
+          <p class="label">In your phone calendar</p>
+          {state.loading && <p class="muted">Looking…</p>}
+          {state.error && <p class="error-text" role="alert">{state.error}</p>}
+          {state.list && state.list.length === 0 && <p class="muted">Nothing on this day.</p>}
+          {state.list && state.list.length > 0 && (
+            <ul class="list">
+              {state.list.map((e, i) => (
+                <li class="list-item" key={i}><span class="grow"><span class="label">{e.title}</span>
+                  <span class="sub" style={{ display: 'block' }}>{[e.time, e.cal].filter(Boolean).join(' · ')}</span></span></li>
+              ))}
+            </ul>
+          )}
+          <p class="small muted">Only you can see this, on this phone. It's never saved or shared.</p>
+        </div>
+        <div class="stack">
+          <p class="label">Mark this day as</p>
+          <div class="chips" role="group" aria-label="Mark this day as">
+            {brushesFor(way).map(([id, label]) => (
+              <button key={id} type="button" class="chip" aria-pressed={(id === 'clear' ? 'f' : id) === current} onClick={() => { haptic(10); onMark(id); onClose(); }}>{label}</button>
+            ))}
+          </div>
+        </div>
       </div>
     </Sheet>
   );

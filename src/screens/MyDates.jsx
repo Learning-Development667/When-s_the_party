@@ -24,7 +24,7 @@ import {
 import { haptic, reducedMotion } from '../lib/util.js';
 import { isNative } from '../native.js';
 import { back } from '../router.js';
-import { brushesFor, ImportSheet, RangeSheet, RepeatSheet, SAVE_TEXT } from './DatesTab.jsx';
+import { brushesFor, DayCheckSheet, ImportSheet, RangeSheet, RepeatSheet, SAVE_TEXT } from './DatesTab.jsx';
 
 const EMPTY = { days: {}, repeat: {}, auto: {} };
 const pendingKey = (uid) => `gt.pendingDates.${uid}`;
@@ -178,7 +178,13 @@ function MyDatesEditor({ remote }) {
     setDraft(setMarkingMode(draft, next));
     setBrush(next === 'free' ? 'clear' : 'b');
   };
-  const onDay = (ymd) => { haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true })); };
+  // "What's on" (store apps): tapping a day shows what the phone calendar has on it, instead of marking it.
+  const [checking, setChecking] = useState(false);
+  const [checkDay, setCheckDay] = useState(null);
+  const onDay = (ymd) => {
+    if (checking) { haptic(6); setCheckDay(ymd); return; }
+    haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true }));
+  };
   const onRange = (days) => {
     if (!days.length) return;
     let next = draft;
@@ -240,6 +246,11 @@ function MyDatesEditor({ remote }) {
               <button class="btn sm" disabled={!canUndo} onClick={undo}><Icon name="back" size={16} /> Undo</button>
               <button class="btn sm" onClick={() => setSheet('repeat')}><Icon name="repeat" size={16} /> Repeat</button>
               <button class="btn sm" onClick={() => setSheet('range')}><Icon name="calendar" size={16} /> Range</button>
+              {isNative && (
+                <button class="btn sm" aria-pressed={checking} onClick={() => { setChecking(!checking); haptic(6); toast(checking ? 'Back to marking days.' : 'Tap any day to see what\'s on in your phone calendar.'); }}>
+                  <Icon name="eye" size={16} /> What's on
+                </button>
+              )}
               <button class="btn sm" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}>
                 <Icon name="download" size={16} /> Import {!isNative && <span class="tag sun soon">Soon</span>}
               </button>
@@ -249,6 +260,11 @@ function MyDatesEditor({ remote }) {
         </div>
       </div>
 
+      {checkDay && (
+        <DayCheckSheet ymd={checkDay} current={statusOn(draft, checkDay, { own: true })} way={way}
+          onMark={(id) => setDraft(applyBrush(draft, checkDay, id))}
+          onClose={() => setCheckDay(null)} />
+      )}
       {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} way={way} onClose={() => setSheet(null)} />}
       {sheet === 'range' && (
         <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush} way={way}

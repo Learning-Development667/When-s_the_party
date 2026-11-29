@@ -1,0 +1,62 @@
+# Keeps the Android build on the newest stable tools (Android SDK, Android
+# Gradle plugin, Gradle, Google services plugin, Java LTS). Every Monday, and on
+# demand: finds the newest versions, updates the project, builds the app, and
+# only if it builds, saves the update to main (with a version bump). If the
+# newest tools don't build yet, nothing changes and this run shows why.
+name: Android tools up to date
+
+on:
+  schedule:
+    - cron: '23 5 * * 1'   # Mondays 05:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-latest
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Find the newest versions
+        id: latest
+        run: node scripts/store/android-latest.mjs --apply | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Java version to use
+        if: steps.latest.outputs.changed == 'true'
+        id: java
+        run: |
+          echo "v=$(grep -oE 'java-version: [0-9]+' .github/workflows/native.yml | head -n1 | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        if: steps.latest.outputs.changed == 'true'
+        with:
+          distribution: temurin
+          java-version: ${{ steps.java.outputs.v }}
+      - name: Build the app with the new tools
+        if: steps.latest.outputs.changed == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          npm ci
+          npm run native:config
+          npm run build:native
+          cd android && ./gradlew assembleDebug bundleRelease --no-daemon --stacktrace
+      - name: Save the update
+        if: steps.latest.outputs.changed == 'true'
+        run: |
+          npm version patch --no-git-tag-version > /dev/null
+          V=$(node -p "require('./package.json').version")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/build.gradle android/variables.gradle android/gradle/wrapper/gradle-wrapper.properties .github/workflows package.json package-lock.json
+          git commit -m "Android tools to the newest versions (v$V)"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done
+          echo "Saved as v$V." | tee -a "$GITHUB_STEP_SUMMARY"

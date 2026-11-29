@@ -287,5 +287,4 @@ html { scroll-padding-top: calc(130px + var(--safe-t)); scroll-padding-bottom: c
 /* Held sideways (or on the iPhone Duo), the camera sits at the left or right edge: keep content clear of it. */
 .topbar { padding-left: calc(12px + var(--safe-l)); padding-right: calc(12px + var(--safe-r)); }
 .page { padding-left: calc(16px + var(--safe-l)); padding-right: calc(16px + var(--safe-r)); }
-.dock { padding-left: calc(12px + var(--safe-l)); padding-right: calc(12px + var(--safe-r)); }
 img, video, canvas { max-width: 100%; }

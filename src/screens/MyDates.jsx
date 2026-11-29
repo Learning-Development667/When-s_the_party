@@ -238,26 +238,26 @@ function MyDatesEditor({ remote }) {
 
       <div class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
         <div class="dock-inner">
-          <div class="brushes" role="group" aria-label="Choose what tapping a day does">
-            <button class="brush look" aria-pressed={brush === 'look'} aria-label="Look: tap a day to see what's on and change it" onClick={() => { setBrush('look'); haptic(6); }}>
-              <Icon name="eye" size={20} />Look
+          <div class="brushes" role="radiogroup" aria-label="Choose what tapping a day does">
+            <button class="brush look" role="radio" aria-checked={brush === 'look'} aria-label="Look: tap a day to see what's on and change it" onClick={() => { setBrush('look'); haptic(6); }}>
+              <Icon name="eye" size={17} /><span>Look</span>
             </button>
             {brushesFor(way).map(([id, label, full]) => (
-              <button key={id} class="brush" aria-pressed={brush === id} aria-label={`${label}: ${full}`} onClick={() => { setBrush(id); haptic(6); }}>
-                <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" />{label}
+              <button key={id} class="brush" role="radio" aria-checked={brush === id} aria-label={`${label}: ${full}`} onClick={() => { setBrush(id); haptic(6); }}>
+                <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" /><span>{label}</span>
               </button>
             ))}
           </div>
           <div class="dock-row">
             <span class="dock-tools">
-              <button class="btn sm" disabled={!canUndo} onClick={undo}><Icon name="back" size={16} /> Undo</button>
-              <button class="btn sm" onClick={() => setSheet('repeat')}><Icon name="repeat" size={16} /> Repeat</button>
-              <button class="btn sm" onClick={() => setSheet('range')}><Icon name="calendar" size={16} /> Range</button>
-              <button class="btn sm" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}>
-                <Icon name="download" size={16} /> Import {!isNative && <span class="tag sun soon">Soon</span>}
+              <button class="tool" disabled={!canUndo} onClick={undo}><Icon name="undo" size={19} /><span>Undo</span></button>
+              <button class="tool" onClick={() => setSheet('repeat')}><Icon name="repeat" size={19} /><span>Repeat</span></button>
+              <button class="tool" onClick={() => setSheet('range')}><Icon name="calendar" size={19} /><span>Range</span></button>
+              <button class="tool" onClick={() => setSheet('import')} aria-label={isNative ? 'Import busy days from my calendar' : 'Import busy days from my calendar. Coming soon'}>
+                <Icon name="download" size={19} /><span>Import</span>{!isNative && <i class="soon-dot" aria-hidden="true" />}
               </button>
             </span>
-            <button class="btn sm primary" onClick={done}><Icon name="check" size={16} /> Done</button>
+            <button class="done-btn" onClick={done}><Icon name="check" size={18} /> Done</button>
           </div>
         </div>
       </div>

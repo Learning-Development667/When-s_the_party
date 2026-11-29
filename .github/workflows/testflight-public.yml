@@ -1,0 +1,35 @@
+# Sends an iPhone build that's already in App Store Connect to the Public
+# TestFlight group and Beta App Review. "iPhone to TestFlight" does this by
+# itself for every new build; this is for doing it again by hand.
+name: TestFlight Public group
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'App version, e.g. 1.12.20'
+        required: true
+      build:
+        description: 'Build number, e.g. 103'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Send to the Public TestFlight group
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_PRIVATE_KEY: ${{ secrets.APP_STORE_PRIVATE_KEY }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ inputs.build }}
+        run: node scripts/store/testflight-distribute.mjs

@@ -377,3 +377,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - My dates (store apps): a "What's on" button. While on, tapping a day opens a sheet with that day's phone calendar events and buttons to mark it, instead of painting.
 - Others' dates still never show reasons: the brief's rule (never store or show reasons) stands. You only ever see your own events, on your own phone.
 - Shared logic in src/lib/phoneCalendar.js with unit tests. Android build held back until Google's first open testing review is approved, so the review isn't restarted; the iPhone build goes to TestFlight now.
+
+## TestFlight Public group is automatic (v1.12.21)
+- Mark asked for new iPhone builds to reach the public TestFlight link without clicking. ios-release.yml now has a second job (on Linux, cheaper while it waits) running scripts/store/testflight-distribute.mjs: it waits for Apple to finish processing the build, sets "What to Test" (en-GB), adds it to the external group "Public" and submits it for Beta App Review. If Apple won't take it for review yet (for example another build is waiting), it says so in the run summary rather than failing.
+- testflight-public.yml does the same by hand for a build that's already uploaded (inputs: version and build number).

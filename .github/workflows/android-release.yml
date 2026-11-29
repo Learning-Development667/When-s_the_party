@@ -14,6 +14,12 @@ on:
         description: 'Google Play track: open (open testing, anyone can join from the Play Store), internal, closed or production'
         default: open
         required: true
+  # The daily release (daily-release.yml) calls this once a day when there are changes.
+  workflow_call:
+    inputs:
+      track:
+        type: string
+        default: open
 
 permissions:
   contents: read

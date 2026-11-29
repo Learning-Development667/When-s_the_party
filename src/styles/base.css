@@ -20,6 +20,7 @@
   --font: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
   --display: "Archivo Black", "Poppins", system-ui, sans-serif;
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
   --ease: cubic-bezier(.2,.9,.3,1); --spring: cubic-bezier(.2,1.3,.4,1);
   color-scheme: light;
 }
@@ -282,3 +283,9 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .input:focus-visible, .select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* Keep the focused day clear of the sticky bars and the bottom marking bar (WCAG 2.4.11). */
 html { scroll-padding-top: calc(130px + var(--safe-t)); scroll-padding-bottom: calc(190px + var(--safe-b)); }
+
+/* Held sideways (or on the iPhone Duo), the camera sits at the left or right edge: keep content clear of it. */
+.topbar { padding-left: calc(12px + var(--safe-l)); padding-right: calc(12px + var(--safe-r)); }
+.page { padding-left: calc(16px + var(--safe-l)); padding-right: calc(16px + var(--safe-r)); }
+.dock { padding-left: calc(12px + var(--safe-l)); padding-right: calc(12px + var(--safe-r)); }
+img, video, canvas { max-width: 100%; }

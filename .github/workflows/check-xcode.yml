@@ -1,0 +1,15 @@
+# Quick check that the Xcode 27 build machine is available (no build, no release).
+name: Check Xcode 27
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  xcode:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - run: sudo xcode-select -s /Applications/Xcode_27.1.app && xcodebuild -version && xcrun simctl list devicetypes | grep -i duo || true

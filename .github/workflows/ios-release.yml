@@ -9,6 +9,8 @@ name: iPhone to TestFlight
 
 on:
   workflow_dispatch:
+  # The daily release (daily-release.yml) calls this once a day when there are changes.
+  workflow_call:
 
 permissions:
   contents: read
@@ -22,7 +24,9 @@ env:
 
 jobs:
   testflight:
-    runs-on: macos-latest
+    # Xcode 27.1 or later: older Xcode builds show letterboxed (black borders) on the
+    # iPhone Duo's inner screen, which no CSS can fix. Never go back to an older Xcode.
+    runs-on: xcode-27
     timeout-minutes: 60
     outputs:
       version: ${{ steps.numbers.outputs.version }}
@@ -99,15 +103,16 @@ jobs:
         env:
           PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Choose Xcode 27.1
+        run: sudo xcode-select -s /Applications/Xcode_27.1.app && xcodebuild -version
 
       - name: Build for the App Store (archive)
         id: numbers
         run: |
           set -o pipefail
           VERSION=$(node -p "require('./package.json').version")
-          BUILD=$(( ${{ github.run_number }} + 100 ))
+          # Always bigger than the last one, however this workflow was started (UTC date and time, e.g. 2611291815).
+          BUILD=$(date -u +%y%m%d%H%M)
           echo "Version $VERSION, build $BUILD"
           echo "APP_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APP_BUILD=$BUILD" >> "$GITHUB_ENV"

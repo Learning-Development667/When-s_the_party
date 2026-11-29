@@ -16,6 +16,27 @@ const MIN_SPLASH_MS = calm ? 0 : firstOfVersion ? 2800 : 700;
 const splash = document.getElementById('gt-splash');
 const root = document.getElementById('app');
 
+// iPhones don't enlarge text set in pixels inside a web page or the store app, so
+// read the person's Text Size setting (WebKit sizes -apple-system-body from it,
+// 17px as standard) and scale the page's text to match. Capped, so the calendar
+// grid still fits. Elsewhere this does nothing.
+function applyTextSize() {
+  try {
+    if (!(window.CSS && CSS.supports('font', '-apple-system-body'))) return;
+    const probe = document.createElement('span');
+    probe.style.cssText = 'font: -apple-system-body; position: absolute; visibility: hidden; -webkit-text-size-adjust: none';
+    probe.textContent = 'x';
+    document.body.append(probe);
+    const scale = Math.min(1.35, Math.max(1, (parseFloat(getComputedStyle(probe).fontSize) || 17) / 17));
+    probe.remove();
+    const root = document.documentElement;
+    root.style.webkitTextSizeAdjust = `${Math.round(scale * 100)}%`;
+    root.classList.toggle('text-big', scale >= 1.2);
+  } catch { /* leave text as it is */ }
+}
+applyTextSize();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) applyTextSize(); });
+
 function hideSplash() {
   if (!splash || splash.dataset.done) return;
   splash.dataset.done = '1';

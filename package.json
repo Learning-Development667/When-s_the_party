@@ -1,6 +1,6 @@
 {
   "name": "the-get-together",
-  "version": "1.12.33",
+  "version": "1.12.34",
   "private": true,
   "description": "The Get Together: a shared availability calendar PWA by Mark 1 Apps Ltd.",
   "type": "module",

@@ -143,7 +143,8 @@ function JoinCalendar({ onClose }) {
 /** A little calendar page with marked days, in the brand colours. */
 function MyDatesArt() {
   const M = '#22E1A5'; const P = '#FF3D8B'; const S = '#FFC531'; const L = '#EDE6FA';
-  const days = [L, M, M, P, M, P, M, M, S, M, P, M];
+  // Each day: its colour, the colour it changes to, and when (seconds), so they change one at a time.
+  const days = [[L, M, 0.4], [M, P, 3.1], [M, S, 6.2], [P, M, 1.6], [M, P, 8.4], [P, M, 4.5], [M, M, 0], [M, P, 9.9], [S, M, 2.4], [M, L, 7.3], [P, M, 5.4], [M, S, 10.8]];
   return (
     <svg class="md-icon" viewBox="0 0 56 56" aria-hidden="true">
       <defs>
@@ -154,9 +155,10 @@ function MyDatesArt() {
       <path d="M2 18V18a14 14 0 0 1 14-14h24a14 14 0 0 1 14 14v0H2z" fill="url(#mdHead)" />
       <rect x="15" y="1" width="4" height="9" rx="2" fill="#FFC531" />
       <rect x="37" y="1" width="4" height="9" rx="2" fill="#FFC531" />
-      {days.map((c, i) => (
-        <rect key={i} x={8 + (i % 4) * 10.5} y={22 + Math.floor(i / 4) * 10.5} width="8" height="8" rx="2.5" fill={i === 6 ? 'url(#mdSplit)' : c} />
-      ))}
+      {days.map(([c0, c1, d], i) => (i === 6
+        ? <rect key={i} x={8 + (i % 4) * 10.5} y={22 + Math.floor(i / 4) * 10.5} width="8" height="8" rx="2.5" fill="url(#mdSplit)" />
+        : <rect key={i} class="md-d" style={{ '--c0': c0, '--c1': c1, animationDelay: `${d}s`, fill: c0 }}
+          x={8 + (i % 4) * 10.5} y={22 + Math.floor(i / 4) * 10.5} width="8" height="8" rx="2.5" />))}
     </svg>
   );
 }

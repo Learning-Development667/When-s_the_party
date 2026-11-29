@@ -404,3 +404,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - F1 race weekends are off by default and listed last as "Optional" in Show on calendar and Settings (added for a tester who works in F1). Existing people keep whatever they had. Other optional calendars (a football team's fixtures, for example) can follow the same pattern.
 - Plain language: "Nominate" is now "Suggest" (Suggest a party, Suggest it and vote, Suggested by), "Layers" is "Show on calendar" (the button reads "Show").
 - Pink only means Busy (and the TOGETHER wordmark). Actions, parties and highlights use purple to violet-blue: --grad and --grad-text, Done, Feedback, confirmed parties, party rings, badges, chosen backgrounds and tour dots. BRAND.md updated. Calendar backgrounds people choose are untouched.
+
+## Simpler, batch B (v1.12.39): the home page
+- One "What's next" card at the top: the single thing to do now (vote on a party you haven't answered, else add your dates, else invite your group, else pick a date), with a button that goes straight there, and three steps that tick themselves off. It disappears when there's nothing to do. Invite opens the group with the invite panel already open (?invite=1). Members are counted with a Firestore count query (one read).
+- The welcome tour no longer opens by itself (the steps replace it); it can still be replayed from Settings.
+- "My Get Together" and "Calendars I've joined" are one "My groups" list (yours first, tagged Yours), with Start a group and Join a group buttons underneath. "Calendar" is "group" on the home page and its sheets.
+- The Next party card only shows when a party is booked, and the countdown no longer ticks seconds (it updates every 30 seconds).

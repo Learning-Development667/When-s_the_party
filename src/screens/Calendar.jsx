@@ -23,7 +23,8 @@ export function CalendarScreen({ calId }) {
     if (['dates', 'parties', 'people'].includes(asked)) return asked;
     try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; }
   });
-  const [sheet, setSheet] = useState(null);
+  // ?invite=1 (from "What's next") opens the invite panel straight away.
+  const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('invite') ? 'invite' : null));
   const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);
   const setTab = (t) => { setTabState(t); try { sessionStorage.setItem(tabKey(calId), t); } catch { /* ignore */ } };

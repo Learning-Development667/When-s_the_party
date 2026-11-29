@@ -11,6 +11,9 @@ import { haptic, plural } from '../lib/util.js';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { AppFooter } from '../ui/footer.jsx';
 import { myInvites, acceptInvite, declineInvite } from '../store/directInvites.js';
+import { collection, doc, getCountFromServer, onSnapshot } from 'firebase/firestore';
+import { db } from '../firebase.js';
+import { hasAnyDates } from '../lib/scoring.js';
 
 /** The next confirmed party across all my calendars. */
 function nextParty(all) {
@@ -31,16 +34,9 @@ function nextParty(all) {
 
 function Countdown({ next }) {
   const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
-  if (!next) {
-    return (
-      <div class="countdown quiet">
-        <span class="kicker">Next party</span>
-        <h2>Nothing in the diary yet</h2>
-        <p class="muted">Open a calendar, find a date that glows and suggest a party.</p>
-      </div>
-    );
-  }
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 30000); return () => clearInterval(t); }, []);
+  // With no party booked, "What's next" says what to do instead.
+  if (!next) return null;
   const { party, cal, start } = next;
   const c = countdownParts(start);
   return (
@@ -53,7 +49,6 @@ function Countdown({ next }) {
           <div class="count-unit"><b>{c.days}</b><span>{c.days === 1 ? 'day' : 'days'}</span></div>
           <div class="count-unit"><b>{c.hours}</b><span>hrs</span></div>
           <div class="count-unit"><b>{c.minutes}</b><span>min</span></div>
-          <div class="count-unit"><b>{c.seconds}</b><span>sec</span></div>
         </div>
       )}
     </a>
@@ -99,7 +94,7 @@ function AddCalendar({ onClose }) {
     });
   };
   return (
-    <Sheet title="Add another calendar" onClose={onClose}>
+    <Sheet title="Start a group" onClose={onClose}>
       <form class="stack lg" onSubmit={submit}>
         <p class="muted">Most people only need their own Get Together. Add another if you run a second group: family, the football lot, the old school gang.</p>
         <div class="field">
@@ -109,7 +104,7 @@ function AddCalendar({ onClose }) {
           <span class="hint">You've created {owned} of your {MAX_OWNED} calendars. You can join as many as you like.</span>
         </div>
         {full && <p class="notice warn">You've created {MAX_OWNED} calendars that are still going. Delete one to make room.</p>}
-        <button class="btn party block" type="submit" disabled={busy || full || !name.trim()}><Icon name="plus" size={18} /> Create calendar</button>
+        <button class="btn party block" type="submit" disabled={busy || full || !name.trim()}><Icon name="plus" size={18} /> Create group</button>
       </form>
     </Sheet>
   );
@@ -125,7 +120,7 @@ function JoinCalendar({ onClose }) {
     navigate(`/join/${token}`);
   };
   return (
-    <Sheet title="Join a calendar" onClose={onClose}>
+    <Sheet title="Join a group" onClose={onClose}>
       <form class="stack lg" onSubmit={submit}>
         <p class="muted">Paste the invite link a friend sent you. Got a QR code instead? Point your phone's camera at it and tap the link that appears.</p>
         <div class="field">
@@ -170,6 +165,65 @@ function MyDatesArt() {
   );
 }
 
+/**
+ * "What's next": the one thing to do now, and three steps that tick themselves off
+ * (add your dates, invite your group, pick a date). Disappears when there's nothing to do.
+ */
+function WhatsNext({ homeCal, list }) {
+  const me = user.value.uid;
+  const [dates, setDates] = useState(undefined); // undefined = loading
+  const [members, setMembers] = useState(null);
+  useEffect(() => onSnapshot(doc(db, 'users', me, 'private', 'availability'),
+    (snap) => setDates(hasAnyDates(snap.exists() ? snap.data() : null)), () => setDates(false)), [me]);
+  useEffect(() => {
+    if (!homeCal) return;
+    getCountFromServer(collection(db, 'calendars', homeCal.id, 'members'))
+      .then((r) => setMembers(r.data().count)).catch(() => setMembers(null));
+  }, [homeCal && homeCal.id]);
+  if (dates === undefined) return null;
+
+  const parties = list.flatMap((c) => (c.parties || []).map((party) => ({ party, cal: c })));
+  const toVote = parties.find(({ party }) => party.status === 'proposed' && !(party.votes && party.votes[me]));
+  const steps = [
+    { key: 'dates', label: 'Add your dates', done: dates },
+    { key: 'invite', label: 'Invite your group', done: members === null ? list.length > 1 : members > 1 || list.length > 1 },
+    { key: 'pick', label: 'Pick a date', done: parties.length > 0 },
+  ];
+  const next = steps.find((s) => !s.done);
+  if (!toVote && !next) return null;
+
+  let title; let text; let action; let go;
+  if (toVote) {
+    title = `Vote on ${toVote.party.title}`; text = `${fmtDay(toVote.party.date, { weekday: 'long', month: 'long' })}, in ${toVote.cal.data ? toVote.cal.data.name : 'your group'}. Can you make it?`;
+    action = 'Vote now'; go = () => navigate(`/c/${toVote.cal.id}/party/${toVote.party.id}`);
+  } else if (next.key === 'dates') {
+    title = 'Add your dates'; text = 'Mark the days you can\'t do. It takes a minute, and every group you\'re in uses it.';
+    action = 'Add my dates'; go = () => navigate('/me');
+  } else if (next.key === 'invite') {
+    title = 'Invite your group'; text = 'Send a link on WhatsApp or by text. They tap it and join.';
+    action = 'Invite people'; go = () => homeCal && navigate(`/c/${homeCal.id}?invite=1`);
+  } else {
+    title = 'Pick a date'; text = 'See the best days for everyone, then suggest a party.';
+    action = 'See best dates'; go = () => homeCal && navigate(`/c/${homeCal.id}`);
+  }
+  return (
+    <section class="whats-next" aria-labelledby="wn-title">
+      <span class="kicker">What's next</span>
+      <h2 id="wn-title">{title}</h2>
+      <p>{text}</p>
+      <button class="wn-btn" onClick={() => { haptic(8); go(); }}>{action} <Icon name="chevR" size={18} /></button>
+      <ol class="wn-steps" aria-label="Getting started">
+        {steps.map((st, i) => (
+          <li key={st.key} class={st.done ? 'done' : ''}>
+            <span class="dot" aria-hidden="true">{st.done ? <Icon name="check" size={14} /> : i + 1}</span>
+            {st.label}{st.done ? <span class="sr-only"> (done)</span> : ''}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
 export function Home() {
   const p = profile.value || {};
   const me = user.value.uid;
@@ -183,6 +237,7 @@ export function Home() {
   const mine = list.filter((c) => !c.data || c.data.ownerId === me || c.id === p.homeCalId)
     .sort((a, b) => (b.id === p.homeCalId) - (a.id === p.homeCalId) || byName(a, b));
   const joined = list.filter((c) => !mine.includes(c)).sort(byName);
+  const groups = [...mine, ...joined];
   const makingMine = !p.homeCalId && mine.length === 0;
   const first = (p.displayName || '').split(' ')[0];
 
@@ -200,6 +255,7 @@ export function Home() {
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Invitations />
+        <WhatsNext homeCal={mine.find((c) => c.id === p.homeCalId) || mine[0]} list={list} />
         <a class="mydates-card" href="/me" onClick={(e) => { e.preventDefault(); navigate('/me'); }}>
           <MyDatesArt />
           <span class="md-text"><strong>My dates</strong><span>Mark when you can and can't. Every group you're in uses it.</span></span>
@@ -207,37 +263,21 @@ export function Home() {
         </a>
         <Countdown next={nextParty(all)} />
 
-        <h2 class="section-title">My Get Together</h2>
-        {makingMine && <div class="skel" style={{ height: '132px', borderRadius: '22px' }} role="status" aria-label="Setting up your Get Together" />}
-        {!makingMine && mine.length === 0 && (
+        <h2 class="section-title">My groups {list.length > 1 && <span class="count">{list.length}</span>}</h2>
+        {makingMine && <div class="skel" style={{ height: '132px', borderRadius: '22px' }} role="status" aria-label="Setting up your group" />}
+        {groups.length > 0 && <div class="cal-list">{groups.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>}
+        {!makingMine && groups.length === 0 && (
           <div class="card">
-            <Empty icon="calendar" title="You don't have one of your own"
-              action={<button class="btn primary" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a calendar</button>}>
-              Start a calendar and invite your people.
+            <Empty icon="calendar" title="No groups yet"
+              action={<button class="btn primary" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a group</button>}>
+              Start a group and invite your people, or tap an invite link a friend sent you.
             </Empty>
           </div>
         )}
-        {mine.length > 0 && <div class="cal-list">{mine.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>}
-        {mine.length > 0 && (
-          <div class="row wrap" style={{ margin: '6px 4px 0', gap: '0 12px', justifyContent: 'space-between' }}>
-            <p class="small muted">Yours to rename, decorate and fill with your people.</p>
-            <button class="link-btn small" onClick={() => setSheet('add')}>Add another</button>
-          </div>
-        )}
-
-        <h2 class="section-title">Calendars I've joined {joined.length > 0 && <span class="count">{joined.length}</span>}</h2>
-        {joined.length === 0 ? (
-          <div class="card">
-            <Empty icon="party" title="No invites yet" action={<button class="btn primary" onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join a calendar</button>}>
-              When a friend sends you an invite link, tap it (or paste it here) to join their calendar.
-            </Empty>
-          </div>
-        ) : (
-          <>
-            <div class="cal-list">{joined.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>
-            <button class="btn outline block" style={{ marginTop: '14px' }} onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join another calendar</button>
-          </>
-        )}
+        <div class="row" style={{ gap: '10px', marginTop: '12px' }}>
+          <button class="btn outline grow" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a group</button>
+          <button class="btn outline grow" onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join a group</button>
+        </div>
         <FeedbackButton onClick={() => setSheet('feedback')} />
         <AppFooter />
       </main>

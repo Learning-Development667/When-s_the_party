@@ -21,7 +21,8 @@ const SLIDES = [
 
 export function Tour() {
   const p = profile.value;
-  const open = tourReplay.value || (p && p.tourSeen === false);
+  // Replaced by the "What's next" steps on the home page; only shown when replayed from Settings.
+  const open = tourReplay.value;
   const [step, setStep] = useState(0);
   const ref = useRef(null);
   useEffect(() => { if (open) { setStep(0); refreshPushState(); } }, [open]);

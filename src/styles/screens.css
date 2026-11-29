@@ -288,3 +288,19 @@
 /* The sign in page's decoration settles after 8 seconds (WCAG 2.2.2). */
 .login.still .login-confetti { display: none; }
 .login.still .login-icon, .login.still .lw, .login.still .lw-best { animation: none !important; }
+
+/* What's next: one thing to do now, and three steps that tick themselves off. */
+.whats-next { position: relative; overflow: hidden; margin: 0 0 16px; padding: 18px 18px 16px; border-radius: 24px; color: #fff; background: var(--grad-text);
+  box-shadow: 0 14px 30px -10px rgba(123, 47, 247, .55), inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.whats-next::after { content: ""; position: absolute; right: -50px; top: -70px; width: 190px; height: 190px; border-radius: 50%; background: rgba(255, 255, 255, .1); pointer-events: none; }
+.whats-next .kicker { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
+.whats-next h2 { font-size: 23px; margin: 4px 0 4px; }
+.whats-next p { margin: 0 0 14px; opacity: .92; }
+.wn-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding: 0 20px; border-radius: 999px; background: #fff; color: var(--night); font-weight: 700; font-size: 15px;
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, .4); position: relative; z-index: 1; }
+.wn-btn:active { transform: scale(.97); }
+.wn-steps { list-style: none; margin: 16px 0 0; padding: 12px 0 0; border-top: 1px solid rgba(255, 255, 255, .18); display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 13px; font-weight: 600; }
+.wn-steps li { display: inline-flex; align-items: center; gap: 6px; opacity: .8; }
+.wn-steps li.done { opacity: 1; }
+.wn-steps .dot { width: 22px; height: 22px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; background: rgba(255, 255, 255, .18); }
+.wn-steps li.done .dot { background: var(--mint); color: var(--night); }

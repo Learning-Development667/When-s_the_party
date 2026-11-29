@@ -11,7 +11,8 @@ android {
         applicationId "uk.co.mark1apps.gettogether"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode versionParts[0] * 10000 + versionParts[1] * 100 + versionParts[2]
+        // 1.12.11 becomes 1012011, so every version up to 999.999.999 gets a bigger number.
+        versionCode versionParts[0] * 1000000 + versionParts[1] * 1000 + versionParts[2]
         versionName appPackage.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -20,8 +21,24 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Store builds are signed with the upload key, which only GitHub Actions has
+    // (see scripts/jobs/android-signing.mjs). Without it, release builds are unsigned.
+    signingConfigs {
+        release {
+            if (System.getenv('GT_UPLOAD_STORE')) {
+                storeFile file(System.getenv('GT_UPLOAD_STORE'))
+                storeType 'PKCS12'
+                storePassword System.getenv('GT_UPLOAD_PASSWORD')
+                keyAlias 'upload'
+                keyPassword System.getenv('GT_UPLOAD_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv('GT_UPLOAD_STORE')) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

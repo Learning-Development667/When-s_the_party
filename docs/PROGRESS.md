@@ -54,7 +54,7 @@ Mark is doing these (instructions given in chat, mirror of STORE.md with two cha
 - Mac: no separate Mac app. In App Store Connect, Pricing and Availability, keep "iPhone and iPad Apps on Apple Silicon Macs" ticked; Intel Macs use the website (Safari, File, Add to Dock). See DECISIONS.md.
 Claude builds next:
 1. BUILT (v1.12.10): .github/workflows/ios-release.yml "iPhone to TestFlight" (manual run). Signing done by scripts/jobs/ios-signing.mjs through the App Store Connect API. Was planned as: build web, cap sync ios, xcodebuild archive with automatic signing using the App Store Connect key (-allowProvisioningUpdates -authenticationKey*), export .ipa, upload to TestFlight (altool / App Store Connect API). Version from package.json; build number from the run number.
-2. .github/workflows/android-release.yml: signed .aab. Upload key: generate once in CI and keep it somewhere only CI can read (e.g. a Firestore doc that the rules deny to every client, read with FIREBASE_SERVICE_ACCOUNT), so Mark never handles a keystore. First .aab as a run artifact for Mark's one hand upload; then upload to the internal track with the Play Developer API.
+2. BUILT (v1.12.12): .github/workflows/android-release.yml "Android to Google Play". Was planned as: signed .aab. Upload key: generate once in CI and keep it somewhere only CI can read (e.g. a Firestore doc that the rules deny to every client, read with FIREBASE_SERVICE_ACCOUNT), so Mark never handles a keystore. First .aab as a run artifact for Mark's one hand upload; then upload to the internal track with the Play Developer API.
 3. Update STORE.md (Admin key, reused APNs key, Play steps D to F) and the website's "Coming soon" to "Get the app" once both are live.
 
 ## v1.12.1 to v1.12.4: the agent review's fix list

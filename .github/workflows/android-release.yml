@@ -1,0 +1,86 @@
+# Builds the signed Android app (.aab) and sends it to Google Play's internal
+# testing track.
+#
+# Run it from the Actions tab: "Android to Google Play", then "Run workflow".
+# Needs FIREBASE_SERVICE_ACCOUNT (also used to keep the upload key safe, see
+# scripts/jobs/android-signing.mjs). Google insists the first .aab goes up by hand:
+# that run keeps the file as "get-together-android-store-build" to download.
+name: Android to Google Play
+
+on:
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Google Play track (internal, alpha, beta or production)'
+        default: internal
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix scripts/jobs
+
+      - name: Firebase settings
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: npm run native:config
+
+      - name: Build the app and copy it into the Android project
+        run: npm run build:native
+
+      - name: Upload key
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/jobs/android-signing.mjs "$RUNNER_TEMP/signing"
+
+      - name: Build the signed .aab
+        working-directory: android
+        run: ./gradlew bundleRelease --no-daemon --stacktrace
+
+      - name: Check it is signed with the upload key
+        run: |
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify "$AAB" | tail -n 1
+          VERSION=$(node -p "require('./package.json').version")
+          echo "Built version $VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the .aab (for the first hand upload)
+        uses: actions/upload-artifact@v4
+        with:
+          name: get-together-android-store-build
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Send to Google Play
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: node scripts/jobs/play-upload.mjs android/app/build/outputs/bundle/release/app-release.aab "${{ inputs.track }}"
+
+      - name: Tidy up
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing"

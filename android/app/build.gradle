@@ -39,6 +39,8 @@ android {
             if (System.getenv('GT_UPLOAD_STORE')) {
                 signingConfig signingConfigs.release
             }
+            // Put the native crash symbols inside the .aab so Play can read crash reports.
+            ndk { debugSymbolLevel 'SYMBOL_TABLE' }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

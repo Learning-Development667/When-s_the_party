@@ -41,6 +41,19 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## NEXT: get through the store steps (Mark's priority, 29 Nov 2026)
+Mark is doing these (instructions given in chat, mirror of STORE.md with two changes):
+- A. Create the app in App Store Connect (bundle uk.co.mark1apps.gettogether, SKU gettogether).
+- B. App Store Connect API key with **Admin** access (so CI can manage signing itself), then GitHub secrets APP_STORE_KEY_ID, APP_STORE_ISSUER_ID, APP_STORE_PRIVATE_KEY (whole .p8 text).
+- C. APNs: reuse the existing team-scoped "Daybook push" key 86KKD7KP2T if Mark still has its .p8 (else make one), upload to Firebase Cloud Messaging with Team ID A392BQGV4Z.
+- D. Create the app in Google Play Console (English UK, App, Free).
+- E. Enable the Google Play Android Developer API on project the-get-together-74db2 and invite the existing firebase-adminsdk service account in Play Console (Release apps to testing tracks), so the FIREBASE_SERVICE_ACCOUNT secret can upload builds.
+- F. Google requires the first .aab to be uploaded by hand (Internal testing); later ones go up automatically.
+Claude builds next:
+1. .github/workflows/ios-release.yml: build web, cap sync ios, xcodebuild archive with automatic signing using the App Store Connect key (-allowProvisioningUpdates -authenticationKey*), export .ipa, upload to TestFlight (altool / App Store Connect API). Version from package.json; build number from the run number.
+2. .github/workflows/android-release.yml: signed .aab. Upload key: generate once in CI and keep it somewhere only CI can read (e.g. a Firestore doc that the rules deny to every client, read with FIREBASE_SERVICE_ACCOUNT), so Mark never handles a keystore. First .aab as a run artifact for Mark's one hand upload; then upload to the internal track with the Play Developer API.
+3. Update STORE.md (Admin key, reused APNs key, Play steps D to F) and the website's "Coming soon" to "Get the app" once both are live.
+
 ## v1.12.1 to v1.12.4: the agent review's fix list
 - Sign in: problems shown under the buttons in plain words, Create account first for new people, quicker loading screen, Try again fixed.
 - Pop-ups: Back closes them, typed text is protected, simpler feedback panel.

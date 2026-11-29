@@ -410,3 +410,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - The welcome tour no longer opens by itself (the steps replace it); it can still be replayed from Settings.
 - "My Get Together" and "Calendars I've joined" are one "My groups" list (yours first, tagged Yours), with Start a group and Join a group buttons underneath. "Calendar" is "group" on the home page and its sheets.
 - The Next party card only shows when a party is booked, and the countdown no longer ticks seconds (it updates every 30 seconds).
+
+## Simpler, batch C (v1.12.40): the group screen answers first
+- A "Best date" card opens the Dates tab: the top date in words ("Saturday 5 December · All 5 can make it"), a Suggest this date button (opens Suggest a party with that date) and two more good dates.
+- One labelled Options button replaces Show, Filters and Zoom: it holds the view (Months or Whole year), Filters and Show on calendar. Months is the starting view (the year overview was too small to read or tap).
+- People, not percentages: month cells show free/total (4/5), the legend says Everyone free, Nearly everyone, Some can't, Most can't, and screen readers hear "4 of 5 free". The Get started box is now one line ("Just you so far. Invite your people"), as What's next on the home page covers the steps.
+- Moving from Options to Filters waits for the first panel to close, so the Back step doesn't close the new one.

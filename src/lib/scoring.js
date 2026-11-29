@@ -220,7 +220,7 @@ export function levelOf(pct, everyoneFree) {
   if (pct >= 60) return 'ok';
   return 'low';
 }
-export const LEVEL_LABEL = { best: 'Everyone free', good: 'Most are free', ok: 'Some are free', low: 'Not recommended' };
+export const LEVEL_LABEL = { best: 'Everyone free', good: 'Nearly everyone free', ok: 'Some can\'t make it', low: 'Most can\'t make it' };
 
 /**
  * Scores one day.

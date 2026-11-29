@@ -144,21 +144,30 @@ function dayNames(marksFor, ymd) {
 }
 
 /** The top 3 dates as a strip at the top of the group view, so the answer comes first. */
-export function BestStrip({ scored, today, onPickDate, marksFor }) {
+export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest }) {
   const dates = topDates(scored.byDay, { limit: 3, from: today });
   if (!dates.length || !scored.counted) return null;
+  const [top, ...rest] = dates;
+  const who = (s) => (s.everyoneFree ? (s.count === 1 ? 'You\'re free' : `All ${s.count} can make it`) : `${s.free.length} of ${s.count} free`) + (s.maybe.length ? `, ${s.maybe.length} maybe` : '');
+  const name = (ymd) => { const n = dayNames(marksFor, ymd); return n ? n.slice(3) : ''; };
   return (
-    <section class="best-strip" aria-labelledby="best-strip-title">
-      <h2 id="best-strip-title"><Icon name="star" size={16} /> Best dates</h2>
-      <div class="best-row">
-        {dates.map((s) => (
-          <button key={s.ymd} class={`best-chip lv-${s.level}`} onClick={() => onPickDate(s.ymd)}>
-            <strong>{fmtDay(s.ymd, { weekday: 'short', month: 'short' })}</strong>
-            <span>{s.everyoneFree ? `Everyone free (${s.count})` : `${s.free.length} of ${s.count} free`}{s.maybe.length ? `, ${s.maybe.length} maybe` : ''}</span>
-            {dayNames(marksFor, s.ymd) && <span class="best-name">{dayNames(marksFor, s.ymd).slice(3)}</span>}
-          </button>
-        ))}
-      </div>
+    <section class="best-hero" aria-labelledby="best-hero-title">
+      <span class="kicker" id="best-hero-title"><Icon name="star" size={14} /> Best date</span>
+      <button class="best-top" onClick={() => onPickDate(top.ymd)}>
+        <strong>{fmtDay(top.ymd, { weekday: 'long', month: 'long' })}</strong>
+        <span>{who(top)}{name(top.ymd) ? ` · ${name(top.ymd)}` : ''}</span>
+      </button>
+      {onSuggest && <button class="wn-btn" onClick={() => onSuggest(top.ymd)}><Icon name="party" size={18} /> Suggest this date</button>}
+      {rest.length > 0 && (
+        <div class="best-next">
+          <span class="small">Also good:</span>
+          {rest.map((s) => (
+            <button key={s.ymd} class="best-mini" onClick={() => onPickDate(s.ymd)}>
+              <strong>{fmtDay(s.ymd, { weekday: 'short', month: 'short' })}</strong> <span>{s.everyoneFree ? `all ${s.count}` : `${s.free.length}/${s.count}`}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

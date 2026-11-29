@@ -181,7 +181,7 @@ function describe(ymd, mode, score, status, marks, party) {
   if (mode === 'mine') bits.push(status === 'f' ? 'Free' : STATUS_LABEL[status]);
   else if (score) {
     if (!score.pass && !score.past) bits.push('Hidden by filters');
-    bits.push(`${LEVEL_LABEL[score.level]}, ${score.pct}%`);
+    bits.push(`${LEVEL_LABEL[score.level]}: ${score.free.length} of ${score.count} free`);
   }
   if (party) bits.push(`Party: ${party.title}`);
   for (const m of marks || []) bits.push(m.label);
@@ -220,7 +220,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     const inner = (
       <>
         <span class="n">{day}</span>
-        {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.pct}%</span>}
+        {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.free.length}/{score.count}</span>}
         {zoomed && !past && label && <span class="pct">{label}</span>}
         {!zoomed && marks && marks.length > 0 && (
           <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => (zoomed && m.type === 'birthday'

@@ -55,7 +55,8 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   // Marking my dates happens on My dates now; an old ?mode=mine link goes there.
   useEffect(() => { if (linked.mine) navigate(`/me?from=${calId}${linked.zoomKey ? `&zoom=${linked.zoomKey}` : ''}`, { replace: true }); }, []);
   const mode = 'group';
-  const [zoom, setZoom] = useState(linked.zoomKey ? 'month' : 'year');
+  // Months to start with: easier to read and tap than the whole year.
+  const [zoom, setZoom] = useState('month');
   const [sheet, setSheet] = useState(null);
   const [picked, setPicked] = useState(linked.day);
   const [filters, setFilterState] = useState(() => loadFilters(calId));
@@ -123,6 +124,8 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
     return bestKey;
   };
 
+  // Going from one panel to another: let the first one close (and its Back step unwind) first.
+  const switchSheet = (name) => { setSheet(null); setTimeout(() => setSheet(name), 320); };
   const onDay = (ymd) => { haptic(6); setPicked(ymd); };
   const editMine = (ymd) => navigate(`/me?from=${calId}${ymd ? `&day=${ymd}` : ''}`);
 
@@ -137,62 +140,36 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const noDatesYet = scored.counted === 0;
   return (
     <div>
+      {scored.counted > 0 && (
+        <BestStrip scored={scored} today={today} marksFor={marksFor} onPickDate={(ymd) => { haptic(6); setPicked(ymd); }}
+          onSuggest={onNominate ? (ymd) => onNominate(ymd) : null} />
+      )}
       <div class="dates-bar">
         <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>
-        <div class="tools">
-          <button class="tool-btn" onClick={() => setSheet('layers')} aria-label="Show on calendar: choose which markers to show">
-            <Icon name="layers" size={18} /> <span class="tool-label">Show</span>
-          </button>
-          {(
-            <button class="tool-btn" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('filters')} aria-label={`Filters${activeFilterCount(filters) ? `, ${activeFilterCount(filters)} on` : ''}`}>
-              <Icon name="filter" size={18} /> <span class="tool-label">Filters</span>
-              {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
-            </button>
-          )}
-          <button class="tool-btn" onClick={() => changeZoom(zoom === 'year' ? 'in' : 'out', currentMonthKey())}
-            aria-label={zoom === 'year' ? 'Zoom in to months' : 'Zoom out to the year'}>
-            <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} size={18} /> <span class="tool-label">{zoom === 'year' ? 'Zoom' : 'Year'}</span>
-          </button>
-        </div>
+        <button class="tool-btn opts" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('options')}
+          aria-label={`Options: filters, what to show and the view${activeFilterCount(filters) ? `. ${activeFilterCount(filters)} filters on` : ''}`}>
+          <Icon name="filter" size={18} /> <span class="tool-label">Options</span>
+          {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
+        </button>
       </div>
-
-      {(
-        <>
-          <p class="based-on">
-            <span>Based on {scored.counted} of {scored.total} {scored.total === 1 ? 'member' : 'members'}</span>
-          </p>
-          {noDatesYet && (
-            <p class="notice" style={{ marginBottom: '12px' }}>
-              Nobody has added dates yet, so every day looks free. <button class="link-btn" onClick={() => editMine()}>Mark your dates</button>
-            </p>
-          )}
-          {members.length === 1 && (
-            <section class="get-started" aria-labelledby="gs-title">
-              <h2 id="gs-title">Get started</h2>
-              <ol>
-                <li class={hasAnyDates(remote[me]) ? 'done' : ''}>
-                  <span class="gs-num" aria-hidden="true">{hasAnyDates(remote[me]) ? <Icon name="check" size={16} /> : '1'}</span>
-                  <span class="grow">Mark your dates{hasAnyDates(remote[me]) ? <span class="small muted"> · done</span> : ''}</span>
-                  <button class="btn sm" onClick={() => editMine()}>My dates</button>
-                </li>
-                <li>
-                  <span class="gs-num" aria-hidden="true">2</span>
-                  <span class="grow">Invite your people</span>
-                  {onInvite && <button class="btn sm primary" onClick={onInvite}>Invite</button>}
-                </li>
-              </ol>
-            </section>
-          )}
-          <BestStrip scored={scored} today={today} marksFor={marksFor} onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} />
-          <FilterChips filters={filters} setFilters={setFilters} members={members} />
-          <div class="legend" aria-label="What the colours mean">
-            <span><i class="sw lv-best" /> Everyone free</span>
-            <span><i class="sw lv-good" /> 80% or more</span>
-            <span><i class="sw lv-ok" /> 60 to 79%</span>
-            <span><i class="sw lv-low" /> Under 60%</span>
-          </div>
-        </>
+      <p class="based-on"><span>Based on {scored.counted} of {scored.total} {scored.total === 1 ? 'member' : 'members'}</span></p>
+      {noDatesYet && (
+        <p class="notice" style={{ marginBottom: '12px' }}>
+          Nobody has added dates yet, so every day looks free. <button class="link-btn" onClick={() => editMine()}>Mark your dates</button>
+        </p>
       )}
+      {members.length === 1 && onInvite && (
+        <p class="notice" style={{ marginBottom: '12px' }}>
+          Just you so far. <button class="link-btn" onClick={onInvite}>Invite your people</button>
+        </p>
+      )}
+      <FilterChips filters={filters} setFilters={setFilters} members={members} />
+      <div class="legend" aria-label="What the colours mean">
+        <span><i class="sw lv-best" /> Everyone free</span>
+        <span><i class="sw lv-good" /> Nearly everyone</span>
+        <span><i class="sw lv-ok" /> Some can't</span>
+        <span><i class="sw lv-low" /> Most can't</span>
+      </div>
 
       <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={null} today={today} marksFor={marksFor} partyFor={partyFor}
         onDay={onDay} onZoom={changeZoom} canSelect={false} />
@@ -222,6 +199,29 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
           minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
       )}
       {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
+      {sheet === 'options' && (
+        <Sheet title="Options" onClose={() => setSheet(null)} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+          <div class="stack lg">
+            <div class="field">
+              <span class="label" id="opt-view">View</span>
+              <div class="seg" role="group" aria-labelledby="opt-view">
+                <button aria-pressed={zoom === 'month'} onClick={() => changeZoom('in', currentMonthKey())}>Months</button>
+                <button aria-pressed={zoom === 'year'} onClick={() => changeZoom('out')}>Whole year</button>
+              </div>
+            </div>
+            <div class="list">
+              <button class="list-item" onClick={() => switchSheet('filters')}>
+                <span class="grow"><span class="label">Filters</span><span class="sub" style={{ display: 'block' }}>Weekends only, dates, evenings, who must come{activeFilterCount(filters) ? ` · ${activeFilterCount(filters)} on` : ''}</span></span>
+                <Icon name="chevR" size={18} />
+              </button>
+              <button class="list-item" onClick={() => switchSheet('layers')}>
+                <span class="grow"><span class="label">Show on calendar</span><span class="sub" style={{ display: 'block' }}>Bank holidays, special days, birthdays, F1</span></span>
+                <Icon name="chevR" size={18} />
+              </button>
+            </div>
+          </div>
+        </Sheet>
+      )}
     </div>
   );
 }

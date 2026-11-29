@@ -1,4 +1,4 @@
-# Once a day, if anything has changed since the last store release, builds both
+# Once a day, if this version hasn't been sent to TestFlight yet (App Store Connect is asked), builds both
 # store apps and sends them to testers: iPhone to TestFlight (Team, then the
 # Public group via review) and Android to Google Play open testing.
 #
@@ -32,17 +32,16 @@ jobs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - id: check
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if git ls-remote --exit-code --tags origin "refs/tags/store-v$VERSION" > /dev/null && [ "${{ inputs.force }}" != "true" ]; then
-            echo "Version $VERSION has already been released. Nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "go=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Releasing version $VERSION." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "go=true" >> "$GITHUB_OUTPUT"
-          fi
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_PRIVATE_KEY: ${{ secrets.APP_STORE_PRIVATE_KEY }}
+          FORCE: ${{ inputs.force }}
+        run: node scripts/store/released.mjs
 
   ios:
     needs: check
@@ -57,17 +56,3 @@ jobs:
     with:
       track: open
     secrets: inherit
-
-  mark-released:
-    needs: [check, ios, android]
-    if: always() && needs.check.outputs.go == 'true' && (needs.ios.result == 'success' || needs.android.result == 'success')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          TAG="store-v${{ needs.check.outputs.version }}"
-          git tag -f "$TAG"
-          git push -f origin "refs/tags/$TAG"
-          echo "iPhone: ${{ needs.ios.result }}, Android: ${{ needs.android.result }}. Tagged $TAG." | tee -a "$GITHUB_STEP_SUMMARY"

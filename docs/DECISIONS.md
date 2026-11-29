@@ -345,3 +345,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Instead: the iOS app already targets iPhone and iPad (TARGETED_DEVICE_FAMILY 1,2), so Apple lists it on the Mac App Store for Apple silicon Macs ("Designed for iPad") at no extra cost. In App Store Connect, Pricing and Availability, leave "Make this app available" ticked under "iPhone and iPad Apps on Apple Silicon Macs".
 - Intel Macs and anyone else: the website, which Safari on macOS 14 or later can add to the Dock (File, Add to Dock) so it opens like an app.
 - Before release, check the TestFlight build on a Mac (TestFlight for Mac) for sign in, notifications and the window resizing. The busy-only calendar plugin uses EventKit, which also works on the Mac.
+
+## App Store key check (v1.12.8)
+- A new key just for this app, "GitHub" (Admin), in App Store Connect. Its Key ID is not secret but lives in the APP_STORE_KEY_ID secret with the other two.
+- .github/workflows/check-appstore.yml runs scripts/store/check-appstore.mjs: it makes a short-lived App Store Connect token from the three secrets and asks Apple whether the app record exists. It prints only pass or fix lines, never the key, so it is safe in a public repo's logs.

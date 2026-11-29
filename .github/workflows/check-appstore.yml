@@ -1,0 +1,28 @@
+# Checks the App Store secrets work. Prints only safe facts, never the key.
+# Run it from the Actions tab: "Check App Store key", then "Run workflow".
+name: Check App Store key
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/store/check-appstore.mjs, .github/workflows/check-appstore.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check
+        env:
+          APP_STORE_KEY_ID: ${{ secrets.APP_STORE_KEY_ID }}
+          APP_STORE_ISSUER_ID: ${{ secrets.APP_STORE_ISSUER_ID }}
+          APP_STORE_PRIVATE_KEY: ${{ secrets.APP_STORE_PRIVATE_KEY }}
+        run: node scripts/store/check-appstore.mjs

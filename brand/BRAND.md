@@ -14,7 +14,7 @@ App by Mark 1 Apps. Tagline: "Find the date. Throw the party."
 | `--night` | #1E0B3A | Main dark background, outlines, dark text |
 | `--purple` | #7B2FF7 | Primary brand colour, primary buttons |
 | `--purple-light` | #9B5CFF / #A66BFF | Purple text on dark backgrounds |
-| `--pink` | #FF3D8B | Accent, highlights, confirmed party, calls to action |
+| `--pink` | #FF3D8B | Busy on the calendar (and the TOGETHER wordmark). Nothing else, so pink always means busy. Actions, parties and highlights use purple to violet-blue (v1.12.38). |
 | `--sun` | #FFC531 | Stars, celebration moments |
 | `--mint` | #22E1A5 | "Everyone free" / success |
 | `--sky` | #36B5FF | Info, F1 and bank holiday layers |

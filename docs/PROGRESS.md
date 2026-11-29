@@ -44,6 +44,9 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Release rhythm (Mark, 29 Nov)
 - Store releases once a day at 17:37 UTC (daily-release.yml) when the version has changed; release now = run that workflow by hand. While Mark is fault finding (he says when), release after each batch of fixes. iPhone builds need Xcode 27.1+ (iPhone Duo).
 
+## IDEA QUEUED (Mark, 29 Nov): optional calendars
+- F1 is optional now. Later: other optional calendars people can switch on, such as a football team's fixtures.
+
 ## IDEA QUEUED (Mark, 29 Nov): choose your region
 - Pick a region at sign up (default from the phone's language/region): England and Wales, Scotland, Northern Ireland, Ireland, USA, Canada, Australia, New Zealand, South Africa. Bank holidays then come from GOV.UK (UK, already used) or the free Nager.Date public holidays API (no key), fetched by the weekly GitHub job into Firestore, so still free. Do after the store review is submitted; updates go out automatically.
 

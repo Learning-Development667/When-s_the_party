@@ -5,7 +5,8 @@ import { db } from '../firebase.js';
 import { user, profile } from './session.js';
 
 export const DEFAULT_NOTIFY = { partyNew: true, voteClosing: true, partyConfirmed: true, birthdays: true, nudges: true };
-export const DEFAULT_OVERLAYS = { f1: true, bankHolidays: true, special: true, birthdays: true };
+// F1 is optional (added for a tester who works in F1): off unless someone turns it on.
+export const DEFAULT_OVERLAYS = { f1: false, bankHolidays: true, special: true, birthdays: true };
 
 const pad = (n) => String(n).padStart(2, '0');
 

@@ -140,8 +140,8 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
       <div class="dates-bar">
         <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>
         <div class="tools">
-          <button class="tool-btn" onClick={() => setSheet('layers')} aria-label="Layers: choose which markers to show">
-            <Icon name="layers" size={18} /> <span class="tool-label">Layers</span>
+          <button class="tool-btn" onClick={() => setSheet('layers')} aria-label="Show on calendar: choose which markers to show">
+            <Icon name="layers" size={18} /> <span class="tool-label">Show</span>
           </button>
           {(
             <button class="tool-btn" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('filters')} aria-label={`Filters${activeFilterCount(filters) ? `, ${activeFilterCount(filters)} on` : ''}`}>
@@ -243,7 +243,7 @@ export function LayerSwitches({ toggles }) {
 
 function LayersSheet({ toggles, onClose }) {
   return (
-    <Sheet title="Layers" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+    <Sheet title="Show on calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
       <div class="stack">
         <p class="muted">Small markers on the calendar for things worth planning around. This is just for you: everyone chooses their own.</p>
         <LayerSwitches toggles={toggles} />
@@ -606,7 +606,7 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
     <Sheet title={fmtLong(ymd)} onClose={onClose}
       footer={<>
         <button class="btn" onClick={onEdit}><Icon name="edit" size={16} /> My dates</button>
-        {onNominate && <button class="btn party" onClick={onNominate}><Icon name="party" size={16} /> Nominate</button>}
+        {onNominate && <button class="btn party" onClick={onNominate}><Icon name="party" size={16} /> Suggest</button>}
       </>}>
       <div class={`day-score lv-${score.level}`}>
         <span class="big">{score.free.length}<small>/{score.count}</small></span>

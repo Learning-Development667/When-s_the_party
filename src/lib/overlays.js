@@ -3,10 +3,10 @@
 import { addDays, dowOf, ymdOf, daysInMonth, rangeOf } from './dates.js';
 
 export const OVERLAY_TYPES = [
-  { key: 'f1', type: 'f1', name: 'F1 race weekends', hint: 'Friday practice to race day' },
   { key: 'bankHolidays', type: 'bank', name: 'UK bank holidays', hint: 'England and Wales, Scotland and Northern Ireland' },
   { key: 'special', type: 'special', name: 'Special days', hint: 'Christmas, New Year\'s Eve, Easter, Mothering Sunday, Father\'s Day' },
   { key: 'birthdays', type: 'birthday', name: 'Birthdays', hint: 'People in this calendar' },
+  { key: 'f1', type: 'f1', name: 'F1 race weekends', hint: 'Optional: Friday practice to race day' },
 ];
 
 /** Easter Sunday (Western), by the anonymous Gregorian algorithm. */

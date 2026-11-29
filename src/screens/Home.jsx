@@ -37,7 +37,7 @@ function Countdown({ next }) {
       <div class="countdown quiet">
         <span class="kicker">Next party</span>
         <h2>Nothing in the diary yet</h2>
-        <p class="muted">Open a calendar, find a date that glows and nominate a party.</p>
+        <p class="muted">Open a calendar, find a date that glows and suggest a party.</p>
       </div>
     );
   }
@@ -149,7 +149,7 @@ function MyDatesArt() {
   return (
     <svg class="md-icon" viewBox="0 0 56 56" aria-hidden="true">
       <defs>
-        <linearGradient id="mdHead" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B2FF7" /><stop offset="1" stop-color="#FF3D8B" /></linearGradient>
+        <linearGradient id="mdHead" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B2FF7" /><stop offset="1" stop-color="#4361EE" /></linearGradient>
         <linearGradient id="mdSplit" x1="0" y1="0" x2="1" y2="1"><stop offset=".5" stop-color={M} /><stop offset=".5" stop-color={P} /></linearGradient>
       </defs>
       <rect x="2" y="4" width="52" height="50" rx="14" fill="#fff" />

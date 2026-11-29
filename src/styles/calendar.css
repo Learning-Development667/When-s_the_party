@@ -5,7 +5,7 @@
 .dates-bar .tools { display: flex; gap: 6px; margin-left: auto; }
 .tool-btn { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--line); font-size: 14px; font-weight: 700; color: var(--text); }
 .tool-btn[aria-pressed="true"] { background: var(--purple); color: #fff; box-shadow: none; }
-.tool-btn .badge { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--pink); color: var(--night); font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.tool-btn .badge { min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--purple); color: #fff; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .based-on { font-size: 13px; color: var(--text-2); margin: 0 2px 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .save-state { font-size: 13px; color: var(--text-2); display: inline-flex; align-items: center; gap: 6px; min-height: 20px; }
 
@@ -85,7 +85,7 @@ button.yg-cell:active { transform: scale(.9); }
 .mark-way .based-on { margin-bottom: 0; }
 .yg-cell.sel { outline: 3px solid var(--sky); outline-offset: -1px; z-index: 2; }
 .yg-cell.today .n { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
-.yg-cell.has-party { box-shadow: 0 0 0 2px var(--pink), 0 0 0 3.5px var(--surface); z-index: 2; }
+.yg-cell.has-party { box-shadow: 0 0 0 2px var(--purple-light), 0 0 0 3.5px var(--surface); z-index: 2; }
 .yg-cell.has-vote { box-shadow: 0 0 0 2px var(--purple-light); z-index: 2; }
 
 /* Overlay markers: each layer has its own shape as well as its own colour. */
@@ -126,7 +126,7 @@ button.yg-cell:active { transform: scale(.9); }
 .tool span { white-space: nowrap; }
 .soon-dot { position: absolute; top: 7px; right: calc(50% - 15px); width: 8px; height: 8px; border-radius: 50%; background: var(--sun, #FFC93C); box-shadow: 0 0 0 2px var(--surface); }
 .done-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 18px; border-radius: 999px; font-weight: 700; font-size: 15px; color: #fff;
-  background: linear-gradient(135deg, var(--purple), var(--pink)); box-shadow: 0 6px 16px -6px var(--purple); }
+  background: var(--grad-text); box-shadow: 0 6px 16px -6px var(--purple); }
 .done-btn:active { transform: scale(.97); }
 .dock .save-state { justify-content: center; min-height: 16px; font-size: 12px; }
 .tag.soon { padding: 1px 7px; font-size: 10px; }
@@ -182,7 +182,7 @@ input[type="date"].input { min-width: 0; }
 /* ---------- Parties ---------- */
 .party-card { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow-1); color: var(--text); text-decoration: none; transition: transform .15s var(--ease); }
 .party-card:active { transform: scale(.98); }
-.party-card.confirmed { box-shadow: inset 0 0 0 2px var(--pink), var(--shadow-1); }
+.party-card.confirmed { box-shadow: inset 0 0 0 2px var(--purple-light), var(--shadow-1); }
 .party-card.past { opacity: .7; }
 .party-card .title { display: block; font-family: var(--display); font-size: 18px; line-height: 1.15; margin: 4px 0 2px; overflow-wrap: anywhere; }
 .party-card .sub { display: block; font-size: 13px; color: var(--text-2); }
@@ -190,11 +190,11 @@ input[type="date"].input { min-width: 0; }
 .date-block { flex: none; width: 58px; height: 62px; border-radius: 16px; background: var(--surface-2); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
 .date-block b { font-family: var(--display); font-weight: 400; font-size: 24px; }
 .date-block span { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-top: 3px; color: var(--text-2); }
-.party-card.confirmed .date-block { background: var(--pink); color: var(--night); }
+.party-card.confirmed .date-block { background: var(--grad-text); color: #fff; }
 .party-card.confirmed .date-block span { color: var(--night); }
 
 .party-hero { border-radius: 24px; padding: 20px; background: var(--purple); color: #fff; display: flex; flex-direction: column; gap: 10px; }
-.party-hero.confirmed { background: var(--grad-text); box-shadow: 0 12px 30px rgba(255,61,139,.28); }
+.party-hero.confirmed { background: var(--grad-text); box-shadow: 0 12px 30px rgba(123,47,247,.3); }
 .party-hero .kicker { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .party-hero h1 { overflow-wrap: anywhere; }
 .party-facts { display: flex; flex-direction: column; gap: 6px; font-weight: 500; }

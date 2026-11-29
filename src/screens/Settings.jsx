@@ -16,7 +16,7 @@ import { navigate } from '../router.js';
 import { VERSION, COPYRIGHT } from '../version.js';
 
 const NOTIFY_TYPES = [
-  ['partyNew', 'New party nominated', 'When someone suggests a party'],
+  ['partyNew', 'New party suggested', 'When someone suggests a party'],
   ['voteClosing', 'Vote closing soon', '24 hours before voting closes, if you haven\'t voted'],
   ['partyConfirmed', 'Party confirmed', 'When a party is definitely on'],
   ['birthdays', 'Birthdays', 'A week before a birthday in one of your calendars'],

@@ -2,9 +2,10 @@
 :root {
   --night: #1E0B3A; --purple: #7B2FF7; --purple-light: #9B5CFF; --purple-lighter: #A66BFF;
   --pink: #FF3D8B; --sun: #FFC531; --mint: #22E1A5; --sky: #36B5FF; --lilac: #EDE6FA; --paper: #F3EEFB;
-  --grad: linear-gradient(135deg, #7B2FF7 0%, #FF3D8B 100%);
+  /* Pink means Busy on the calendar, so actions and highlights use purple to violet-blue. */
+  --grad: linear-gradient(135deg, #7B2FF7 0%, #4F7CFF 100%);
   /* Same gradient with a deeper pink end, for anywhere white text sits on it (4.9:1). */
-  --grad-text: linear-gradient(135deg, #7B2FF7 0%, #D81B60 100%);
+  --grad-text: linear-gradient(135deg, #7B2FF7 0%, #4361EE 100%);
 
   /* Availability scale */
   --av-best: #22E1A5; --av-good: #6FD98F; --av-ok: #FFC531; --av-low: #CFC6E3;
@@ -114,7 +115,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .btn:active { transform: scale(.97); }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
 .btn.primary { background: var(--purple); color: #fff; }
-.btn.party { background: var(--grad-text); color: #fff; box-shadow: 0 6px 20px rgba(255,61,139,.28); }
+.btn.party { background: var(--grad-text); color: #fff; box-shadow: 0 6px 20px rgba(123,47,247,.3); }
 .btn.pink { background: var(--pink); color: var(--night); }
 .btn.ghost { background: transparent; color: var(--accent-text); }
 .btn.outline { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }

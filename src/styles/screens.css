@@ -115,7 +115,7 @@
 .count-unit b { display: block; font-family: var(--display); font-weight: 400; font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
 .count-unit span { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; opacity: .9; }
 .countdown.quiet { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1), var(--edge); }
-.countdown.quiet::after { background: color-mix(in srgb, var(--pink) 14%, transparent); }
+.countdown.quiet::after { background: color-mix(in srgb, var(--purple) 14%, transparent); }
 
 .home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
 .cal-list { display: grid; gap: 12px; grid-template-columns: 1fr; align-items: start; }
@@ -167,7 +167,7 @@
 .bg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
 .bg-swatch { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; display: flex; align-items: flex-end; align-self: start; color: #fff; text-align: left; background-size: cover; background-position: center; transition: transform .15s var(--ease); }
 .bg-swatch span { position: relative; width: 100%; padding: 14px 8px 6px; font-size: 12px; font-weight: 700; line-height: 1.2; background: linear-gradient(180deg, transparent, rgba(30,11,58,.75)); }
-.bg-swatch[aria-pressed="true"] { outline: 3px solid var(--pink); outline-offset: 2px; }
+.bg-swatch[aria-pressed="true"] { outline: 3px solid var(--purple); outline-offset: 2px; }
 .bg-swatch:active { transform: scale(.96); }
 
 /* ---------- Tour ---------- */
@@ -181,7 +181,7 @@
 @keyframes tourArt { from { transform: rotate(-30deg) scale(.5); opacity: 0; } }
 .tour-dots { display: flex; gap: 6px; margin: 4px 0; }
 .tour-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--surface-3); transition: width .25s var(--ease), background .25s; }
-.tour-dots i.on { width: 24px; border-radius: 4px; background: var(--pink); }
+.tour-dots i.on { width: 24px; border-radius: 4px; background: var(--purple); }
 
 .skip-link { position: absolute; left: 8px; top: -60px; z-index: 500; background: var(--purple); color: #fff; padding: 10px 14px; border-radius: 12px; font-weight: 700; }
 .skip-link:focus { top: calc(8px + var(--safe-t)); }

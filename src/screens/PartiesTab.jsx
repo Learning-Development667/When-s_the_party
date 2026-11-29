@@ -63,10 +63,10 @@ export function PartiesTab({ calId, detail, onNominate }) {
   const past = parties.filter((p) => p.date < today).reverse();
   return (
     <div class="stack">
-      <button class="btn party block" onClick={() => onNominate(null)}><Icon name="party" size={18} /> Nominate a party</button>
+      <button class="btn party block" onClick={() => onNominate(null)}><Icon name="party" size={18} /> Suggest a party</button>
       {upcoming.length === 0 && (
         <div class="card">
-          <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a date that glows and nominate one.</Empty>
+          <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a date that glows and suggest one.</Empty>
         </div>
       )}
       {confirmed.length > 0 && <h2 class="section-title" style={{ margin: '12px 4px 0' }}>Confirmed</h2>}
@@ -131,14 +131,14 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
       if (party) { await updateParty(calId, party.id, fields); toast('Party updated'); close(); return; }
       const id = await nominateParty(calId, fields);
       haptic([10, 40, 20]);
-      toast('Nominated! Everyone can vote now.');
+      toast('Suggested! Everyone can vote now.');
       close();
       navigate(`/c/${calId}/party/${id}`);
     });
   };
 
   return (
-    <Sheet title={party ? 'Edit party' : 'Nominate a party'} onClose={onClose}
+    <Sheet title={party ? 'Edit party' : 'Suggest a party'} onClose={onClose}
       dirty={() => title.trim() !== ((party && party.title) || '').trim() || place.trim() !== ((party && party.place) || '').trim() || details.trim() !== ((party && party.details) || '').trim()}>
       {(close) => (
         <form class="stack lg" onSubmit={(e) => submit(e, close)}>
@@ -184,7 +184,7 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
           </div>
           {problems.length > 0 && title && <p class="error-text" role="alert">{problems[0]}</p>}
           <button class="btn party block" type="submit" disabled={busy || problems.length > 0}>
-            {party ? 'Save changes' : 'Nominate and open voting'}
+            {party ? 'Save changes' : 'Suggest it and open voting'}
           </button>
         </form>
       )}

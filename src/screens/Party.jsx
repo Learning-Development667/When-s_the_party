@@ -219,7 +219,7 @@ export function PartyScreen({ calId, partyId }) {
             </p>
           )}
 
-          <p class="small muted">Nominated by {organiser ? organiser.displayName : 'someone who has left'}.</p>
+          <p class="small muted">Suggested by {organiser ? organiser.displayName : 'someone who has left'}.</p>
 
           {canManage && (
             <section class="stack" aria-label="Organiser tools">

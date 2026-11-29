@@ -15,7 +15,7 @@ const SLIDES = [
   { icon: 'party', title: 'Welcome to The Get Together', text: 'You\'ve got your own Get Together to fill with your people, and you can join other people\'s when they invite you. Here\'s how it works, in four quick steps.' },
   { icon: 'edit', title: 'Mark when you can and can\'t', text: 'Tap "My dates" on the home page. Mark the days you\'re busy, or switch to marking the days you\'re free, whichever is easier. Tap days, drag across a range, or set a repeat like every Tuesday or 3 weeks in 4. You only do it once: your dates show in every calendar you\'re in. Nobody ever sees why.' },
   { icon: 'sparkles', title: 'Watch the calendar glow', text: 'Glowing mint means everyone is free. Tap a month to zoom in, and look under the calendar for the top 5 best dates.' },
-  { icon: 'check', title: 'Nominate and vote', text: 'Suggest a party on a good date and everyone votes Going, Maybe or Can\'t. When it\'s confirmed there\'s confetti, a calendar invite and a WhatsApp message ready to send.' },
+  { icon: 'check', title: 'Suggest it and vote', text: 'Suggest a party on a good date and everyone votes Going, Maybe or Can\'t. When it\'s confirmed there\'s confetti, a calendar invite and a WhatsApp message ready to send.' },
   { icon: 'bell', title: 'Don\'t miss the party', text: 'Turn on notifications to hear about new parties, votes closing and birthdays coming up.', last: true },
 ];
 

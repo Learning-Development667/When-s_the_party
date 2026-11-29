@@ -48,7 +48,12 @@ jobs:
           npm ci
           npm run native:config
           npm run build:native
-          cd android && ./gradlew assembleDebug bundleRelease --no-daemon --stacktrace
+          cd android
+          if ! ./gradlew assembleDebug bundleRelease --no-daemon > ../gradle.log 2>&1; then
+            echo "The newest tools don't build yet:" | tee -a "$GITHUB_STEP_SUMMARY"
+            grep -A 25 "What went wrong" ../gradle.log | head -n 60 | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
       - name: Save the update
         if: steps.latest.outputs.changed == 'true'
         run: |

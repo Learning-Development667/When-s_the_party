@@ -30,16 +30,11 @@ jobs:
       - name: Find the newest versions
         id: latest
         run: node scripts/store/android-latest.mjs --apply | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Java version to use
-        if: steps.latest.outputs.changed == 'true'
-        id: java
-        run: |
-          echo "v=$(grep -oE 'java-version: [0-9]+' .github/workflows/native.yml | head -n1 | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         if: steps.latest.outputs.changed == 'true'
         with:
           distribution: temurin
-          java-version: ${{ steps.java.outputs.v }}
+          java-version-file: .java-version
       - name: Build the app with the new tools
         if: steps.latest.outputs.changed == 'true'
         env:
@@ -65,7 +60,7 @@ jobs:
             node scripts/store/android-latest.mjs --apply > /dev/null
             npm version patch --no-git-tag-version > /dev/null
             V=$(node -p "require('./package.json').version")
-            git add android/build.gradle android/variables.gradle android/gradle/wrapper/gradle-wrapper.properties .github/workflows package.json package-lock.json
+            git add android/build.gradle android/variables.gradle android/gradle/wrapper/gradle-wrapper.properties .java-version package.json package-lock.json
             git commit -qm "Android tools to the newest versions (v$V)"
             if git push -q origin HEAD:main; then echo "Saved as v$V." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
             sleep 5

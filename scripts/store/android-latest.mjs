@@ -46,7 +46,7 @@ const current = {
   gms: /com\.google\.gms:google-services:([\d.]+)/.exec(read('build'))[1],
   gradle: /gradle-([\d.]+)-all\.zip/.exec(read('wrapper'))[1],
   sdk: /compileSdkVersion = (\d+)/.exec(read('vars'))[1],
-  java: /java-version: (\d+)/.exec(readFileSync(file('.github/workflows/native.yml'), 'utf8'))[1],
+  java: readFileSync(file('.java-version'), 'utf8').trim(),
 };
 
 let changed = false;
@@ -61,9 +61,7 @@ if (apply && changed) {
   edit(files.build, (s) => s.replace(/(com\.android\.tools\.build:gradle:)[\d.]+/, `$1${latest.agp}`).replace(/(com\.google\.gms:google-services:)[\d.]+/, `$1${latest.gms}`));
   edit(files.wrapper, (s) => s.replace(/gradle-[\d.]+-all\.zip/, `gradle-${latest.gradle}-all.zip`));
   edit(files.vars, (s) => s.replace(/compileSdkVersion = \d+/, `compileSdkVersion = ${latest.sdk}`).replace(/targetSdkVersion = \d+/, `targetSdkVersion = ${latest.sdk}`));
-  for (const wf of ['native.yml', 'android-release.yml', 'deploy.yml', 'iphones.yml', 'android-latest.yml']) {
-    try { edit(`.github/workflows/${wf}`, (s) => s.replace(/java-version: \d+/g, `java-version: ${latest.java}`)); } catch { /* not there */ }
-  }
+  writeFileSync(file('.java-version'), `${latest.java}\n`);
   console.log('Files updated.');
 }
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `changed=${changed}\n`);

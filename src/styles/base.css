@@ -15,6 +15,7 @@
   --danger: #C4174F; --danger-bg: #FFE3EC; --ok-text: #0B6B4D; --pink-text: #C2185B;
   --cell: #EDE6FA; --cell-out: transparent; --cell-low: #CFC6E3; --cell-low-text: #3A2A5C;
   --shadow-1: 0 1px 2px rgba(30,11,58,.06), 0 4px 14px rgba(30,11,58,.07);
+  --edge: inset 0 0 0 1px rgba(30,11,58,.08);
   --shadow-2: 0 10px 40px rgba(30,11,58,.22);
   --radius: 18px; --radius-sm: 12px; --radius-xs: 8px;
   --font: "Poppins", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -34,6 +35,8 @@
     --danger: #FF7AA5; --danger-bg: #4A1230; --ok-text: #5FF0C1; --pink-text: #FF7FB1;
     --cell: #331A5F; --cell-low: #4B3A70; --cell-low-text: #E3DAF5;
     --shadow-1: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.28);
+  --edge: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.08);
+    --edge: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.08);
     --shadow-2: 0 10px 40px rgba(0,0,0,.55);
     color-scheme: dark;
   }
@@ -131,7 +134,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .link-btn { color: var(--accent-text); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 0 4px; }
 
 /* ---------- Cards and lists ---------- */
-.card { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow-1); }
+.card { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow-1), var(--edge); }
 .card.flat { box-shadow: none; background: var(--surface-2); }
 .card h3 + p { margin-top: 4px; }
 .section-title { font-family: var(--display); font-size: 18px; margin: 24px 4px 10px; display: flex; align-items: center; gap: 8px; }

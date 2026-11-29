@@ -105,7 +105,7 @@
 
 .countdown {
   position: relative; overflow: hidden; border-radius: 24px; padding: 20px; color: #fff; background: var(--grad-text);
-  display: flex; flex-direction: column; gap: 12px; text-decoration: none; box-shadow: 0 12px 30px rgba(123,47,247,.28);
+  display: flex; flex-direction: column; gap: 12px; text-decoration: none; box-shadow: 0 12px 30px rgba(123,47,247,.28), inset 0 0 0 1px rgba(255,255,255,.16);
 }
 .countdown::after { content: ""; position: absolute; right: -40px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: rgba(255,255,255,.12); pointer-events: none; }
 .countdown .kicker { font-size: 13px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .92; }
@@ -114,7 +114,7 @@
 .count-unit { flex: 1 1 0; background: rgba(30,11,58,.35); border-radius: 14px; padding: 10px 4px 8px; text-align: center; }
 .count-unit b { display: block; font-family: var(--display); font-weight: 400; font-size: 28px; line-height: 1; font-variant-numeric: tabular-nums; }
 .count-unit span { font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; opacity: .9; }
-.countdown.quiet { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1); }
+.countdown.quiet { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1), var(--edge); }
 .countdown.quiet::after { background: color-mix(in srgb, var(--pink) 14%, transparent); }
 
 .home-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
@@ -122,9 +122,10 @@
 @media (min-width: 640px) { .cal-list { grid-template-columns: 1fr 1fr; } }
 .cal-card {
   position: relative; display: flex; flex-direction: column; justify-content: flex-start; min-height: 132px; padding: 14px 16px; border-radius: 22px;
-  overflow: hidden; color: #fff; text-decoration: none; background: var(--grad); box-shadow: var(--shadow-1); align-self: start;
+  overflow: hidden; color: #fff; text-decoration: none; background: var(--grad); box-shadow: var(--shadow-1), inset 0 0 0 1px rgba(255,255,255,.16); align-self: start;
   transition: transform .2s var(--ease), box-shadow .2s;
 }
+.cal-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18), inset 0 1px 0 rgba(255,255,255,.12); pointer-events: none; }
 .cal-card:active { transform: scale(.98); }
 @media (hover: hover) { .cal-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-2); } }
 .cal-card .bg { position: absolute; inset: 0; background-size: cover; background-position: center; }
@@ -243,9 +244,9 @@
 
 /* ---------- My dates ---------- */
 .mydates-card { display: flex; align-items: center; gap: 14px; padding: 16px 18px; margin: 0 0 18px; border-radius: 22px; text-decoration: none; color: var(--text);
-  background: var(--surface); box-shadow: var(--shadow-1), inset 0 0 0 2px color-mix(in srgb, var(--mint) 55%, transparent); }
-.mydates-card .md-icon { flex: none; width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; color: #1E0B3A;
-  background: linear-gradient(135deg, var(--mint) 0 49.5%, var(--pink) 50.5% 100%); }
+  background: var(--surface); box-shadow: var(--shadow-1), var(--edge); }
+.mydates-card .md-icon { flex: none; width: 56px; height: 56px; display: block; filter: drop-shadow(0 6px 10px rgba(30, 11, 58, .25)); }
+.mydates-card > svg:last-child { color: var(--text-3); }
 .mydates-card .md-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mydates-card strong { font-family: var(--display); font-weight: 400; font-size: 19px; }
 .mydates-card .md-text span { font-size: 14px; color: var(--text-2); }

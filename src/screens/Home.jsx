@@ -140,6 +140,27 @@ function JoinCalendar({ onClose }) {
   );
 }
 
+/** A little calendar page with marked days, in the brand colours. */
+function MyDatesArt() {
+  const M = '#22E1A5'; const P = '#FF3D8B'; const S = '#FFC531'; const L = '#EDE6FA';
+  const days = [L, M, M, P, M, P, M, M, S, M, P, M];
+  return (
+    <svg class="md-icon" viewBox="0 0 56 56" aria-hidden="true">
+      <defs>
+        <linearGradient id="mdHead" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B2FF7" /><stop offset="1" stop-color="#FF3D8B" /></linearGradient>
+        <linearGradient id="mdSplit" x1="0" y1="0" x2="1" y2="1"><stop offset=".5" stop-color={M} /><stop offset=".5" stop-color={P} /></linearGradient>
+      </defs>
+      <rect x="2" y="4" width="52" height="50" rx="14" fill="#fff" />
+      <path d="M2 18V18a14 14 0 0 1 14-14h24a14 14 0 0 1 14 14v0H2z" fill="url(#mdHead)" />
+      <rect x="15" y="1" width="4" height="9" rx="2" fill="#FFC531" />
+      <rect x="37" y="1" width="4" height="9" rx="2" fill="#FFC531" />
+      {days.map((c, i) => (
+        <rect key={i} x={8 + (i % 4) * 10.5} y={22 + Math.floor(i / 4) * 10.5} width="8" height="8" rx="2.5" fill={i === 6 ? 'url(#mdSplit)' : c} />
+      ))}
+    </svg>
+  );
+}
+
 export function Home() {
   const p = profile.value || {};
   const me = user.value.uid;
@@ -171,7 +192,7 @@ export function Home() {
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Invitations />
         <a class="mydates-card" href="/me" onClick={(e) => { e.preventDefault(); navigate('/me'); }}>
-          <span class="md-icon" aria-hidden="true"><Icon name="edit" size={24} /></span>
+          <MyDatesArt />
           <span class="md-text"><strong>My dates</strong><span>Mark when you can and can't. Every group you're in uses it.</span></span>
           <Icon name="chevR" size={20} />
         </a>

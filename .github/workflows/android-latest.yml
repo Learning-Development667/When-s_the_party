@@ -57,11 +57,17 @@ jobs:
       - name: Save the update
         if: steps.latest.outputs.changed == 'true'
         run: |
-          npm version patch --no-git-tag-version > /dev/null
-          V=$(node -p "require('./package.json').version")
+          # Start again from the newest main (the build changed other files), re-apply, bump, push.
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add android/build.gradle android/variables.gradle android/gradle/wrapper/gradle-wrapper.properties .github/workflows package.json package-lock.json
-          git commit -m "Android tools to the newest versions (v$V)"
-          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && break; sleep 5; done
-          echo "Saved as v$V." | tee -a "$GITHUB_STEP_SUMMARY"
+          for i in 1 2 3; do
+            git fetch -q origin main && git reset -q --hard origin/main && git clean -qfd
+            node scripts/store/android-latest.mjs --apply > /dev/null
+            npm version patch --no-git-tag-version > /dev/null
+            V=$(node -p "require('./package.json').version")
+            git add android/build.gradle android/variables.gradle android/gradle/wrapper/gradle-wrapper.properties .github/workflows package.json package-lock.json
+            git commit -qm "Android tools to the newest versions (v$V)"
+            if git push -q origin HEAD:main; then echo "Saved as v$V." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            sleep 5
+          done
+          echo "Couldn't save the update to main." | tee -a "$GITHUB_STEP_SUMMARY"; exit 1

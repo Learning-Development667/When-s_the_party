@@ -43,7 +43,7 @@ These could not be fixed or fully checked without the live site and real phones.
 
 ## NEXT: get through the store steps (Mark's priority, 29 Nov 2026)
 Mark's step-by-step checklist (artifact, mirrors the steps below): https://claude.ai/artifact/Cbctu57kmR9NziKLvNhexu
-Status 29 Nov: A and B DONE (check-appstore workflow passed: key accepted, app record exists). C PARKED: Safari on Mark's Mac auto-signs Apple sites in with his personal Apple Account (markbrown667), which is not on the team; use Chrome signed in as mark@mark1apps.co.uk (the Account Holder) for developer.apple.com. Make a NEW APNs key (old .p8 files deleted). Not needed for TestFlight builds, only for iPhone notifications. D to F (Google) not started.
+Status 29 Nov: FIRST TESTFLIGHT UPLOAD SUCCEEDED (v1.12.10 build 101, run 46248128956). A and B DONE (check-appstore workflow passed: key accepted, app record exists). C PARKED: Safari on Mark's Mac auto-signs Apple sites in with his personal Apple Account (markbrown667), which is not on the team; use Chrome signed in as mark@mark1apps.co.uk (the Account Holder) for developer.apple.com. Make a NEW APNs key (old .p8 files deleted). Not needed for TestFlight builds, only for iPhone notifications. D to F (Google) not started.
 Mark is doing these (instructions given in chat, mirror of STORE.md with two changes):
 - A. Create the app in App Store Connect (bundle uk.co.mark1apps.gettogether, SKU gettogether).
 - B. App Store Connect API key with **Admin** access (so CI can manage signing itself), then GitHub secrets APP_STORE_KEY_ID, APP_STORE_ISSUER_ID, APP_STORE_PRIVATE_KEY (whole .p8 text).

@@ -24,8 +24,9 @@ env:
 
 jobs:
   testflight:
-    # Xcode 27.1 or later: older Xcode builds show letterboxed (black borders) on the
-    # iPhone Duo's inner screen, which no CSS can fix. Never go back to an older Xcode.
+    # Always the newest Xcode (see "Choose the newest Xcode"), never older than 27.1:
+    # older builds show letterboxed (black borders) on the iPhone Duo's inner screen.
+    # When Apple ships Xcode 28, change this to the xcode-28 machine.
     runs-on: xcode-27
     timeout-minutes: 60
     outputs:
@@ -103,8 +104,18 @@ jobs:
         env:
           PROFILE_NAME: ${{ steps.signing.outputs.profile_name }}
 
-      - name: Choose Xcode 27.1
-        run: sudo xcode-select -s /Applications/Xcode_27.1.app && xcodebuild -version
+      - name: Choose the newest Xcode
+        # The newest full release on the machine (never a beta: Apple refuses beta builds).
+        # Never older than 27.1, which the iPhone Duo needs.
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta' | sort -V | tail -n 1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          V=$(xcodebuild -version | head -n 1 | awk '{print $2}')
+          if [ "$(printf '%s\n27.1\n' "$V" | sort -V | head -n 1)" != "27.1" ]; then
+            echo "Xcode $V is older than 27.1. The iPhone Duo needs 27.1 or later."; exit 1
+          fi
 
       - name: Build for the App Store (archive)
         id: numbers

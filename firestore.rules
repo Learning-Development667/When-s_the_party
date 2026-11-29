@@ -140,7 +140,7 @@ service cloud.firestore {
       allow create: if signedIn() && request.resource.data.uid == me()
         && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'mood', 'topic', 'text', 'page', 'version', 'device', 'screen', 'at'])
         && request.resource.data.mood is int && request.resource.data.mood >= 1 && request.resource.data.mood <= 5
-        && request.resource.data.topic in ['bug', 'hard', 'looks', 'idea', 'other']
+        && request.resource.data.topic in ['bug', 'hard', 'looks', 'idea', 'other', 'safety']
         && request.resource.data.text is string && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 3000
         && request.resource.data.name is string && request.resource.data.name.size() <= 40
         && (request.resource.data.email == null || (request.resource.data.email is string && request.resource.data.email.size() <= 200))

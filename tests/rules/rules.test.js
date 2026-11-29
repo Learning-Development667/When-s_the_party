@@ -625,6 +625,8 @@ describe('feedback', () => {
   const fb = (uid, extra = {}) => ({ uid, name: 'Bob', email: null, mood: 4, topic: 'idea', text: 'Love it', page: '/', version: '1.0.0', device: 'test', screen: '390x844', at: serverTimestamp(), ...extra });
   it('a signed in person can send it, about themselves only', async () => {
     await assertSucceeds(addDoc(collection(as('bob'), 'feedback'), fb('bob')));
+    await assertSucceeds(addDoc(collection(as('bob'), 'feedback'), fb('bob', { topic: 'safety' })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('bob', { topic: 'spam' })));
     await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('alice')));
     await assertFails(addDoc(collection(anon(), 'feedback'), fb('bob')));
   });

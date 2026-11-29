@@ -365,3 +365,8 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Mark wants open testing from the start (no tester lists or codes). The Android pipeline now defaults to open testing (the API's "beta" track); "internal", "closed" and "production" still work. Open testing needs Play Console's app content tasks finished and a Google review before testers can install. The iPhone equivalent is a TestFlight public link (an external group), which needs one Beta App Review.
 - Play data safety declares Calendar events (optional, not shared): the store app's import turns phone calendar busy times into saved Busy days. The privacy policy now says import works in the store apps (coming soon on the website). (v1.12.16)
 - Android release builds include native debug symbols (ndk debugSymbolLevel SYMBOL_TABLE) so Play's "no debug symbols" warning goes and crash reports are readable. No R8 minification yet, so no deobfuscation file is needed. (v1.12.17)
+
+## Google Play declarations: child safety and advertising ID (v1.12.18)
+- Social apps must publish child safety (CSAE) standards: added a "Child safety standards" section to the privacy page (https://the-get-together-74db2.web.app/privacy#child-safety) with zero tolerance, invite-only groups, how to report, review and reporting to the NCA / IWF, and Mark as the contact.
+- In-app reporting: Give feedback has a new topic, "Report a safety concern" (topic 'safety', allowed by the rules; rules test added).
+- Advertising ID declared No, and the Android manifest removes com.google.android.gms.permission.AD_ID in case a library adds it.

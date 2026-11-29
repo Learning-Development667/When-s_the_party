@@ -12,7 +12,7 @@ import { haptic } from '../lib/util.js';
 
 const MOODS = [[1, 'Not good'], [2, 'Meh'], [3, 'OK'], [4, 'Good'], [5, 'Love it']];
 const FACES = ['😣', '😕', '🙂', '😀', '🤩'];
-const TOPICS = [['bug', 'Something\'s broken'], ['hard', 'Hard to use'], ['looks', 'Looks and feel'], ['idea', 'An idea'], ['other', 'Something else']];
+const TOPICS = [['bug', 'Something\'s broken'], ['hard', 'Hard to use'], ['looks', 'Looks and feel'], ['idea', 'An idea'], ['other', 'Something else'], ['safety', 'Report a safety concern']];
 
 export function FeedbackSheet({ onClose }) {
   const [mood, setMood] = useState(0);

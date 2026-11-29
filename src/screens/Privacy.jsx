@@ -51,6 +51,15 @@ export function Privacy() {
         <h2>Children</h2>
         <p>The Get Together isn't intended for children under 13.</p>
 
+        <h2 id="child-safety">Child safety standards</h2>
+        <p>Mark 1 Apps Ltd has zero tolerance for child sexual abuse and exploitation (CSAE), including child sexual abuse material (CSAM). Anyone who uses The Get Together to share, request or promote such material, or to groom or exploit a child, will have their account removed.</p>
+        <ul>
+          <li>Groups are private and invite only: people can only see the names, photos and dates of members of groups they have been invited to.</li>
+          <li>You can report a safety concern in the app at any time: on the home page or in Settings, choose <strong>Give feedback</strong>, then <strong>Report a safety concern</strong>. You can also email <strong>{CONTACT_EMAIL}</strong>.</li>
+          <li>We review every safety report promptly, remove offending content and accounts, and report child sexual abuse material to the relevant authorities, including the National Crime Agency and the Internet Watch Foundation in the UK, as required by law.</li>
+          <li>Our contact for child safety is Mark Brown, Mark 1 Apps Ltd, at <strong>{CONTACT_EMAIL}</strong>.</li>
+        </ul>
+
         <h2>Contact</h2>
         <p>Mark 1 Apps Ltd. Email: <strong>{CONTACT_EMAIL}</strong></p>
         <p class="small muted">If we change this policy we'll update this page and the date at the top.</p>

@@ -19,10 +19,18 @@ function fail(message, code) {
 
 /* ---------- Calendar: busy times, and titles shown only on this phone ---------- */
 
+function timeout(promise, ms, message = 'That took too long.') {
+  let timer;
+  return Promise.race([
+    promise.finally(() => clearTimeout(timer)),
+    new Promise((_, reject) => { timer = setTimeout(() => reject(fail(message, 'gt/calendar-timeout')), ms); }),
+  ]);
+}
+
 async function calendarPlugin() {
   if (!isNative) throw fail('Calendar import is coming soon.', 'gt/not-native');
   const { BusyCalendar } = await import('busy-calendar');
-  const access = await BusyCalendar.requestAccess();
+  const access = await timeout(BusyCalendar.requestAccess(), 60000, 'Your phone didn\'t answer about calendar access. Please try again.');
   if (!access || !access.granted) {
     throw fail('Calendar access is switched off for The Get Together. You can allow it in your phone\'s Settings, then try again.', 'gt/calendar-denied');
   }
@@ -37,9 +45,11 @@ async function calendarPlugin() {
  */
 export async function readPhoneCalendar(from, to) {
   const BusyCalendar = await calendarPlugin();
+  // Never wait forever on the phone: the events get 15 seconds, the calendar names 4
+  // (without names the events still show, just without which calendar they're in).
   const [result, cals] = await Promise.all([
-    BusyCalendar.busyTimes({ from, to }),
-    BusyCalendar.calendars ? BusyCalendar.calendars().catch(() => ({ calendars: [] })) : { calendars: [] },
+    timeout(BusyCalendar.busyTimes({ from, to }), 15000, 'Your phone\'s calendar didn\'t answer. Please try again.'),
+    timeout(BusyCalendar.calendars(), 4000).catch(() => ({ calendars: [] })),
   ]);
   const spans = [];
   for (const row of (result && result.spans) || []) {

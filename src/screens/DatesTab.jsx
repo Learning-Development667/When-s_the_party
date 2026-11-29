@@ -383,9 +383,11 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
  */
 export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
   const [state, setState] = useState(isNative ? { loading: true } : { web: true });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!isNative) return undefined;
     let gone = false;
+    setState({ loading: true });
     readPhoneDay(ymd).then(({ spans, calendars }) => {
       if (gone) return;
       const names = Object.fromEntries(calendars.map((c) => [c.id, c.name]));
@@ -393,7 +395,7 @@ export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
       setState({ list });
     }).catch((err) => { if (!gone) setState({ error: (err && err.userMessage) || 'We couldn\'t read your calendar.' }); });
     return () => { gone = true; };
-  }, [ymd]);
+  }, [ymd, attempt]);
   return (
     <Sheet title={fmtDay(ymd, { weekday: 'long', month: 'long' })} onClose={onClose}>
       <div class="stack lg">
@@ -401,9 +403,16 @@ export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
         <div class="stack">
           <p class="label">In your phone calendar</p>
           {state.loading && <p class="muted">Looking…</p>}
-          {state.error && <p class="error-text" role="alert">{state.error}</p>}
+          {state.error && (
+            <div class="row" style={{ gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <p class="error-text" role="alert" style={{ margin: 0 }}>{state.error}</p>
+              <button type="button" class="btn sm" onClick={() => setAttempt(attempt + 1)}><Icon name="refresh" size={16} /> Try again</button>
+            </div>
+          )}
           {state.web && <p class="muted">In the App Store and Google Play apps, your phone calendar's events for this day show here.</p>}
-          {state.list && state.list.length === 0 && <p class="muted">Nothing on this day.</p>}
+          {state.list && state.list.length === 0 && (
+            <p class="muted">{current === 'f' ? 'Nothing on this day.' : 'Nothing in your phone calendar on this day, so this mark was made by hand (or the event has since moved).'}</p>
+          )}
           {state.list && state.list.length > 0 && (
             <ul class="list">
               {state.list.map((e, i) => (

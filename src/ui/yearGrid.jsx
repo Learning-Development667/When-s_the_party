@@ -262,11 +262,14 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
                 <div class="yg-days">{cells.slice(w * 7, w * 7 + 7)}</div>
                 {bars.length > 0 && (
                   <div class="yg-lanes" aria-hidden="true">
-                    {bars.map((b, i) => [
-                      <span key={`b${i}`} class={`ev ev-${b.type}${b.from ? ' cont' : ''}${b.to ? ' more' : ''}`}
-                        style={{ gridColumn: `${b.col + 1} / span ${b.span}`, gridRow: b.lane + 1 }} />,
-                      <span key={`t${i}`} class="ev-name" style={{ gridColumn: `${b.col + 1} / span ${b.span + b.room}`, gridRow: b.lane + 1 }}>{b.name}</span>,
-                    ])}
+                    {bars.map((b, i) => (
+                      // One pill per event: it always covers the event's own days, and grows to fit
+                      // its name into any free days after it, so the name never spills off the pill.
+                      <span key={i} class={`ev ev-${b.type}${b.from ? ' cont' : ''}${b.to ? ' more' : ''}`}
+                        style={{ gridColumn: `${b.col + 1} / span ${b.span + b.room}`, gridRow: b.lane + 1, '--own': `${(b.span / (b.span + b.room)) * 100}%` }}>
+                        <span class="ev-name">{b.name}</span>
+                      </span>
+                    ))}
                   </div>
                 )}
               </div>

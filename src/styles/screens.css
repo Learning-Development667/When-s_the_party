@@ -247,15 +247,7 @@
   background: var(--surface); box-shadow: var(--shadow-1), var(--edge); }
 .mydates-card .md-icon { flex: none; width: 56px; height: 56px; display: block; filter: drop-shadow(0 6px 10px rgba(30, 11, 58, .25)); }
 .mydates-card > svg:last-child { color: var(--text-3); }
-/* The little calendar's days change colour one at a time, as if someone is marking them,
-   then settle (about 12 seconds), and never move with reduced motion on. */
-.md-icon .md-d { transform-box: fill-box; transform-origin: center; animation: mdDay 2.6s var(--ease) 1 both; }
-@keyframes mdDay {
-  0%, 30% { fill: var(--c0); transform: scale(1); }
-  42% { fill: var(--c1); transform: scale(1.28); }
-  58%, 100% { fill: var(--c1); transform: scale(1); }
-}
-@media (prefers-reduced-motion: reduce) { .md-icon .md-d { animation: none; } }
+
 .mydates-card .md-text { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .mydates-card strong { font-family: var(--display); font-weight: 400; font-size: 19px; }
 .mydates-card .md-text span { font-size: 14px; color: var(--text-2); }

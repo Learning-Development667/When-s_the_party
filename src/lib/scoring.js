@@ -137,6 +137,15 @@ export function setMarkingMode(av, mode) {
 }
 
 /** True when a day is marked only because I'm going to a confirmed party. */
+/** Where my status on a day comes from: 'hand' (I marked it), 'party', 'pattern' (weekly or cycle) or 'blank'. */
+export function markSource(av, ymd) {
+  if (!av) return 'blank';
+  if (av.days && av.days[ymd]) return 'hand';
+  if (av.auto && av.auto[ymd]) return 'party';
+  if (weeklyOn(av, ymd)) return 'pattern';
+  return 'blank';
+}
+
 export function isAutoDay(av, ymd) {
   return !!av && !(av.days && av.days[ymd]) && !!(av.auto && av.auto[ymd]);
 }
@@ -146,6 +155,15 @@ export function isAutoDay(av, ymd) {
  * With `toggle`, tapping a day that already has that status puts it back to a blank day
  * (free when I mark busy days, busy when I mark free days).
  */
+/**
+ * Can a calendar import mark this day? Only a day that is free and that the person
+ * hasn't marked by hand. (When marking free days, blank days already count as busy.)
+ */
+export function importableDay(av, ymd) {
+  if (av && av.days && av.days[ymd]) return false;
+  return statusOn(av, ymd, { own: true }) === 'f';
+}
+
 export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
   const days = { ...(av.days || {}) };
   const repeat = av.repeat || {};

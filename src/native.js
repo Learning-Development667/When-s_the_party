@@ -34,7 +34,10 @@ async function calendarPlugin() {
   if (!access || !access.granted) {
     throw fail('Calendar access is switched off for The Get Together. You can allow it in your phone\'s Settings, then try again.', 'gt/calendar-denied');
   }
-  return BusyCalendar;
+  // Never return a plugin straight from an async function: Capacitor plugins answer to
+  // any property, including "then", so the promise would wait on it for ever (the
+  // endless "Looking..." in the store apps). Wrap it instead.
+  return { plugin: BusyCalendar };
 }
 
 /**
@@ -43,8 +46,12 @@ async function calendarPlugin() {
  * Titles stay in memory on this phone, to show the person what a day is.
  * Only "busy" for a day is ever saved.
  */
-export async function readPhoneCalendar(from, to) {
-  const BusyCalendar = await calendarPlugin();
+export function readPhoneCalendar(from, to) {
+  // A last safety net: the whole read, access question included, gives up after 75 seconds.
+  return timeout(readCalendar(from, to), 75000, 'Your phone\'s calendar didn\'t answer. Please try again.');
+}
+async function readCalendar(from, to) {
+  const { plugin: BusyCalendar } = await calendarPlugin();
   // Never wait forever on the phone: the events get 15 seconds, the calendar names 4
   // (without names the events still show, just without which calendar they're in).
   const [result, cals] = await Promise.all([

@@ -7,6 +7,7 @@ import { addDays, toYmd } from './dates.js';
 const pad = (n) => String(n).padStart(2, '0');
 const DAY_CODES = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
 const EVENING_STARTS = 18; // 6pm
+const MORNING_ENDS = 13; // 1pm: anything done by then still leaves the afternoon and evening free
 const NIGHT_ENDS = 6;      // an event that only runs into the small hours doesn't take the next day
 
 /** Joins folded lines and splits into { name, params, value }. Only timing fields are kept. */
@@ -117,20 +118,23 @@ function expand(start, rule, windowEnd, skip) {
  * Sorts busy spans into days. Used by the calendar file reader and by the
  * store apps, which read spans straight from the phone's calendar.
  *   spans: [{ start: Date, end: Date, allDay: boolean }]
- * Returns { allDay: [...], evening: [...], daytime: [...], events }.
- * A day appears in one list only: all-day beats evening beats daytime.
+ * Returns { allDay: [...], evening: [...], afternoon: [...], daytime: [...], events }.
+ * daytime means a morning thing (done by 1pm); afternoon means done by 6pm.
+ * A day appears in one list only: all-day beats evening beats afternoon beats daytime.
+ * A zero-length event (a reminder) never takes a day.
  */
 export function busyDaysFromSpans(spans, { from, to }) {
   const windowStart = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8));
   const windowEnd = new Date(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8), 23, 59);
-  const kind = {}; // ymd -> 'all' | 'evening' | 'daytime'
-  const rank = { all: 3, evening: 2, daytime: 1 };
+  const kind = {}; // ymd -> 'all' | 'evening' | 'afternoon' | 'daytime'
+  const rank = { all: 4, evening: 3, afternoon: 2, daytime: 1 };
   const mark = (ymd, k) => { if (ymd >= from && ymd <= to && (!kind[ymd] || rank[k] > rank[kind[ymd]])) kind[ymd] = k; };
   let events = 0;
   for (const span of spans || []) {
     const s = span.start; const end = span.end;
     if (!(s instanceof Date) || !(end instanceof Date) || isNaN(s) || isNaN(end) || end < s) continue;
     if (end < windowStart || s > windowEnd) continue;
+    if (!span.allDay && end.getTime() === s.getTime()) continue; // a reminder, not a plan
     events += 1;
     if (span.allDay) {
       const days = Math.max(1, Math.round((end - s) / 86400000));
@@ -146,12 +150,12 @@ export function busyDaysFromSpans(spans, { from, to }) {
       // Only the tail of a late night: doesn't take the day.
       if (n > 0 && endsH <= NIGHT_ENDS) break;
       if (beginsH === 0 && endsH === 24) mark(day, 'all');
-      else mark(day, endsH > EVENING_STARTS ? 'evening' : 'daytime');
+      else mark(day, endsH > EVENING_STARTS ? 'evening' : endsH > MORNING_ENDS ? 'afternoon' : 'daytime');
       if (end <= nextDay) break;
     }
   }
   const list = (k) => Object.keys(kind).filter((d) => kind[d] === k).sort();
-  return { allDay: list('all'), evening: list('evening'), daytime: list('daytime'), events };
+  return { allDay: list('all'), evening: list('evening'), afternoon: list('afternoon'), daytime: list('daytime'), events };
 }
 
 /**
@@ -192,10 +196,14 @@ export function busyDaysFromIcs(text, { from, to }) {
   return found;
 }
 
-/** Turns the lists into statuses: all-day and evening events are Busy, daytime ones leave the evening free. */
-export function statusesFromImport(found, { allDay = true, evening = true, daytime = true } = {}) {
+/**
+ * Turns the lists into statuses: all-day and evening events are Busy, afternoon
+ * ones are Maybe (only the evening is left), morning ones leave the afternoon and evening free.
+ */
+export function statusesFromImport(found, { allDay = true, evening = true, afternoon = true, daytime = true } = {}) {
   const out = {};
   if (daytime) for (const d of found.daytime) out[d] = 'e';
+  if (afternoon) for (const d of found.afternoon || []) out[d] = 'm';
   if (evening) for (const d of found.evening) out[d] = 'b';
   if (allDay) for (const d of found.allDay) out[d] = 'b';
   return out;

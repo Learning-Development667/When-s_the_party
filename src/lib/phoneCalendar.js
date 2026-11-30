@@ -2,7 +2,7 @@
 // check in My dates. Event titles only ever live in memory on the person's own
 // phone: nothing here is saved or uploaded.
 import { busyDaysFromSpans } from './icsImport.js';
-import { fmtTime } from './dates.js';
+import { fmtTime, toYmd } from './dates.js';
 
 /** Calendars that are usually reminders or other people's dates, so start switched off. */
 export const OFF_BY_DEFAULT = new Set(['birthdays', 'holidays', 'subscribed']);
@@ -34,7 +34,12 @@ export function eventsByDay(spans, { from, to }) {
   const sorted = [...(spans || [])].sort((a, b) => a.start - b.start);
   for (const span of sorted) {
     const found = busyDaysFromSpans([span], { from, to });
-    const days = [...found.allDay, ...found.evening, ...found.daytime];
+    let days = [...found.allDay, ...found.evening, ...(found.afternoon || []), ...found.daytime];
+    // A reminder (no length) doesn't take the day, but still shows in What's on.
+    if (!days.length && !span.allDay && span.start instanceof Date && span.end instanceof Date && +span.start === +span.end) {
+      const d = toYmd(span.start);
+      if (d >= from && d <= to) days = [d];
+    }
     for (const day of days) {
       (out[day] = out[day] || []).push({ title: span.title || 'Busy', time: timeLabel(span), calId: span.calId || '', allDay: !!span.allDay });
     }

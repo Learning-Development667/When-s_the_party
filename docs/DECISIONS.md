@@ -480,3 +480,13 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - The slot machinery is kept on purpose: a free and a paid version later is a one-number change (MAX_OWNED in src/store/calendarOps.js and validSlot in firestore.rules).
 - "You've created X of your 3 calendars" is gone from the Start a group sheet.
 - The profile delete rule still only checks the first three slots (rules can only afford a few lookups); the app's delete plan hands over or deletes every calendar first.
+
+## User group test, batch 1: phone calendar and marking (v1.12.56)
+A new kind of review: agents acting as real groups, judged on whether the answers make sense (not on code style). 26 confirmed problems; this batch fixes:
+- Phone calendar never finished in the store apps ("Looking…" for ever): a Capacitor plugin was returned from an async function, and plugins answer to "then", so the promise waited on it for ever. Now wrapped, plus a 75 second safety net on the whole read.
+- "Add a date range" with Look chosen said "5 days set to undefined" and saved nothing. It now starts on Busy (Free when marking free days).
+- Undo in the toast after a range or import undid the wrong change. Each toast now restores its own snapshot.
+- Calendar import no longer touches any day you marked by hand. When marking free days it explains that blank days are already busy.
+- Afternoon events (ending 1pm to 6pm) import as Maybe, not "free afternoon and evening". Morning events (done by 1pm) stay PM free. Zero-length reminders don't take a day but still show in What's on.
+- A slightly slow tap counts as a tap, so tapping a Busy day again clears it.
+- What's on says where a mark really comes from (by hand, a party, the weekly pattern, or blank in free-days marking).

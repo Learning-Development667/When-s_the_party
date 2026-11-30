@@ -13,15 +13,23 @@ describe('reading busy days from a calendar file', () => {
     expect(r.allDay).toEqual(['2027-07-10', '2027-07-11', '2027-07-12', '2027-08-01']);
     expect(r.events).toBe(2);
   });
-  it('sorts timed events into evening and daytime', () => {
+  it('sorts timed events into evening, afternoon and morning', () => {
     const r = busyDaysFromIcs(cal(
       ['SUMMARY:Dentist', 'DTSTART:20270302T100000', 'DTEND:20270302T110000'],
       ['SUMMARY:Dinner', 'DTSTART;TZID=Europe/London:20270303T193000', 'DTEND;TZID=Europe/London:20270303T220000'],
       ['SUMMARY:Long lunch', 'DTSTART:20270304T120000', 'DTEND:20270304T180000'],
       ['SUMMARY:Runs over', 'DTSTART:20270305T160000', 'DTEND:20270305T183000'],
     ), WINDOW);
-    expect(r.daytime).toEqual(['2027-03-02', '2027-03-04']);
+    expect(r.daytime).toEqual(['2027-03-02']);
+    expect(r.afternoon).toEqual(['2027-03-04']);
     expect(r.evening).toEqual(['2027-03-03', '2027-03-05']);
+  });
+  it('an afternoon event is Maybe, not "free in the afternoon", and a reminder takes no day', () => {
+    const r = busyDaysFromIcs(cal(
+      ['SUMMARY:Kids party', 'DTSTART:20270306T140000', 'DTEND:20270306T170000'],
+      ['SUMMARY:Reminder', 'DTSTART:20270307T200000', 'DTEND:20270307T200000'],
+    ), WINDOW);
+    expect(statusesFromImport(r)).toEqual({ '2027-03-06': 'm' });
   });
   it('a late night does not take the next day, but a real overnight stay does', () => {
     const r = busyDaysFromIcs(cal(
@@ -93,7 +101,7 @@ describe('reading busy days from a calendar file', () => {
     ), WINDOW);
     const everything = JSON.stringify(r) + JSON.stringify(statusesFromImport(r));
     for (const secret of ['Secret', 'hospital', 'Elsewhere', 'letter', 'Jones', 'example.com']) expect(everything).not.toContain(secret);
-    expect(Object.keys(r).sort()).toEqual(['allDay', 'daytime', 'evening', 'events']);
+    expect(Object.keys(r).sort()).toEqual(['afternoon', 'allDay', 'daytime', 'evening', 'events']);
     expect(everything).toMatch(/^[\[\]{}",:a-zA-Z0-9-]*$/);
   });
   it('turns the lists into statuses, with each kind optional', () => {
@@ -105,7 +113,7 @@ describe('reading busy days from a calendar file', () => {
   it('recognises a calendar file and survives rubbish', () => {
     expect(looksLikeIcs('BEGIN:VCALENDAR\r\nVERSION:2.0')).toBe(true);
     expect(looksLikeIcs('<html>')).toBe(false);
-    expect(busyDaysFromIcs('not a calendar at all', WINDOW)).toEqual({ allDay: [], evening: [], daytime: [], events: 0 });
+    expect(busyDaysFromIcs('not a calendar at all', WINDOW)).toEqual({ allDay: [], evening: [], afternoon: [], daytime: [], events: 0 });
     expect(busyDaysFromIcs(cal(['DTSTART:garbage'], ['RRULE:FREQ=WEEKLY']), WINDOW).events).toBe(0);
   });
 });
@@ -123,6 +131,6 @@ describe('sorting busy spans from the phone calendar', () => {
       { start: 'not a date', end: at(2027, 1, 1), allDay: false },
       { start: at(2027, 5, 2, 12), end: at(2027, 5, 2, 9), allDay: false },
     ], WINDOW);
-    expect(r).toEqual({ allDay: ['2027-07-10', '2027-07-11', '2027-07-12'], evening: ['2027-03-03', '2027-04-10'], daytime: ['2027-03-02'], events: 4 });
+    expect(r).toEqual({ allDay: ['2027-07-10', '2027-07-11', '2027-07-12'], evening: ['2027-03-03', '2027-04-10'], afternoon: [], daytime: ['2027-03-02'], events: 4 });
   });
 });

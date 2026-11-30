@@ -19,7 +19,7 @@ import { buildMarks } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { addDays, fmtMonthKey, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  applyBrush, cleanAvailability, freeHorizon, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
+  applyBrush, importableDay, markSource, cleanAvailability, freeHorizon, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { isNative } from '../native.js';
@@ -89,11 +89,21 @@ function useMyDates(remote) {
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 700);
   };
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  // Reads the newest history, so an Undo kept in a toast never works on an old copy.
   const undo = () => {
-    if (!history.length) return;
-    const prev = history[history.length - 1];
-    setHistory((h) => h.slice(0, -1));
+    const h = historyRef.current;
+    if (!h.length) return;
+    const prev = h[h.length - 1];
+    setHistory((x) => x.slice(0, -1));
     setDraft(prev, { undoable: false });
+    haptic(8);
+  };
+  /** Undo one exact change: puts back the dates as they were just before it. */
+  const undoTo = (before) => {
+    setHistory((x) => { const i = x.lastIndexOf(before); return i >= 0 ? x.slice(0, i) : x; });
+    setDraft(before, { undoable: false });
     haptic(8);
   };
   useEffect(() => {
@@ -102,7 +112,7 @@ function useMyDates(remote) {
     window.addEventListener('pagehide', flush);
     return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush(); };
   }, []);
-  return { draft, setDraft, state, flush, undo, canUndo: history.length > 0 };
+  return { draft, setDraft, state, flush, undo, undoTo, canUndo: history.length > 0 };
 }
 
 export function MyDatesScreen() {
@@ -115,7 +125,7 @@ function MyDatesEditor({ remote }) {
   const today = todayYmd();
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
-  const { draft, setDraft, state, flush, undo, canUndo } = useMyDates(remote);
+  const { draft, setDraft, state, flush, undo, undoTo, canUndo } = useMyDates(remote);
   const way = markingMode(draft);
   // 'look' (the default) opens a day to see it and change it; the others paint days quickly.
   const [brush, setBrush] = useState('look');
@@ -183,10 +193,11 @@ function MyDatesEditor({ remote }) {
   const [partFor, setPartFor] = useState(null);
   const switchSheet = (name) => { setSheet(null); setTimeout(() => setSheet(name), 320); };
   const markDays = (days, status) => {
+    const before = draft;
     let next = draft;
     for (const d of days) next = applyBrush(next, d, status);
     setDraft(next); haptic([10, 30, 10]);
-    if (days.length > 1) toast(`${days.length} days set to ${STATUS_LABEL[status]}.`, { duration: 6000, action: { label: 'Undo', run: undo } });
+    if (days.length > 1) toast(`${days.length} days set to ${STATUS_LABEL[status]}.`, { duration: 6000, action: { label: 'Undo', run: () => undoTo(before) } });
   }; // days waiting for "morning or afternoon?"
   const onDay = (ymd) => {
     if (brush === 'look') { haptic(6); setCheckDay(ymd); return; }
@@ -201,11 +212,14 @@ function MyDatesEditor({ remote }) {
       return;
     }
     if (brush === 'part') { haptic(6); setPartFor(days); return; }
+    // A slightly slow tap is a "range" of one day: treat it as a tap, so tapping again still clears it.
+    if (days.length === 1) { onDay(days[0]); return; }
+    const before = draft;
     let next = draft;
     for (const d of days) next = applyBrush(next, d, brush);
     setDraft(next);
     haptic([10, 30, 10]);
-    if (days.length > 1) toast(`${days.length} days set to ${brush === 'clear' ? 'Free' : STATUS_LABEL[brush]}.`, { duration: 6000, action: { label: 'Undo', run: undo } });
+    if (days.length > 1) toast(`${days.length} days set to ${brush === 'clear' ? 'Free' : STATUS_LABEL[brush]}.`, { duration: 6000, action: { label: 'Undo', run: () => undoTo(before) } });
   };
 
   return (
@@ -315,7 +329,7 @@ function MyDatesEditor({ remote }) {
         </Sheet>
       )}
       {checkDay && (
-        <DayCheckSheet ymd={checkDay} current={statusOn(draft, checkDay, { own: true })} way={way}
+        <DayCheckSheet ymd={checkDay} current={statusOn(draft, checkDay, { own: true })} source={markSource(draft, checkDay)} way={way}
           onMark={(id) => setDraft(applyBrush(draft, checkDay, id))}
           onClose={() => setCheckDay(null)} />
       )}
@@ -323,24 +337,26 @@ function MyDatesEditor({ remote }) {
       {sheet === 'range' && (
         <RangeSheet today={today} last={allDays[allDays.length - 1]} brush={brush} way={way}
           onApply={(days, status) => {
+            const before = draft;
             let next = draft;
             for (const d of days) next = applyBrush(next, d, status);
             setDraft(next);
-            toast(`${days.length} ${days.length === 1 ? 'day' : 'days'} set to ${status === 'clear' ? 'Free' : STATUS_LABEL[status]}.`, { duration: 6000, action: { label: 'Undo', run: undo } });
+            toast(`${days.length} ${days.length === 1 ? 'day' : 'days'} set to ${status === 'clear' ? 'Free' : STATUS_LABEL[status]}.`, { duration: 6000, action: { label: 'Undo', run: () => undoTo(before) } });
           }}
           onClose={() => setSheet(null)} />
       )}
       {sheet === 'import' && (
         <ImportSheet today={today} last={allDays[allDays.length - 1]} draft={draft}
           onApply={(statuses) => {
+            const before = draft;
             let next = draft; let added = 0;
             for (const [day, status] of Object.entries(statuses)) {
-              if (statusOn(next, day, { own: true }) !== 'f') continue;
+              if (!importableDay(draft, day)) continue;
               next = applyBrush(next, day, status); added += 1;
             }
             if (!added) { toast('Nothing new to add: those days were already marked.'); return; }
             setDraft(next);
-            toast(`${added} ${added === 1 ? 'day' : 'days'} marked from your calendar.`, { duration: 7000, action: { label: 'Undo', run: undo } });
+            toast(`${added} ${added === 1 ? 'day' : 'days'} marked from your calendar.`, { duration: 7000, action: { label: 'Undo', run: () => undoTo(before) } });
           }}
           onClose={() => setSheet(null)} />
       )}

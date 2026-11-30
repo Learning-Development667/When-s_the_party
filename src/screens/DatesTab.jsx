@@ -10,7 +10,7 @@ import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport, busyDaysFromSpans } from '../lib/icsImport.js';
@@ -262,7 +262,7 @@ function LayersSheet({ toggles, onClose }) {
 export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const [found, setFound] = useState(null);
   const [error, setError] = useState('');
-  const [use, setUse] = useState({ allDay: true, evening: true, daytime: true });
+  const [use, setUse] = useState({ allDay: true, evening: true, afternoon: true, daytime: true });
   const [on, setOn] = useState({});
   const [skip, setSkip] = useState({});
   const [busy, run] = useAction();
@@ -297,9 +297,9 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const whatsOn = found ? eventsByDay(spans, { from: today, to: last }) : {};
   const all = days ? statusesFromImport(days, use) : {};
   const statuses = Object.fromEntries(Object.entries(all).filter(([d]) => !skip[d]));
-  const freshDays = Object.keys(all).filter((d) => statusOn(draft, d, { own: true }) === 'f').sort();
-  const fresh = Object.keys(statuses).filter((d) => statusOn(draft, d, { own: true }) === 'f').length;
-  const total = days ? days.allDay.length + days.evening.length + days.daytime.length : 0;
+  const freshDays = Object.keys(all).filter((d) => importableDay(draft, d)).sort();
+  const fresh = Object.keys(statuses).filter((d) => importableDay(draft, d)).length;
+  const total = days ? days.allDay.length + days.evening.length + days.afternoon.length + days.daytime.length : 0;
   const counts = found ? countByCalendar(found.spans) : {};
   const calName = Object.fromEntries(((found && found.calendars) || []).map((c) => [c.id, c.name]));
   const row = (key, label, hint, n) => (
@@ -347,7 +347,8 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
             <div class="list">
               {row('allDay', 'All-day events', 'Marked as Busy', days.allDay.length)}
               {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', days.evening.length)}
-              {row('daytime', 'Daytime events', 'Finished by 6pm. Marked as PM free', days.daytime.length)}
+              {row('afternoon', 'Afternoon events', 'Finished by 6pm. Marked as Maybe, as only the evening is left', days.afternoon.length)}
+              {row('daytime', 'Morning events', 'Finished by 1pm. Marked as PM free', days.daytime.length)}
             </div>
             {freshDays.length > 0 && (
               <details class="import-review">
@@ -358,7 +359,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
                     <li key={d}>
                       <label class="row" style={{ gap: '10px', alignItems: 'flex-start' }}>
                         <input type="checkbox" checked={!skip[d]} onChange={(e) => setSkip({ ...skip, [d]: !e.currentTarget.checked })} style={{ marginTop: '3px', width: '20px', height: '20px' }} />
-                        <span class="grow"><strong>{fmtDay(d)}</strong> <span class="muted small">{all[d] === 'e' ? 'PM free' : 'Busy'}</span>
+                        <span class="grow"><strong>{fmtDay(d)}</strong> <span class="muted small">{all[d] === 'e' ? 'PM free' : all[d] === 'm' ? 'Maybe' : 'Busy'}</span>
                           {(whatsOn[d] || []).map((ev, i) => (
                             <span class="sub" key={i} style={{ display: 'block' }}>{ev.time}: {ev.title}{calName[ev.calId] ? ` (${calName[ev.calId]})` : ''}</span>
                           ))}
@@ -369,6 +370,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
                 </ul>
               </details>
             )}
+            {markingMode(draft) === 'free' && <p class="notice">You mark the days you're free, so blank days already count as busy. Days you've marked Free yourself are left as they are: tap What's on in My dates to check them against your calendar.</p>}
             <p class="small muted">Days you've already marked yourself are left as they are. You can import again whenever your calendar changes, and tap What's on in My dates to see any day's events.</p>
           </div>
         )}
@@ -381,7 +383,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
  * "What's on": what the phone calendar has on one day, shown only on this phone,
  * with buttons to mark the day. Used in My dates in the store apps.
  */
-export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
+export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onClose }) {
   const [state, setState] = useState(isNative ? { loading: true } : { web: true });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -411,7 +413,11 @@ export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
           )}
           {state.web && <p class="muted">In the App Store and Google Play apps, your phone calendar's events for this day show here.</p>}
           {state.list && state.list.length === 0 && (
-            <p class="muted">{current === 'f' ? 'Nothing on this day.' : 'Nothing in your phone calendar on this day, so this mark was made by hand (or the event has since moved).'}</p>
+            <p class="muted">{current === 'f' ? 'Nothing on this day.'
+              : source === 'party' ? 'Nothing in your phone calendar on this day. It shows as busy because you\'re going to a party.'
+                : source === 'pattern' ? 'Nothing in your phone calendar on this day. It comes from your weekly pattern.'
+                  : source === 'blank' ? 'Nothing in your phone calendar on this day. You mark the days you\'re free, so a blank day counts as busy.'
+                    : 'Nothing in your phone calendar on this day, so you marked it yourself (or the event has since moved).'}</p>
           )}
           {state.list && state.list.length > 0 && (
             <ul class="list">
@@ -440,7 +446,8 @@ export function DayCheckSheet({ ymd, current, way, onMark, onClose }) {
 export function RangeSheet({ today, last, brush, way, onApply, onClose }) {
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
-  const [status, setStatus] = useState(brush);
+  // Start on the brush in hand if it is a real mark ("Look" and "Part day" aren't): else Busy (or Free when marking free days).
+  const [status, setStatus] = useState(() => (brushesFor(way).some(([id]) => id === brush) ? brush : (way === 'free' ? 'clear' : 'b')));
   const ok = isValidYmd(from) && isValidYmd(to) && from >= today && to <= last && from <= to;
   const days = ok ? rangeOf(from, to) : [];
   return (

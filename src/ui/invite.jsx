@@ -1,4 +1,5 @@
 // Invite by link and QR code.
+import { profile } from '../store/session.js';
 import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
@@ -8,7 +9,18 @@ import { resetInvite } from '../store/calendarOps.js';
 import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
 
-export const inviteUrl = (token) => `${publicOrigin()}/join/${token}`;
+// The link says who it's from and what it's for, so the sign in page can say so before anyone signs in.
+export const inviteUrl = (token, { name, by } = {}) => {
+  const q = new URLSearchParams();
+  if (name) q.set('g', String(name).slice(0, 60));
+  if (by) q.set('by', String(by).split(' ')[0].slice(0, 30));
+  const s = q.toString();
+  return `${publicOrigin()}/join/${token}${s ? `?${s}` : ''}`;
+};
+/** What an invite link says about itself: { group, by } (may be empty). */
+export function inviteHints() {
+  try { const q = new URLSearchParams(location.search); return { group: q.get('g') || '', by: q.get('by') || '' }; } catch { return { group: '', by: '' }; }
+}
 
 export function QR({ text, size = 220 }) {
   const { d, n } = useMemo(() => {
@@ -42,7 +54,7 @@ export async function copyText(text) {
 }
 
 export function InviteSheet({ calId, cal, isAdmin, onClose }) {
-  const url = inviteUrl(cal.inviteToken);
+  const url = inviteUrl(cal.inviteToken, { name: cal.name, by: profile.value && profile.value.displayName });
   const [busy, run] = useAction();
   const copy = async () => {
     if (await copyText(url)) { haptic(10); toast('Invite link copied'); }

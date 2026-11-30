@@ -1,3 +1,4 @@
+import { inviteHints } from '../ui/invite.jsx';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { prepareAppleWeb } from '../lib/appleWeb.js';
 import { isNative } from '../native.js';
@@ -78,7 +79,9 @@ export function Login({ joining }) {
             <h1>{joining ? 'You\'re invited!' : signup ? 'Create your free account' : 'Welcome back'}</h1>
             <p>{signup ? 'It takes a few seconds. Then find a date that works for everyone.' : 'Sign in to see your groups and dates.'}</p>
           </header>
-          {joining && <p class="notice" role="status"><strong>You've been invited to a calendar.</strong> Sign in or create an account to join.</p>}
+          {joining && (() => { const h = inviteHints(); return (
+            <p class="notice" role="status"><strong>{h.by ? `${h.by} invited you` : 'You\'ve been invited'}{h.group ? ` to ${h.group}` : ' to a group'}.</strong> Create a free account (or sign in) to join and help pick the date.</p>
+          ); })()}
           {link && (
             <div class="notice warn" role="alert">
               <strong>You already have an account{link.email ? ` for ${link.email}` : ''}.</strong>{' '}

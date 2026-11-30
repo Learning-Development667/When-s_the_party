@@ -439,3 +439,11 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Tap targets: chips, segmented buttons and small buttons are 44px tall (Apple's minimum).
 - Smaller: avatar stack overlaps less so initials show; "Voting closes" is hidden once a party is confirmed; the Settings appearance switch fits a 360px phone (icons drop below 400px); the notification switch is "Birthday reminders" so it isn't confused with the Birthdays calendar marker; the amber notice box is softer with an edge.
 - Not done here: making every screen's header the same style and aligned on iPad and computer (bigger; listed for later).
+
+## Review leftovers, batch 3 (v1.12.44): invites and parties
+- Invite links now say who they're from and what for (/join/TOKEN?g=Group&by=FirstName; nothing private). The sign in page reads "Mark invited you to Skidz Get Together" before anyone signs in, and the join page says who invited you. "Join calendar" is "Join the group".
+- The Parties tab shows a purple badge with how many parties are waiting for your vote.
+- One party a day: suggesting a date that already has a party says so and asks for another day (or to vote on that one).
+- The Suggest sheet's date ideas show people (4/5, all 5), not percentages.
+- Removing someone explains, and then says in a longer toast, that the invite link is new and must be shared again with anyone still to join (the reset itself stays, so they can't walk back in).
+- Still open from this area: the "Details and RSVP" link in WhatsApp for non-members and signed-out people, notification switches when the phone has notifications off, and an iPhone check of "Add to my calendar".

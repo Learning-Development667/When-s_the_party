@@ -4,6 +4,7 @@ import { Busy, Empty, toast, useAction } from '../ui/kit.jsx';
 import { previewInvite, joinCalendar } from '../store/calendarOps.js';
 import { myCalendarIds } from '../store/calendars.js';
 import { navigate } from '../router.js';
+import { inviteHints } from '../ui/invite.jsx';
 import { haptic } from '../lib/util.js';
 
 export function Join({ token, onDone }) {
@@ -54,12 +55,12 @@ export function Join({ token, onDone }) {
               <div class="art" aria-hidden="true"><Icon name="party" size={44} /></div>
               <span class="tag purple">You're invited</span>
               <h1>{invite.calName}</h1>
-              <p>Join this calendar to share when you're free and help pick the date.</p>
+              <p>{inviteHints().by ? `${inviteHints().by} invited you. ` : ''}Join to share when you're free and help pick the date.</p>
             </div>
             <p class="notice small" style={{ textAlign: 'left' }}>
               Members will see your name, photo, birthday (day and month) and which days you're busy. They never see why.
             </p>
-            <button class="btn party block" onClick={join} disabled={busy}>Join calendar</button>
+            <button class="btn party block" onClick={join} disabled={busy}>Join the group</button>
             <button class="link-btn" onClick={home}>Not now</button>
           </div>
         )}

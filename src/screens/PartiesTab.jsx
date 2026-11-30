@@ -120,6 +120,9 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   if (!title.trim()) problems.push('Give it a name.');
   if (!isValidYmd(date)) problems.push('Choose a date.');
   else if (!party && date < today) problems.push('The date has already passed.');
+  // One party a day: suggest a different date, or vote on the one already there.
+  const clash = isValidYmd(date) && (detail.parties.value || []).find((p) => p.date === date && (!party || p.id !== party.id) && p.status !== 'cancelled');
+  if (clash) problems.push(`"${clash.title}" is already on ${fmtDay(date)}. Pick another day, or vote on that one.`);
   if (!isValidYmd(deadline)) problems.push('Choose when voting closes.');
   else if (isValidYmd(date) && deadline > date) problems.push('Voting should close on or before the party date.');
 
@@ -154,7 +157,7 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
                 <div class="chips" role="group" aria-labelledby="np-date-label">
                   {suggestions.map((s) => (
                     <button key={s.ymd} type="button" class="chip" aria-pressed={date === s.ymd} onClick={() => { haptic(6); pickDate(s.ymd); }}>
-                      {fmtDay(s.ymd)} <span class="tiny" style={{ opacity: 0.85 }}>{s.pct}%</span>
+                      {fmtDay(s.ymd)} <span class="tiny" style={{ opacity: 0.85 }}>{s.everyoneFree ? `all ${s.count}` : `${s.free.length}/${s.count}`}</span>
                     </button>
                   ))}
                 </div>

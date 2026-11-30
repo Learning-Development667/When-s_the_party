@@ -70,12 +70,12 @@ function MemberSheet({ calId, member, photo, onClose }) {
   const remove = async (close) => {
     const ok = await confirmDialog({
       title: `Remove ${member.displayName}?`, danger: true, confirmLabel: 'Remove',
-      body: 'They will lose access to this calendar and their dates will be taken out. The invite link will be reset so they can\'t use the old one to rejoin.',
+      body: 'They\'ll lose access to this group and their dates will be taken out. This also makes a new invite link so they can\'t rejoin, so anyone you\'ve invited who hasn\'t joined yet will need the new link (Invite, then share it again).',
     });
     if (!ok) return;
     run(async () => {
       await removeMember(calId, member.uid);
-      toast(`${member.displayName} has been removed and the invite link reset.`);
+      toast(`${member.displayName} has been removed. The invite link is new: share it again with anyone still to join.`, { duration: 7000 });
       close();
     });
   };

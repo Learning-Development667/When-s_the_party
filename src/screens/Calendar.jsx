@@ -24,6 +24,8 @@ export function CalendarScreen({ calId }) {
     try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; }
   });
   // ?invite=1 (from "What's next") opens the invite panel straight away.
+  // Parties waiting for my vote, shown as a badge on the Parties tab.
+  const toVote = ((entry && entry.parties) || []).filter((p) => p.status === 'proposed' && !(p.votes && p.votes[user.value.uid])).length;
   const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('invite') ? 'invite' : null));
   const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);
@@ -72,6 +74,7 @@ export function CalendarScreen({ calId }) {
           {TABS.map(([id, label, icon]) => (
             <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="cal-panel" onClick={() => setTab(id)}>
               <Icon name={icon} size={16} /> {label}
+              {id === 'parties' && toVote > 0 && <span class="tab-badge" aria-label={`${toVote} waiting for your vote`}>{toVote}</span>}
             </button>
           ))}
         </div>

@@ -460,3 +460,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - The group's Dates / Parties / People tabs follow the standard keyboard pattern: one Tab stop, Left and Right move between tabs, Home and End jump to the ends.
 - The feedback mood picker works with the arrow keys as a proper radio group.
 - Left for a bigger piece of work (logged in PROGRESS): moving and resizing a photo before using it; saving My dates day by day so two phones can't overwrite each other; making group deletion a single step; protecting an open app from an update mid-use; ranking holidays lower and counting half days the same way everywhere in the best-date maths; header styles aligned on iPad and computer; the WhatsApp RSVP link for people not yet in the group.
+
+## Friendly invites with the app link (v1.12.50)
+- Send on WhatsApp (and Share) now sends: "Hey! I'm using The Get Together to find dates we can all actually make, between everyone's busy schedules. Join "<group>" here and mark the days you can't do (it takes a minute): <invite link>. Or get the app: iPhone: <TestFlight public link>". Android is added in src/lib/appLinks.js once Google's review is through.
+- On an iPhone web browser, the invite pages offer "Get the iPhone app" (then Join a group in the app and paste the link; the store app doesn't open web links by itself yet).

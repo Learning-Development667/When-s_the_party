@@ -1,4 +1,5 @@
 import { inviteHints } from '../ui/invite.jsx';
+import { IPHONE_APP, onAppleWeb } from '../lib/appLinks.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { prepareAppleWeb } from '../lib/appleWeb.js';
 import { isNative } from '../native.js';
@@ -81,7 +82,8 @@ export function Login({ joining }) {
             <p>{signup ? 'It takes a few seconds. Then find a date that works for everyone.' : 'Sign in to see your groups and dates.'}</p>
           </header>
           {joining && (() => { const h = inviteHints(); return (
-            <p class="notice" role="status"><strong>{h.by ? `${h.by} invited you` : 'You\'ve been invited'}{h.group ? ` to ${h.group}` : ' to a group'}.</strong> Create a free account (or sign in) to join and help pick the date.</p>
+            <p class="notice" role="status"><strong>{h.by ? `${h.by} invited you` : 'You\'ve been invited'}{h.group ? ` to ${h.group}` : ' to a group'}.</strong> Create a free account (or sign in) to join and help pick the date.
+              {onAppleWeb() && <> Prefer the app? <a href={IPHONE_APP} target="_blank" rel="noopener">Get it for iPhone</a>, then tap Join a group in the app and paste this link.</>}</p>
           ); })()}
           {link && (
             <div class="notice warn" role="alert">

@@ -8,6 +8,7 @@ import { inviteEmail, inviteMember, looksLikeEmail, peopleIKnow, pendingFor } fr
 import { resetInvite } from '../store/calendarOps.js';
 import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
+import { inviteMessage } from '../lib/appLinks.js';
 
 // The link says who it's from and what it's for, so the sign in page can say so before anyone signs in.
 export const inviteUrl = (token, { name, by } = {}) => {
@@ -61,7 +62,7 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
     else toast('Couldn\'t copy. Press and hold the link to copy it.', { bad: true });
   };
   const share = async () => {
-    try { await navigator.share({ title: 'The Get Together', text: `Join "${cal.name}" on The Get Together so we can find a date.`, url }); }
+    try { await navigator.share({ title: 'The Get Together', text: inviteMessage({ group: cal.name, url, from: true }) }); }
     catch { /* cancelled */ }
   };
   const reset = async () => {
@@ -81,7 +82,7 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
         <p class="invite-link small" aria-label="Invite link">{url}</p>
         <div class="row" style={{ justifyContent: 'center' }}>
           <button class="btn primary" onClick={copy} data-autofocus><Icon name="copy" size={18} /> Copy link</button>
-          <a class="btn whatsapp" href={`https://wa.me/?text=${encodeURIComponent(`Join "${cal.name}" on The Get Together so we can find a date: ${url}`)}`} target="_blank" rel="noopener">
+          <a class="btn whatsapp" href={`https://wa.me/?text=${encodeURIComponent(inviteMessage({ group: cal.name, url, from: true }))}`} target="_blank" rel="noopener">
             <Icon name="share" size={18} /> Send on WhatsApp
           </a>
           {navigator.share && <button class="btn" onClick={share}><Icon name="share" size={18} /> Share</button>}

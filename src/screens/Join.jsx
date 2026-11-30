@@ -5,6 +5,7 @@ import { previewInvite, joinCalendar } from '../store/calendarOps.js';
 import { myCalendarIds } from '../store/calendars.js';
 import { navigate } from '../router.js';
 import { inviteHints } from '../ui/invite.jsx';
+import { IPHONE_APP, onAppleWeb } from '../lib/appLinks.js';
 import { haptic } from '../lib/util.js';
 
 export function Join({ token, onDone }) {
@@ -61,6 +62,7 @@ export function Join({ token, onDone }) {
               Members will see your name, photo, birthday (day and month) and which days you're busy. They never see why.
             </p>
             <button class="btn party block" onClick={join} disabled={busy}>Join the group</button>
+            {onAppleWeb() && <a class="btn outline block" href={IPHONE_APP} target="_blank" rel="noopener"><Icon name="download" size={18} /> Get the iPhone app</a>}
             <button class="link-btn" onClick={home}>Not now</button>
           </div>
         )}

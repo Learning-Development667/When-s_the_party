@@ -15,8 +15,19 @@ const group = ((await asc.call('GET', `/v1/betaGroups?filter[app]=${app.id}&filt
 if (!group) { say('There is no "Public" TestFlight group yet.'); process.exit(0); }
 
 // Has Apple approved any build for outside testers?
-const subs = await asc.call('GET', `/v1/betaAppReviewSubmissions?filter[build.app]=${app.id}&limit=20&include=build`).catch(() => ({ data: [] }));
-const states = (subs.data || []).map((s) => s.attributes.betaReviewState);
+let states = [];
+try {
+  const builds = await asc.call('GET', `/v1/builds?filter[app]=${app.id}&sort=-uploadedDate&limit=10&include=betaAppReviewSubmission,preReleaseVersion&fields[builds]=version,processingState,betaAppReviewSubmission,preReleaseVersion`);
+  const subs = (builds.included || []).filter((x) => x.type === 'betaAppReviewSubmissions');
+  states = subs.map((x) => x.attributes.betaReviewState);
+  const vers = Object.fromEntries((builds.included || []).filter((x) => x.type === 'preReleaseVersions').map((x) => [x.id, x.attributes.version]));
+  for (const b of builds.data || []) {
+    const sid = b.relationships && b.relationships.betaAppReviewSubmission && b.relationships.betaAppReviewSubmission.data && b.relationships.betaAppReviewSubmission.data.id;
+    const sub = subs.find((x) => x.id === sid);
+    const v = vers[b.relationships && b.relationships.preReleaseVersion && b.relationships.preReleaseVersion.data && b.relationships.preReleaseVersion.data.id] || '?';
+    console.log(`build ${v} (${b.attributes.version}): ${b.attributes.processingState}, review ${sub ? sub.attributes.betaReviewState : 'not submitted'}`);
+  }
+} catch (e) { say(`Couldn't read the review status: ${e.message}`); }
 const approved = states.includes('APPROVED');
 say(`Beta App Review: ${states.length ? [...new Set(states)].join(', ') : 'nothing submitted yet'}.`);
 

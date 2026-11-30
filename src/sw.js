@@ -75,12 +75,16 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/brand/backgrounds/')) { event.respondWith(staleWhileRevalidate(request)); return; }
 
   // Page loads: serve the saved app shell straight away so it opens offline.
+  // Never fail a page load: saved shell, else the network, else any saved copy, else a plain message.
   if (request.mode === 'navigate') {
-    event.respondWith(
-      caches.match('/index.html', { cacheName: SHELL })
-        .then((hit) => hit || fetch(request).catch(() => caches.match('/index.html')))
-        .then(direct)
-    );
+    event.respondWith((async () => {
+      try { const hit = await caches.match('/index.html', { cacheName: SHELL }); if (hit) return await direct(hit); } catch (e) { /* that cache has gone */ }
+      try { return await direct(await fetch(request)); } catch (e) { /* offline */ }
+      try { const any = await caches.match('/index.html'); if (any) return await direct(any); } catch (e) { /* nothing saved */ }
+      return new Response('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Get Together</title>'
+        + '<body style="font-family:sans-serif;background:#1E0B3A;color:#fff;padding:32px"><h1>You seem to be offline</h1><p>Check your connection, then try the link again.</p></body>',
+        { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } });
+    })());
     return;
   }
   event.respondWith(cacheFirst(request).catch(() => caches.match(request).then((hit) => direct(hit) || Response.error())));

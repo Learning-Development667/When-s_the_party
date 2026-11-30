@@ -6,7 +6,7 @@ rules_version = '2';
 //  1. Nothing is readable or writable unless a rule below says so.
 //  2. A calendar is only visible to its members. Membership is the member
 //     document at calendars/{calId}/members/{uid}.
-//  3. Limits (3 calendars per person, one vote each, day and month only for
+//  3. Limits (a hidden safety cap of 50 calendars per person, one vote each, day and month only for
 //     birthdays) are enforced here, not just in the app.
 //
 // Proved by the emulator tests in tests/rules.
@@ -26,6 +26,9 @@ service cloud.firestore {
     function calPath(calId) { return /databases/$(database)/documents/calendars/$(calId); }
     function memberPath(calId, uid) { return /databases/$(database)/documents/calendars/$(calId)/members/$(uid); }
     function slotPath(uid, slot) { return /databases/$(database)/documents/users/$(uid)/owned/$(slot); }
+    // Owner slots "1" to "50": a quiet safety cap against abuse on the free plan, not a
+    // feature. To bring back a limit (say for a free and a paid version) change this.
+    function validSlot(slot) { return slot is string && slot.matches('^([1-9]|[1-4][0-9]|50)$'); }
 
     // A membership only counts while the calendar itself exists.
     function isMember(calId) { return signedIn() && exists(calPath(calId)) && exists(memberPath(calId, me())); }
@@ -184,6 +187,8 @@ service cloud.firestore {
       allow create: if isOwner() && validUser(request.resource.data);
       allow update: if isOwner() && validUser(request.resource.data);
       // I can't delete my profile while I still own a calendar: hand it over or delete it first.
+      // Rules can only afford a few lookups, so this checks the first three slots; the
+      // app's delete plan (src/store/account.js) hands over or deletes every calendar first.
       allow delete: if isOwner() && slotIsClear('1') && slotIsClear('2') && slotIsClear('3');
 
       // My photo and the master copy of my dates.
@@ -195,15 +200,15 @@ service cloud.firestore {
         );
       }
 
-      // One slot per calendar I create. There are only three slots, so I can
-      // only ever have three calendars of my making in existence. A slot can
+      // One slot per calendar I create. There are 50 slots (a safety cap nobody
+      // should reach), so I can only ever have 50 calendars of my making in existence. A slot can
       // only be made together with its brand new calendar, and is only freed
       // when that calendar is deleted. Handing a calendar to someone else does
       // not free it, so the limit can't be dodged by passing calendars around.
       match /owned/{slot} {
         allow read: if isOwner();
         allow create: if isOwner()
-          && slot in ['1', '2', '3']
+          && validSlot(slot)
           && request.resource.data.keys().hasOnly(['calId']) && shortString(request.resource.data.calId, 40)
           && !exists(calPath(request.resource.data.calId))
           && getAfter(calPath(request.resource.data.calId)).data.ownerId == me()
@@ -284,7 +289,7 @@ service cloud.firestore {
         return d.keys().hasOnly(['name', 'ownerId', 'ownerSlot', 'createdAt', 'updatedAt', 'inviteToken', 'background'])
           && d.name is string && d.name.size() >= 1 && d.name.size() <= 60
           && shortString(d.ownerId, 128)
-          && d.ownerSlot in ['1', '2', '3']
+          && validSlot(d.ownerSlot)
           && isTime(d.createdAt) && timeOrNull(d.get('updatedAt', null))
           && d.inviteToken is string && d.inviteToken.size() >= 20 && d.inviteToken.size() <= 64
           && d.background is map && d.background.keys().hasOnly(['type', 'id', 'v'])
@@ -295,7 +300,7 @@ service cloud.firestore {
       allow get: if isMember(calId);
       allow list: if false;
 
-      // Creating a calendar must, in the same batch, take one of my three
+      // Creating a calendar must, in the same batch, take one of my
       // slots and make me its first admin.
       allow create: if signedIn()
         && validCalendar(request.resource.data)

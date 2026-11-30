@@ -80,7 +80,7 @@ function CalCard({ cal }) {
 function AddCalendar({ onClose }) {
   const [name, setName] = useState('');
   const [busy, run] = useAction();
-  // Calendars I created that still exist (even ones I've since handed on) count towards my three.
+  // Calendars I created that still exist (even ones I've since handed on) count towards the safety cap.
   const [owned, setOwned] = useState(() => Object.values(calendars.value).filter((c) => c.data && c.data.ownerId === user.value.uid).length);
   useEffect(() => { ownedSlots().then((used) => setOwned(Object.keys(used).length)).catch(() => {}); }, []);
   const full = owned >= MAX_OWNED;
@@ -101,9 +101,8 @@ function AddCalendar({ onClose }) {
           <label for="cal-name">Calendar name</label>
           <input id="cal-name" class="input" value={name} maxLength={60} placeholder="When's the Party" data-autofocus
             onInput={(e) => setName(e.currentTarget.value)} disabled={full} />
-          <span class="hint">You've created {owned} of your {MAX_OWNED} calendars. You can join as many as you like.</span>
         </div>
-        {full && <p class="notice warn">You've created {MAX_OWNED} calendars that are still going. Delete one to make room.</p>}
+        {full && <p class="notice warn">You've created {MAX_OWNED} groups that are still going, which is the most one person can run. Delete one to make room.</p>}
         <button class="btn party block" type="submit" disabled={busy || full || !name.trim()}><Icon name="plus" size={18} /> Create group</button>
       </form>
     </Sheet>

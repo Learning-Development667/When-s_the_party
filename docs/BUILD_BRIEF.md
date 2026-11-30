@@ -27,7 +27,7 @@ FIRST RUN:
 - Home: "Add calendar" or "Join calendar", plus a list of my calendars and a countdown to the next confirmed party.
 
 CALENDARS AND SECURITY:
-- Any user can create up to 3 calendars they own (enforce in the security rules, not just the UI). They can join unlimited calendars by invite.
+- Any user can create as many calendars as they like (a hidden safety cap of 50 lives in the security rules, against abuse on the free plan). They can join unlimited calendars by invite. A limit may come back later as part of a free and paid version.
 - Calendars are completely isolated. Only members can read or write anything in a calendar. Write Firestore security rules, plus rules unit tests run in the emulator, that prove a non-member can read nothing.
 - Invite by link and QR code using a random token. Only the current token works. Admins can reset it.
 - Creator is admin. Admins can make other members admin, remove members, reset the invite, rename the calendar, and set its background (upload or take a photo).
@@ -81,7 +81,7 @@ HOW TO WORK:
 These came from Mark after reviewing v1.8.0. Where they differ from the brief above, these win.
 
 1. **Everyone gets their own Get Together.** The first time someone signs in, a blank calendar is made for them ("Mark's Get Together"). It is theirs to rename, decorate and invite people to. They can join as many other calendars as they like by invite. Mark's own one is renamed "When's the Party", and he sends that invite link to everyone.
-2. **The 3 calendar limit is no longer a feature.** It stays in the security rules only as a quiet safety cap against abuse on the free plan. "Add another" is a small link, not a headline button.
+2. **There is no calendar limit.** A hidden cap of 50 stays in the security rules only as a safety net against abuse on the free plan. "Add another" is a small link, not a headline button.
 3. **Dates are per person, and parties make you busy everywhere.** You mark your dates once and they show in every calendar you are in. If you are Going to a confirmed party in one calendar, your other calendars show that day as Busy (Maybe shows as Maybe). They never see which party or which calendar.
 4. **Import busy days from your own calendar: coming soon, with the store apps.** (Updated later the same day.) Importing must work for iPhone and Android alike and be done entirely by the user, with nothing for Mark to set up. A website can't do that, so it is shown as "Coming soon" until the app is on the App Store and Google Play, where it reads the phone's own calendar after the user taps Allow. Only busy times are ever read. Diary details (titles, places, people, notes) are never read, stored or shown. This is stated in the privacy policy.
 5. **Get the app onto the App Store and Google Play as soon as possible.** See STORE.md.

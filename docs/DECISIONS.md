@@ -474,3 +474,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 ## Day colours count people, and the soonest week wins a tie (v1.12.54)
 - A day is green ("Nearly everyone free") when only one person can't fully make it in a group of 3 or more, as well as at 80% or more. 3 of 4 free was showing yellow at 75%, which looked wrong to Mark.
 - Best dates: highest score first, then the soonest week, then Friday and the weekend inside that week. Before, a Saturday two months away beat an earlier Friday with the same score.
+
+## No calendar limit (v1.12.55)
+- Mark asked to remove the 3 calendar limit. Anyone can now create as many groups as they like. A hidden cap of 50 per person stays in the security rules (validSlot) purely as a safety net against abuse on the free Firebase plan; nobody should ever see it.
+- The slot machinery is kept on purpose: a free and a paid version later is a one-number change (MAX_OWNED in src/store/calendarOps.js and validSlot in firestore.rules).
+- "You've created X of your 3 calendars" is gone from the Start a group sheet.
+- The profile delete rule still only checks the first three slots (rules can only afford a few lookups); the app's delete plan hands over or deletes every calendar first.

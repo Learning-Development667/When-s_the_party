@@ -337,20 +337,23 @@ describe('creating calendars: three per person, enforced here', () => {
   });
   it('fails without an owner slot, with a made-up slot, or without the admin member doc', async () => {
     await assertFails(create('erin', 'new1', '1', { withSlot: false }));
-    await assertFails(create('erin', 'new1', '4'));
+    await assertFails(create('erin', 'new1', '51'));
+    await assertFails(create('erin', 'new1', '01'));
+    await assertFails(create('erin', 'new1', 'x'));
     await assertFails(create('erin', 'new1', '0'));
     await assertFails(create('erin', 'new1', '1', { withMember: false }));
     await assertFails(create('erin', 'new1', '1', { role: 'member' }));
     await assertFails(create('erin', 'new1', '1', { ownerId: 'alice' }));
   });
-  it('a fourth calendar is refused', async () => {
+  it('more than three calendars is fine, a taken slot is refused, and 50 is the safety cap', async () => {
     await assertSucceeds(create('erin', 'new1', '1'));
     await assertSucceeds(create('erin', 'new2', '2'));
     await assertSucceeds(create('erin', 'new3', '3'));
-    await assertFails(create('erin', 'new4', '1'));
-    await assertFails(create('erin', 'new4', '2'));
-    await assertFails(create('erin', 'new4', '3'));
-    await assertFails(create('erin', 'new4', '4'));
+    await assertSucceeds(create('erin', 'new4', '4'));
+    await assertSucceeds(create('erin', 'new50', '50'));
+    await assertFails(create('erin', 'new5', '1'));
+    await assertFails(create('erin', 'new5', '50'));
+    await assertFails(create('erin', 'new51', '51'));
   });
   it('a slot cannot be re-pointed or freed while its calendar is still mine', async () => {
     await assertSucceeds(create('erin', 'new1', '1'));

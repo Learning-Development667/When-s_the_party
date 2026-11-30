@@ -12,7 +12,10 @@ import { defaultBackground } from '../lib/backgrounds.js';
 import { autoFromParties, cleanAvailability, sameMap } from '../lib/scoring.js';
 import { effect } from '@preact/signals';
 
-export const MAX_OWNED = 3;
+// A quiet safety cap, matching validSlot in firestore.rules. Not a feature: nobody
+// should ever reach it. A free and a paid version could lower it later.
+export const MAX_OWNED = 50;
+const SLOTS = Array.from({ length: MAX_OWNED }, (_, i) => String(i + 1));
 
 export function userError(message, code = 'gt/user') {
   const e = new Error(message);
@@ -56,7 +59,7 @@ function memberCopy(role, token) {
 }
 
 /**
- * Which of my three slots are taken. A slot belongs to a calendar I created
+ * Which of my slots are taken. A slot belongs to a calendar I created
  * and is only freed when that calendar is deleted (the rules refuse otherwise),
  * so this simply tries to free each one whose calendar I can no longer see.
  */
@@ -80,8 +83,8 @@ export async function createCalendar(name, { home = false } = {}) {
   if (!clean) throw userError('Please give your calendar a name.');
   const used = await ownedSlots();
   // Everyone's own Get Together always takes slot 1, so it can only ever be made once.
-  const slot = home ? (used['1'] ? null : '1') : ['1', '2', '3'].find((s) => !used[s]);
-  if (!slot) throw userError(`You can create up to ${MAX_OWNED} calendars, and ${MAX_OWNED} of yours are still going. Delete one to make room. You can still join as many as you like.`, 'gt/limit');
+  const slot = home ? (used['1'] ? null : '1') : SLOTS.find((s) => !used[s]);
+  if (!slot) throw userError(`You've created ${MAX_OWNED} groups that are still going, which is the most one person can run. Delete one to make room. You can still join as many as you like.`, 'gt/limit');
 
   const ref = doc(collection(db, 'calendars'));
   const token = randomToken(24);
@@ -202,7 +205,7 @@ export async function leaveCalendar(calId, { newOwnerId = null } = {}) {
     const next = await getDocFromServer(memberRef(calId, newOwnerId));
     if (!next.exists()) throw userError('That person is no longer in the calendar.');
     if (next.data().role !== 'admin') batch.update(memberRef(calId, newOwnerId), { role: 'admin' });
-    // The calendar keeps using one of my three slots until it is deleted.
+    // The calendar keeps using one of my slots until it is deleted.
     batch.update(calRef(calId), { ownerId: newOwnerId });
   }
   await detachFromParties(calId, batch, meSnap.exists() && meSnap.data().role === 'admin');

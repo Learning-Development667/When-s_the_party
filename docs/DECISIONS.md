@@ -490,3 +490,15 @@ A new kind of review: agents acting as real groups, judged on whether the answer
 - Afternoon events (ending 1pm to 6pm) import as Maybe, not "free afternoon and evening". Morning events (done by 1pm) stay PM free. Zero-length reminders don't take a day but still show in What's on.
 - A slightly slow tap counts as a tap, so tapping a Busy day again clears it.
 - What's on says where a mark really comes from (by hand, a party, the weekly pattern, or blank in free-days marking).
+
+## User group test, batch 2: how days are scored and ranked (v1.12.57)
+The v1.12.54 "soonest week first" change made things worse: with a normal group the best date became a weekday this week. Tested this time against realistic groups (tests/unit/scoring.test.js "real groups"), not just the one case Mark spotted.
+- Best dates, in order: the colour (everyone free, then nearly everyone, then some); days where everyone has actually answered; the score; at least a week away (unless a date range filter is set); Friday and Saturday, then Sunday, then weeknights (Christmas Day and New Year's Day last); then the soonest week. Days most can't do, or nobody can, are never listed.
+- The two-per-week limit only spreads days out within the same colour, so an everyone-free day is never swapped for a worse one.
+- If the top day isn't green, the banner says "Closest so far" and drops "Also good".
+- Days that already have a party aren't offered again as suggestions.
+- Best months: only days after today count, months with no good days are left out, and months are ranked by good days left (everyone free counts double), sooner month wins a tie.
+- Words come from people, not percentages: "Half can make it", "Most can't make it" only when more than half are busy, "Nobody busy, some maybes". Part days say "PM free" or "AM free" instead of "maybe". The grey colour is now "Many can't".
+- Marking free days: blank days count as busy only in the months where you've marked a free day (busy marks and busy patterns don't count, as blank is already busy). One mark in July no longer makes January to June busy, and an old "busy every Tuesday" doesn't make the whole year busy.
+- People who haven't answered for a day still count as free, but every line says so ("All 4 can make it (2 haven't added dates)"), the day sheet says "Hasn't added dates for March yet", and days where everyone has answered rank first.
+- Chips say "free" for a group of one, not "all 1".

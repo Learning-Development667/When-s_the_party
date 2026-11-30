@@ -2,12 +2,12 @@
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Sheet, Switch } from '../ui/kit.jsx';
 import { fmtDay, relativeDay } from '../lib/dates.js';
-import { activeFilterCount, bestMonths, peopleLine, topDates, DEFAULT_FILTERS, LEVEL_LABEL } from '../lib/scoring.js';
+import { activeFilterCount, bestMonths, peopleLine, shortLine, topDates, DEFAULT_FILTERS } from '../lib/scoring.js';
 import { haptic, plural } from '../lib/util.js';
 
-export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters, marksFor }) {
-  const dates = topDates(scored.byDay, { limit: 5, from: today });
-  const ranked = bestMonths(months, scored.byDay, { limit: 5 });
+export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters, marksFor, exclude = [], notice = 7 }) {
+  const dates = topDates(scored.byDay, { limit: 5, from: today, exclude, notice });
+  const ranked = bestMonths(months, scored.byDay, { limit: 5, from: today });
   const basedOn = `Based on ${scored.counted} of ${scored.total} ${scored.total === 1 ? 'member' : 'members'}`;
   const filtered = activeFilterCount(filters) > 0;
 
@@ -15,7 +15,7 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
     return (
       <div class="card" style={{ marginTop: '16px' }}>
         <h2 class="rec-title"><Icon name="filter" size={18} /> No days match</h2>
-        <p class="muted">{filtered ? 'Your filters rule out every day in the next 12 months. Try loosening them.' : 'There are no days to recommend yet.'}</p>
+        <p class="muted">{filtered ? 'Your filters rule out every day in the next 12 months. Try loosening them.' : 'No day works for most of the group yet. As more people add their dates, the best ones show here.'}</p>
       </div>
     );
   }
@@ -144,15 +144,17 @@ function dayNames(marksFor, ymd) {
 }
 
 /** The top 3 dates as a strip at the top of the group view, so the answer comes first. */
-export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest }) {
-  const dates = topDates(scored.byDay, { limit: 3, from: today });
+export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, exclude = [], notice = 7 }) {
+  const dates = topDates(scored.byDay, { limit: 3, from: today, exclude, notice });
   if (!dates.length || !scored.counted) return null;
-  const [top, ...rest] = dates;
-  const who = (s) => (s.everyoneFree ? (s.count === 1 ? 'You\'re free' : `All ${s.count} can make it`) : `${s.free.length} of ${s.count} free`) + (s.maybe.length ? `, ${s.maybe.length} maybe` : '');
+  // Only call it "Best date" when it really is good: everyone, or all but one.
+  const strong = dates[0].level === 'best' || dates[0].level === 'good';
+  const [top, ...rest] = strong ? dates : dates.slice(0, 1);
+  const who = (s) => (s.count === 1 && s.everyoneFree ? 'You\'re free' : peopleLine(s));
   const name = (ymd) => { const n = dayNames(marksFor, ymd); return n ? n.slice(3) : ''; };
   return (
     <section class="best-hero" aria-labelledby="best-hero-title">
-      <span class="kicker" id="best-hero-title"><Icon name="star" size={14} /> Best date</span>
+      <span class="kicker" id="best-hero-title"><Icon name="star" size={14} /> {strong ? 'Best date' : 'Closest so far'}</span>
       <button class="best-top" onClick={() => onPickDate(top.ymd)}>
         <strong>{fmtDay(top.ymd, { weekday: 'long', month: 'long' })}</strong>
         <span>{who(top)}{name(top.ymd) ? ` · ${name(top.ymd)}` : ''}</span>
@@ -163,7 +165,7 @@ export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest }) {
           <span class="small">Also good:</span>
           {rest.map((s) => (
             <button key={s.ymd} class="best-mini" onClick={() => onPickDate(s.ymd)}>
-              <strong>{fmtDay(s.ymd, { weekday: 'short', month: 'short' })}</strong> <span>{s.everyoneFree ? `all ${s.count}` : `${s.free.length}/${s.count}`}</span>
+              <strong>{fmtDay(s.ymd, { weekday: 'short', month: 'short' })}</strong> <span>{shortLine(s)}</span>
             </button>
           ))}
         </div>

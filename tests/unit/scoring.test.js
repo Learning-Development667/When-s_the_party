@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, dayLabel, peopleLine, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
 import { rollingMonths } from '../../src/lib/dates.js';
 
@@ -121,7 +121,8 @@ describe('recommendations', () => {
     const top = topDates(byDay, { from: '2027-01-01' });
     expect(top).toHaveLength(5);
     expect(top.every((s) => s.pct === 100)).toBe(true);
-    expect(top[0].ymd).toBe('2027-01-02'); // first Saturday
+    // Fri 8 Jan is busy, and 2 and 3 Jan are within a week: so the first Saturday after a week's notice.
+    expect(top[0].ymd).toBe('2027-01-09');
     const weeks = {};
     for (const s of top) { const k = s.ymd.slice(0, 8) + Math.floor((+s.ymd.slice(8) + 3) / 7); weeks[k] = (weeks[k] || 0) + 1; }
     expect(Math.max(...Object.values(weeks))).toBeLessThanOrEqual(2);
@@ -357,10 +358,13 @@ describe('half days (AM free, PM free)', () => {
 });
 
 describe('marking free days only covers the months marked', () => {
-  it('counts blank days as busy up to the end of the last marked month, then free', async () => {
-    const { statusOn, freeHorizon } = await import('../../src/lib/scoring.js');
-    const av = { mode: 'free', days: { '2026-12-05': 'f', '2026-12-12': 'e' } };
-    expect(freeHorizon(av)).toBe('2026-12-31');
+  it('counts blank days as busy only in the months marked, and free elsewhere', async () => {
+    const { statusOn, freeCoverage } = await import('../../src/lib/scoring.js');
+    const av = { mode: 'free', days: { '2026-12-05': 'f', '2026-12-12': 'e', '2027-07-17': 'f' } };
+    expect([...freeCoverage(av)]).toEqual(['2026-12', '2027-07']);
+    // One mark in July doesn't make January to June busy.
+    expect(statusOn(av, '2027-03-13')).toBe('f');
+    expect(statusOn(av, '2027-07-18')).toBe('b');
     expect(statusOn(av, '2026-12-05')).toBe('f');
     expect(statusOn(av, '2026-12-06')).toBe('b');
     expect(statusOn(av, '2027-01-10')).toBe('f');
@@ -373,3 +377,65 @@ describe('marking free days only covers the months marked', () => {
     expect(statusOn(av, '2027-03-10')).toBe('b');
   });
 });
+
+// Built from the groups the user group test set up: what a sensible person would pick.
+describe('real groups', () => {
+  const ppl = (...ids) => ids.map((uid) => ({ uid }));
+  const run = (members, av, opts = {}) => {
+    const days = rollingMonths('2026-11-30', 13).flatMap((m) => m.days);
+    const { byDay } = scoreRange(members, av, days, opts.filters || DEFAULT_FILTERS, '2026-11-30');
+    return { byDay, top: topDates(byDay, { from: '2026-11-30', notice: opts.notice ?? 7 }) };
+  };
+  it('busy-day markers: the best date is a Friday or Saturday with notice, not a weekday this week', () => {
+    const { top } = run(ppl('m', 's', 'd', 'j'), {
+      m: { days: { '2026-12-12': 'b', '2026-12-19': 'b' } }, s: { days: { '2026-12-11': 'b' } },
+      d: { days: { '2026-12-18': 'b' } }, j: { days: { '2026-12-13': 'b' } },
+    });
+    expect(top[0].ymd >= '2026-12-07').toBe(true);
+    expect(top.every((s) => [5, 6].includes(new Date(s.ymd + 'T12:00:00Z').getUTCDay()))).toBe(true);
+    expect(top[0].ymd).toBe('2026-12-26'); // the first Fri or Sat a week away that everyone can do
+  });
+  it('a green day beats an amber one with the same percentage, and days most can\'t do are never listed', () => {
+    const all = (except) => ({ days: Object.fromEntries(rollingMonths('2026-11-30', 13).flatMap((m) => m.days).filter((d) => !except[d]).map((d) => [d, 'b']).concat(Object.entries(except).filter(([, v]) => v !== 'f')) ) });
+    const { top } = run(ppl('a', 'b', 'c', 'd'), {
+      a: { days: { '2026-12-01': 'b' } }, b: { days: { '2026-12-01': 'b' } },
+      c: all({ '2027-01-16': 'm', '2027-01-30': 'f' }), d: all({ '2027-01-16': 'm' }),
+    });
+    expect(top[0].ymd).toBe('2027-01-30'); // 3 of 4 free, green
+    expect(top[0].level).toBe('good');
+    expect(top.some((s) => s.level === 'low')).toBe(false);
+  });
+  it('the week limit never swaps an everyone-free day for a worse one', () => {
+    const { top } = run(ppl('a', 'b', 'c'), {
+      a: { days: Object.fromEntries(rollingMonths('2026-11-30', 13).flatMap((m) => m.days).filter((d) => d < '2026-12-21' || d > '2026-12-27').map((d) => [d, 'b'])) },
+      b: { days: { '2027-01-02': 'b' } }, c: { days: {} },
+    }, { notice: 0 });
+    expect(top.length).toBe(5);
+    expect(top.every((s) => s.level === 'best')).toBe(true);
+  });
+  it('3 of 4 free reads as nearly everyone, and the words follow the people', () => {
+    const four = ppl('a', 'b', 'c', 'd');
+    const day = '2027-01-16';
+    const s = (st) => scoreDay(four, Object.fromEntries(st.map((v, i) => [['a', 'b', 'c', 'd'][i], { days: v === 'f' ? { '2027-01-01': 'b' } : { [day]: v } }])), day);
+    expect(dayLabel(s(['f', 'f', 'f', 'b']))).toBe('Nearly everyone free');
+    expect(dayLabel(s(['f', 'f', 'b', 'b']))).toBe('Half can make it');
+    expect(dayLabel(s(['f', 'b', 'b', 'b']))).toBe('Most can\'t make it');
+    expect(dayLabel(s(['m', 'm', 'm', 'm']))).toBe('Nobody busy, some maybes');
+    expect(peopleLine(s(['f', 'f', 'e', 'b']))).toBe('2 of 4 free, 1 PM free, 1 busy');
+  });
+  it('someone who hasn\'t answered for a day is flagged, not quietly counted as a yes', () => {
+    const s = scoreDay(ppl('y', 'a'), { y: { mode: 'free', days: { '2026-12-04': 'f' } }, a: { days: { '2026-12-25': 'b' } } }, '2027-03-13');
+    expect(s.everyoneFree).toBe(true);
+    expect(s.unanswered).toBe(1);
+    expect(peopleLine(s)).toBe('All 2 can make it (1 hasn\'t added dates)');
+  });
+  it('best months: today and the past don\'t count, and a month with one day left can\'t top the list', () => {
+    const months = rollingMonths('2026-11-30', 4);
+    const days = months.flatMap((m) => m.days);
+    const { byDay } = scoreRange(ppl('a', 'b'), { a: { days: { '2026-12-01': 'b' } }, b: { days: {} } }, days, DEFAULT_FILTERS, '2026-11-30');
+    const ranked = bestMonths(months, byDay, { from: '2026-11-30' });
+    expect(ranked.find((r) => r.key === '2026-11')).toBe(undefined);
+    expect(ranked[0].key).toBe('2027-01');
+  });
+});
+

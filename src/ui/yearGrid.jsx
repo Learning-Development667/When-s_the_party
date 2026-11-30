@@ -2,7 +2,7 @@
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DAYS, addDays, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
-import { LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay, weeklyOn } from '../lib/scoring.js';
+import { dayLabel, LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay, weeklyOn } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
 
@@ -181,7 +181,7 @@ function describe(ymd, mode, score, status, marks, party) {
   if (mode === 'mine') bits.push(status === 'f' ? 'Free' : STATUS_LABEL[status]);
   else if (score) {
     if (!score.pass && !score.past) bits.push('Hidden by filters');
-    bits.push(`${LEVEL_LABEL[score.level]}: ${score.free.length} of ${score.count} free`);
+    bits.push(`${dayLabel(score)}: ${score.free.length} of ${score.count} free`);
   }
   if (party) bits.push(`Party: ${party.title}`);
   for (const m of marks || []) bits.push(m.label);

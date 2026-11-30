@@ -6,7 +6,7 @@ import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.
 import { castVote, confirmParty, deleteParty, reopenParty } from '../store/partyOps.js';
 import { NominateSheet, voteCounts, votingOpen } from './PartiesTab.jsx';
 import { fmtDay, fmtLong, fmtTime, relativeDay, todayYmd, toYmd } from '../lib/dates.js';
-import { scoreDay, LEVEL_LABEL } from '../lib/scoring.js';
+import { scoreDay, dayLabel } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
@@ -214,7 +214,7 @@ export function PartyScreen({ calId, partyId }) {
           {score && !past && !confirmed && (
             <p class={`day-score lv-${score.level}`} style={{ margin: 0 }}>
               <span class="big">{score.pct}%</span>
-              <span><strong style={{ display: 'block' }}>{LEVEL_LABEL[score.level]} on this date</strong>
+              <span><strong style={{ display: 'block' }}>{dayLabel(score)} on this date</strong>
                 <span class="small">{score.free.length} of {score.count} free, from the calendar</span></span>
             </p>
           )}

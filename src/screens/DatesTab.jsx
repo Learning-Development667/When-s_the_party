@@ -8,9 +8,9 @@ import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
-import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
+import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport, busyDaysFromSpans } from '../lib/icsImport.js';
@@ -138,10 +138,13 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   }
 
   const noDatesYet = scored.counted === 0;
+  // Days that already have a party (not cancelled) aren't offered as new suggestions.
+  const partyDays = (partyList || []).filter((p) => p.status !== 'cancelled' && p.date > today).map((p) => p.date);
+  const notice = filters.from ? 0 : 7; // a date range chosen on purpose can start right away
   return (
     <div>
       {scored.counted > 0 && (
-        <BestStrip scored={scored} today={today} marksFor={marksFor} onPickDate={(ymd) => { haptic(6); setPicked(ymd); }}
+        <BestStrip scored={scored} today={today} marksFor={marksFor} exclude={partyDays} notice={notice} onPickDate={(ymd) => { haptic(6); setPicked(ymd); }}
           onSuggest={onNominate ? (ymd) => onNominate(ymd) : null} />
       )}
       <div class="dates-bar">
@@ -168,7 +171,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
         <span><i class="sw lv-best" /> Everyone free</span>
         <span><i class="sw lv-good" /> Nearly everyone</span>
         <span><i class="sw lv-ok" /> Some can't</span>
-        <span><i class="sw lv-low" /> Most can't</span>
+        <span><i class="sw lv-low" /> Many can't</span>
       </div>
 
       <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={null} today={today} marksFor={marksFor} partyFor={partyFor}
@@ -183,7 +186,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
         <p class="small muted center" style={{ marginTop: '12px' }}>Tap a month to zoom in. Pinch to zoom back out.</p>
       )}
       {mode === 'group' && (
-        <Recommendations months={months} scored={scored} today={today} filters={filters} marksFor={marksFor}
+        <Recommendations months={months} scored={scored} today={today} filters={filters} marksFor={marksFor} exclude={partyDays} notice={notice}
           onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} onPickMonth={(key) => changeZoom('in', key)} />
       )}
 
@@ -510,7 +513,9 @@ function weekdayDates(dow) {
 function RepeatRow({ dow, draft, setDraft, free }) {
   const c = draft.cycle && draft.cycle[String(dow)];
   const every = draft.repeat && draft.repeat[String(dow)];
+  // When marking free days, Busy is the blank default, so an old "busy" pattern shows as Busy.
   const status = c ? c.s : (every || '');
+  const shown = free && status === 'b' ? '' : status;
   const blankName = free ? 'busy' : 'free';
   const options = free ? [['', 'Busy'], ['f', 'Free'], ['a', 'AM free'], ['e', 'PM free'], ['m', 'Maybe']] : [['', 'Free'], ['b', 'Busy'], ['m', 'Maybe'], ['a', 'AM free'], ['e', 'PM free']];
   const dates = weekdayDates(dow);
@@ -534,7 +539,7 @@ function RepeatRow({ dow, draft, setDraft, free }) {
     <div class="list-item repeat-row">
       <div class="row" style={{ gap: '12px' }}>
         <span class="grow label">Every {DAYS[dow]}</span>
-        <select class="select" style={{ width: 'auto', minWidth: '150px', minHeight: '44px' }} value={status} aria-label={`Every ${DAYS[dow]}`}
+        <select class="select" style={{ width: 'auto', minWidth: '150px', minHeight: '44px' }} value={shown} aria-label={`Every ${DAYS[dow]}`}
           onChange={(e) => changeStatus(e.currentTarget.value)}>
           {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
@@ -579,7 +584,7 @@ function RepeatRow({ dow, draft, setDraft, free }) {
   );
 }
 
-function Who({ title, kind, entries, byUid, photos, evening, party }) {
+function Who({ title, kind, entries, byUid, photos, evening, party, ymd }) {
   if (!entries.length) return null;
   return (
     <section>
@@ -591,7 +596,7 @@ function Who({ title, kind, entries, byUid, photos, evening, party }) {
           let note = '';
           const vote = party && party.status === 'confirmed' && party.votes ? party.votes[e.uid] : null;
           if (kind !== 'free' && (vote === 'going' || vote === 'maybe')) note = `${vote === 'going' ? 'Going' : 'Might go'} to ${party.title}`;
-          else if (e.noDates && kind === 'free') note = 'Hasn\'t added any dates yet';
+          else if (e.noDates && kind === 'free') note = e.partial ? `Hasn't added dates for ${fmtMonthKey(ymd.slice(0, 7))} yet` : 'Hasn\'t added any dates yet';
           else if (e.status === 'e') note = evening ? 'Free in the afternoon and evening (counted as free)' : 'Free in the afternoon and evening only';
           else if (e.status === 'a') note = evening ? 'Free in the morning only (busy in the evening)' : 'Free in the morning only';
           return (
@@ -618,7 +623,7 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
       <div class={`day-score lv-${score.level}`}>
         <span class="big">{score.free.length}<small>/{score.count}</small></span>
         <span>
-          <strong style={{ display: 'block' }}>{LEVEL_LABEL[score.level]}</strong>
+          <strong style={{ display: 'block' }}>{dayLabel(score)}</strong>
           <span class="small">{peopleLine(score)}</span>
         </span>
       </div>
@@ -637,7 +642,7 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
         </ul>
       )}
       <div class="who">
-        <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} evening={evening} />
+        <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} evening={evening} ymd={ymd} />
         <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} evening={evening} party={party} />
         <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} evening={evening} party={party} />
       </div>

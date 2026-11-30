@@ -19,7 +19,7 @@ import { buildMarks } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { addDays, fmtMonthKey, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  applyBrush, importableDay, markSource, cleanAvailability, freeHorizon, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
+  applyBrush, importableDay, markSource, cleanAvailability, freeCoverage, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { isNative } from '../native.js';
@@ -181,7 +181,7 @@ function MyDatesEditor({ remote }) {
     } else {
       const ok = await confirmDialog({
         title: 'Switch to marking free days?', confirmLabel: 'Switch',
-        body: 'You\'ll tap the days you can do. Every day you leave blank, for the next 12 months, will count as busy. Your busy, maybe and half days stay. You can undo this.',
+        body: 'You\'ll tap the days you can do. In each month where you mark a free day, the days you leave blank count as busy. Months you haven\'t touched show your groups that you haven\'t added dates yet. Your busy, maybe and half days stay. You can undo this.',
       });
       if (!ok) return;
     }
@@ -239,12 +239,16 @@ function MyDatesEditor({ remote }) {
             ? 'Mark the days you can do. Blank days count as busy.'
             : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free or Part day below to mark lots of days quickly.</p>
           {way === 'free' && (() => {
-            const h = freeHorizon(draft);
-            if (!h || h >= allDays[allDays.length - 1]) return null;
-            const next = addDays(h, 1);
+            const c = freeCoverage(draft);
+            if (c === 'all') return null;
+            const shown = [...new Set(allDays.map((d) => d.slice(0, 7)))];
+            const done = shown.filter((k) => c.has(k));
+            if (done.length === shown.length) return null;
             return (
               <p class="notice small" role="status">
-                You've marked up to the end of <strong>{fmtMonthKey(h.slice(0, 7))}</strong>. From {fmtMonthKey(next.slice(0, 7))} your groups see you as free until you mark those months too.
+                {done.length
+                  ? <>Your groups see the months you've filled in: <strong>{done.map((k) => fmtMonthKey(k)).join(', ')}</strong>. In other months they see you as "hasn't added dates yet" until you mark a free day there.</>
+                  : <>Mark a free day in a month and the rest of that month counts as busy. Until then your groups see you as "hasn't added dates yet".</>}
               </p>
             );
           })()}

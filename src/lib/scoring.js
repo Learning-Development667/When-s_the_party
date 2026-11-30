@@ -94,29 +94,44 @@ export function statusOn(av, ymd, { own = false } = {}) {
   if (!av) return 'f';
   const explicit = av.days && av.days[ymd];
   if (explicit) return explicit;
-  // Marking free days: blank days are busy only as far as I've got. Beyond the last month
-  // I've marked, nothing has been said yet, so for others it counts as free (like someone
-  // who hasn't added dates), instead of quietly making the rest of the year busy.
-  const blank = freeMode(av) && (own || (hasAnyDates(av) && ymd <= freeHorizon(av))) ? 'b' : 'f';
+  // Marking free days: blank days are busy only in the months I've actually filled in.
+  // In a month I haven't touched, nothing has been said yet, so for others it counts as
+  // free (shown as "hasn't added dates"), instead of quietly making the year busy.
+  const blank = freeMode(av) && (own || coveredOn(av, ymd)) ? 'b' : 'f';
   return baseOn(av, ymd) || blank;
 }
 
-const horizons = new WeakMap();
+const covers = new WeakMap();
 /**
- * In "mark free days", the last day my blank days count as busy: the end of the latest
- * month I've marked anything in. A weekly pattern or a cycle covers every month.
+ * In "mark free days", the months I've filled in: a Set of 'YYYY-MM', or 'all' when a
+ * weekly pattern of free (or part free) days covers every month. Busy marks don't count:
+ * blank already means busy, and they are often left over from marking busy days.
  */
-export function freeHorizon(av) {
-  if (!av) return '';
-  if (horizons.has(av)) return horizons.get(av);
-  let out = '';
-  if (Object.keys(av.repeat || {}).length || Object.keys(av.cycle || {}).length) out = '9999-12-31';
+export function freeCoverage(av) {
+  if (!av) return new Set();
+  if (covers.has(av)) return covers.get(av);
+  let out;
+  const pattern = Object.values(av.repeat || {}).some((v) => v !== 'b') || Object.values(av.cycle || {}).some((c) => c && c.s !== 'b');
+  if (pattern) out = 'all';
   else {
-    const last = Object.keys(av.days || {}).sort().pop();
-    if (last) { const [y, m] = last.split('-').map(Number); out = `${last.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; }
+    out = new Set();
+    for (const [k, v] of Object.entries(av.days || {})) if (v !== 'b') out.add(k.slice(0, 7));
   }
-  horizons.set(av, out);
+  covers.set(av, out);
   return out;
+}
+const coveredOn = (av, ymd) => { const c = freeCoverage(av); return c === 'all' || c.has(ymd.slice(0, 7)); };
+
+/**
+ * Has this person actually answered for this day? False when they've added no dates at
+ * all, or they mark free days and haven't filled in this month. Unanswered days still
+ * count as free, but the group is told.
+ */
+export function answeredOn(av, ymd) {
+  if (!av) return false;
+  if ((av.days && av.days[ymd]) || (av.auto && av.auto[ymd]) || weeklyOn(av, ymd)) return true;
+  if (freeMode(av)) return coveredOn(av, ymd);
+  return hasAnyDates(av);
 }
 
 /** Which way I mark my dates: 'busy' (the default) or 'free'. */
@@ -136,7 +151,6 @@ export function setMarkingMode(av, mode) {
   return cleanAvailability(next, '1970-01-02');
 }
 
-/** True when a day is marked only because I'm going to a confirmed party. */
 /** Where my status on a day comes from: 'hand' (I marked it), 'party', 'pattern' (weekly or cycle) or 'blank'. */
 export function markSource(av, ymd) {
   if (!av) return 'blank';
@@ -146,6 +160,7 @@ export function markSource(av, ymd) {
   return 'blank';
 }
 
+/** True when a day is marked only because I'm going to a confirmed party. */
 export function isAutoDay(av, ymd) {
   return !!av && !(av.days && av.days[ymd]) && !!(av.auto && av.auto[ymd]);
 }
@@ -264,7 +279,19 @@ export function levelOf(pct, everyoneFree, short = Infinity, count = 0) {
   if (pct >= 60) return 'ok';
   return 'low';
 }
-export const LEVEL_LABEL = { best: 'Everyone free', good: 'Nearly everyone free', ok: 'Some can\'t make it', low: 'Most can\'t make it' };
+export const LEVEL_LABEL = { best: 'Everyone free', good: 'Nearly everyone free', ok: 'Some can\'t make it', low: 'Many can\'t make it' };
+
+/** The words for one day, from the actual people (the colour comes from levelOf). */
+export function dayLabel(s) {
+  if (!s || !s.count) return '';
+  if (s.count === 1) return s.everyoneFree ? 'Free' : s.busy.length ? 'Busy' : 'Maybe';
+  if (s.everyoneFree) return 'Everyone free';
+  if (s.level === 'good') return 'Nearly everyone free';
+  if (!s.busy.length) return 'Nobody busy, some maybes';
+  if (s.busy.length * 2 > s.count) return 'Most can\'t make it';
+  if (s.free.length * 2 === s.count) return 'Half can make it';
+  return 'Some can\'t make it';
+}
 
 /**
  * Scores one day.
@@ -278,24 +305,35 @@ export function scoreDay(members, availability, ymd, { evening = false } = {}) {
     const status = statusOn(av, ymd);
     const value = valueOf(status, evening);
     total += value;
-    const entry = { uid: m.uid, status, noDates: !hasAnyDates(av) };
+    // noDates: hasn't answered for this day; partial: has added some dates, just not for this month.
+    const entry = { uid: m.uid, status, noDates: !answeredOn(av, ymd), partial: hasAnyDates(av) };
     if (value === 1) free.push(entry); else if (value === 0) busy.push(entry); else maybe.push(entry);
   }
   const count = members.length;
   const pct = count ? Math.round((total / count) * 100) : 0;
   const everyoneFree = count > 0 && free.length === count;
-  return { ymd, total, count, pct, everyoneFree, level: levelOf(pct, everyoneFree, count - free.length, count), free, maybe, busy };
+  const unanswered = free.filter((e) => e.noDates).length;
+  return { ymd, total, count, pct, everyoneFree, unanswered, level: levelOf(pct, everyoneFree, count - free.length, count), free, maybe, busy };
 }
 
-/** People first: "Everyone free (5)" or "3 of 5 free, 1 maybe, 1 busy". */
+/** People first: "All 4 can make it" or "3 of 5 free, 1 PM free, 1 busy", plus who hasn't answered. */
 export function peopleLine(s) {
   if (!s || !s.count) return '';
-  if (s.everyoneFree) return s.count === 1 ? "Free" : `All ${s.count} can make it`;
+  const waiting = s.unanswered || 0;
+  const note = waiting ? ` (${waiting} ${waiting === 1 ? 'hasn\'t' : 'haven\'t'} added dates)` : '';
+  if (s.everyoneFree) return (s.count === 1 ? 'Free' : `All ${s.count} can make it`) + note;
   const bits = [`${s.free.length} of ${s.count} free`];
-  if (s.maybe.length) bits.push(`${s.maybe.length} maybe`);
+  const part = { m: 0, e: 0, a: 0 };
+  for (const e of s.maybe) part[e.status in part ? e.status : 'm'] += 1;
+  if (part.e) bits.push(`${part.e} PM free`);
+  if (part.a) bits.push(`${part.a} AM free`);
+  if (part.m) bits.push(`${part.m} maybe`);
   if (s.busy.length) bits.push(`${s.busy.length} busy`);
-  return bits.join(', ');
+  return bits.join(', ') + note;
 }
+
+/** Short label for a chip: "free" (just me), "all 4", or "3/4". */
+export const shortLine = (s) => (s.count === 1 ? (s.everyoneFree ? 'free' : 'busy') : s.everyoneFree ? `all ${s.count}` : `${s.free.length}/${s.count}`);
 
 export const DEFAULT_FILTERS = { weekends: false, from: '', to: '', evening: false, mustHave: [] };
 export function activeFilterCount(f) {
@@ -337,39 +375,69 @@ export function scoreRange(members, availability, days, filters = DEFAULT_FILTER
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const weekKey = (ymd) => addDays(ymd, -((dowOf(ymd) + 6) % 7));
-/** Friday and the weekend win ties: they are when parties happen. */
-const dayAppeal = (ymd) => { const w = dowOf(ymd); return w === 6 ? 3 : w === 5 ? 2 : w === 0 ? 1 : 0; };
+const LEVEL_RANK = { best: 3, good: 2, ok: 1, low: 0 };
+/** Friday and Saturday are party nights, Sunday next. Christmas Day and New Year's Day come last: people rarely mark them, but hardly anyone is really free. */
+const partyTier = (ymd) => { const md = ymd.slice(5); if (md === '12-25' || md === '01-01') return -1; const w = dowOf(ymd); return w === 5 || w === 6 ? 2 : w === 0 ? 1 : 0; };
 
-/** The best dates: highest score first, then the soonest week, then party-friendly days in that week. No more than two from one week. */
-export function topDates(byDay, { limit = 5, perWeek = 2, from = todayYmd() } = {}) {
+/**
+ * The best dates, the way a person would pick them:
+ *   1. the colour (everyone free, then nearly everyone, then some), never a day most can't do;
+ *   2. days where everyone has actually answered before days that are free only by default;
+ *   3. the higher score;
+ *   4. at least `notice` days away (a party needs a bit of warning) before sooner days;
+ *   5. Friday and Saturday, then Sunday, then weeknights (Christmas Day and New Year's Day last);
+ *   6. the soonest week, then the earliest date.
+ * No more than `perWeek` from one week, unless that would mean showing a worse day instead.
+ * `exclude` is a list of dates to leave out (days that already have a party).
+ */
+export function topDates(byDay, { limit = 5, perWeek = 2, from = todayYmd(), notice = 7, exclude = [] } = {}) {
+  const soon = notice > 0 ? addDays(from, notice) : from;
+  const skip = new Set(exclude);
   const ranked = Object.values(byDay)
-    .filter((s) => s.pass && s.ymd > from && s.count > 0)
-    .sort((a, b) => b.pct - a.pct || cmp(weekKey(a.ymd), weekKey(b.ymd)) || dayAppeal(b.ymd) - dayAppeal(a.ymd) || cmp(a.ymd, b.ymd));
+    .filter((s) => s.pass && s.ymd > from && s.count > 0 && s.level !== 'low' && s.free.length > 0 && !skip.has(s.ymd))
+    .sort((a, b) => LEVEL_RANK[b.level] - LEVEL_RANK[a.level]
+      || (a.unanswered || 0) - (b.unanswered || 0)
+      || b.pct - a.pct
+      || (b.ymd >= soon) - (a.ymd >= soon)
+      || partyTier(b.ymd) - partyTier(a.ymd)
+      || cmp(weekKey(a.ymd), weekKey(b.ymd))
+      || cmp(a.ymd, b.ymd));
   const out = []; const weeks = {};
-  for (const s of ranked) {
-    const wk = weekKey(s.ymd);
-    if ((weeks[wk] || 0) >= perWeek) continue;
-    weeks[wk] = (weeks[wk] || 0) + 1;
-    out.push(s);
-    if (out.length >= limit) break;
+  let i = 0;
+  while (i < ranked.length && out.length < limit) {
+    // One colour at a time: the week cap only spreads days out within the same colour,
+    // so a day everyone can do is never swapped for a worse one.
+    const level = ranked[i].level;
+    const group = [];
+    while (i < ranked.length && ranked[i].level === level) group.push(ranked[i++]);
+    const later = [];
+    for (const s of group) {
+      const wk = weekKey(s.ymd);
+      if ((weeks[wk] || 0) >= perWeek) { later.push(s); continue; }
+      weeks[wk] = (weeks[wk] || 0) + 1;
+      out.push(s);
+    }
+    out.push(...later);
   }
-  return out;
+  return out.slice(0, limit);
 }
 
 /** Months ranked by how many great days they have. */
-export function bestMonths(months, byDay, { limit = 12 } = {}) {
+export function bestMonths(months, byDay, { limit = 12, from = todayYmd() } = {}) {
   const rows = months.map((month) => {
     let best = 0; let good = 0; let sum = 0; let n = 0;
     for (const ymd of month.days) {
       const s = byDay[ymd];
-      if (!s || !s.pass) continue;
+      if (!s || !s.pass || ymd <= from) continue; // today and the past can't be picked
       n += 1; sum += s.pct;
       if (s.level === 'best') best += 1; else if (s.level === 'good') good += 1;
     }
     return { key: month.key, name: month.name, y: month.y, m: month.m, best, good, days: n, avg: n ? Math.round(sum / n) : 0 };
-  }).filter((r) => r.days > 0);
-  // By the share of good days, so a part-month (the current one) isn't penalised for being short.
-  const share = (r) => (r.best + r.good) / Math.max(1, r.days);
-  rows.sort((a, b) => share(b) - share(a) || b.best - a.best || b.avg - a.avg || (a.key < b.key ? -1 : 1));
+  }).filter((r) => r.days > 0 && r.best + r.good > 0);
+  // By how many good days are left to choose from: an everyone-free day counts double a
+  // nearly-everyone day, and the sooner month wins a tie. (A month with one day left
+  // can't top the list just because that one day is good.)
+  const worth = (r) => r.best * 2 + r.good;
+  rows.sort((a, b) => worth(b) - worth(a) || b.avg - a.avg || cmp(a.key, b.key));
   return rows.slice(0, limit);
 }

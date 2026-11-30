@@ -4,7 +4,7 @@ import { Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
 import { nominateParty, updateParty } from '../store/partyOps.js';
 import { addDays, fmtDay, fmtTime, isValidYmd, MONTHS_SHORT, relativeDay, rollingMonths, todayYmd, toYmd } from '../lib/dates.js';
-import { DEFAULT_FILTERS, scoreRange, topDates } from '../lib/scoring.js';
+import { DEFAULT_FILTERS, scoreRange, shortLine, topDates } from '../lib/scoring.js';
 import { haptic } from '../lib/util.js';
 import { navigate } from '../router.js';
 
@@ -92,8 +92,9 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   const availability = detail.availability.value || {};
   const suggestions = useMemo(() => {
     const days = rollingMonths(today, 12).flatMap((m) => m.days);
-    return topDates(scoreRange(members, availability, days, DEFAULT_FILTERS, today).byDay, { limit: 5, from: today });
-  }, [members, availability, today]);
+    const taken = (detail.parties.value || []).filter((p) => p.status !== 'cancelled' && (!party || p.id !== party.id)).map((p) => p.date);
+    return topDates(scoreRange(members, availability, days, DEFAULT_FILTERS, today).byDay, { limit: 5, from: today, exclude: taken });
+  }, [members, availability, today, detail.parties.value]);
 
   const startDeadline = (date) => {
     const week = addDays(today, 7);
@@ -157,7 +158,7 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
                 <div class="chips" role="group" aria-labelledby="np-date-label">
                   {suggestions.map((s) => (
                     <button key={s.ymd} type="button" class="chip" aria-pressed={date === s.ymd} onClick={() => { haptic(6); pickDate(s.ymd); }}>
-                      {fmtDay(s.ymd)} <span class="tiny" style={{ opacity: 0.85 }}>{s.everyoneFree ? `all ${s.count}` : `${s.free.length}/${s.count}`}</span>
+                      {fmtDay(s.ymd)} <span class="tiny" style={{ opacity: 0.85 }}>{shortLine(s)}</span>
                     </button>
                   ))}
                 </div>

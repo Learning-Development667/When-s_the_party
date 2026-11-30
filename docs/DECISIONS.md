@@ -447,3 +447,10 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - The Suggest sheet's date ideas show people (4/5, all 5), not percentages.
 - Removing someone explains, and then says in a longer toast, that the invite link is new and must be shared again with anyone still to join (the reset itself stays, so they can't walk back in).
 - Still open from this area: the "Details and RSVP" link in WhatsApp for non-members and signed-out people, notification switches when the phone has notifications off, and an iPhone check of "Add to my calendar".
+
+## Review leftovers, batch 4 (v1.12.45): sign in and settings
+- Sign in: a Show / Hide button on the password, and the Create account hint says a confirmation email will come (optional, and what it's for), so the verification email is no surprise.
+- "Delete this account" is no longer on the first "Nice to meet you" screen (it stays in Settings).
+- Renaming a group: Enter (or Done on the phone keyboard) saves.
+- Camera blocked: the panel explains where to allow it (phone Settings, then The Get Together or the browser) and offers "Choose a photo instead" right there, instead of a dead end.
+- Still open from this area: install help tab sizes on the smallest iPhone, feedback when choosing a built-in background and the placeholder tile, a goodbye after deleting an account, the tour's replay text, and Settings being easier to find from Home (the avatar is the way in).

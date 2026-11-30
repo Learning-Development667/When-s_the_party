@@ -21,6 +21,7 @@ export function Login({ joining }) {
   const providerBox = useRef(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
   const [forgot, setForgot] = useState(false);
   const [busy, run] = useAction();
@@ -113,10 +114,13 @@ export function Login({ joining }) {
             </div>
             <div class="field">
               <label for="password">Password</label>
-              <input id="password" class="input" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+              <div class="pw-wrap">
+              <input id="password" class="input" type={showPw ? 'text' : 'password'} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 required minLength={mode === 'signup' ? 8 : undefined} value={password} onInput={(e) => setPassword(e.currentTarget.value)}
                 aria-describedby={mode === 'signup' ? 'pw-hint' : undefined} />
-              {mode === 'signup' && <span id="pw-hint" class="hint">At least 8 characters.</span>}
+              <button type="button" class="pw-toggle" aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>{showPw ? 'Hide' : 'Show'}</button>
+              </div>
+              {mode === 'signup' && <span id="pw-hint" class="hint">At least 8 characters. We'll email you a link to confirm your address (optional, but it lets friends invite you by email).</span>}
             </div>
             {shownError && <p class="error-text" id="login-error" role="alert">{shownError}</p>}
             <button class="btn primary block" type="submit" disabled={busy || !email || !password}>

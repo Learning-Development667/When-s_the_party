@@ -84,7 +84,8 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
           <div class="field">
             <label for="cs-name">Name</label>
             <div class="row">
-              <input id="cs-name" class="input" value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} />
+              <input id="cs-name" class="input" value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} enterKeyHint="done"
+                onKeyDown={(e) => { if (e.key === 'Enter' && name.trim() && name.trim() !== cal.name) { e.preventDefault(); saveName(); } }} />
               <button class={`btn primary${savedName ? ' saved' : ''}`} disabled={!savedName && (busy || !name.trim() || name.trim() === cal.name)} onClick={saveName} aria-live="polite">{savedName ? <><Icon name="check" size={16} /> Saved</> : 'Save'}</button>
             </div>
           </div>

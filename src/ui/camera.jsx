@@ -46,7 +46,7 @@ export function CameraSheet({ title = 'Take a photo', shape = 'square', facing: 
       .catch((err) => {
         console.warn('camera', err);
         setError(err && err.name === 'NotAllowedError'
-          ? 'The camera is turned off for this site. You can allow it in your phone\'s settings, or choose a photo instead.'
+          ? 'The camera is turned off for The Get Together. To use it, open your phone\'s Settings, find The Get Together (or your browser) and allow the camera. Or choose a photo instead.'
           : 'The camera couldn\'t start. You can choose a photo instead.');
       });
     return () => { gone = true; if (stream) stream.getTracks().forEach((t) => t.stop()); };
@@ -91,7 +91,12 @@ export function CameraSheet({ title = 'Take a photo', shape = 'square', facing: 
         <video ref={video} playsInline muted autoPlay style={shot ? { visibility: 'hidden' } : undefined} />
         {shot && <img class="camera-shot" src={shot.url} alt="Your photo, as it will look" />}
         {!shot && !ready && !error && <p class="camera-note">Starting the camera...</p>}
-        {!shot && error && <p class="camera-note">{error}</p>}
+        {!shot && error && (
+          <div class="camera-note" role="alert">
+            <p>{error}</p>
+            <button type="button" class="btn sm" onClick={fromLibrary}><Icon name="image" size={16} /> Choose a photo instead</button>
+          </div>
+        )}
       </div>
       {shot && <p class="small muted center" style={{ marginTop: '10px' }}>This is how it will look. Happy with it?</p>}
     </Sheet>

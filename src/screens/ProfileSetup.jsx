@@ -1,10 +1,7 @@
-import { useState } from 'preact/hooks';
 import { ProfileForm } from '../ui/profileForm.jsx';
-import { DeleteAccount } from './Settings.jsx';
 import { signOut } from '../store/session.js';
 
 export function ProfileSetup() {
-  const [deleting, setDeleting] = useState(false);
   return (
     <div class="screen">
       <main class="page" style={{ maxWidth: '520px', paddingTop: 'calc(32px + var(--safe-t))' }}>
@@ -16,10 +13,8 @@ export function ProfileSetup() {
           </div>
           <div class="card"><ProfileForm submitLabel="Let's go" /></div>
           <button class="link-btn center" onClick={signOut}>Use a different account</button>
-          <button class="link-btn center small" style={{ color: 'var(--text-2)' }} onClick={() => setDeleting(true)}>Delete this account</button>
         </div>
       </main>
-      {deleting && <DeleteAccount onClose={() => setDeleting(false)} />}
     </div>
   );
 }

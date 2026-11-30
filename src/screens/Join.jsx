@@ -38,7 +38,9 @@ export function Join({ token, onDone }) {
         {invite === undefined && <Busy label="Checking your invite" />}
         {invite === 'error' && (
           <Empty icon="link" title="We couldn't check that invite" action={<button class="btn primary" onClick={home}>Back to home</button>}>
-            You might be offline. Try the link again when you're connected.
+            {typeof navigator !== 'undefined' && navigator.onLine === false
+              ? 'You seem to be offline. Try the link again when you\'re connected.'
+              : 'That link doesn\'t look quite right. Ask your friend to send it again, or copy the whole link.'}
           </Empty>
         )}
         {invite === null && (
@@ -50,7 +52,7 @@ export function Join({ token, onDone }) {
           <div class="card stack lg center" style={{ padding: '28px 20px' }}>
             <div class="empty" style={{ padding: 0 }}>
               <div class="art" aria-hidden="true"><Icon name="party" size={44} /></div>
-              <span class="tag pink">You're invited</span>
+              <span class="tag purple">You're invited</span>
               <h1>{invite.calName}</h1>
               <p>Join this calendar to share when you're free and help pick the date.</p>
             </div>

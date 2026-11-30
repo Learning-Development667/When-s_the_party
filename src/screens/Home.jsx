@@ -228,7 +228,7 @@ export function Home() {
   const p = profile.value || {};
   const me = user.value.uid;
   const [sheet, setSheet] = useState(null);
-  useEffect(() => { loadBuiltins(); }, []);
+  useEffect(() => { loadBuiltins(); window.scrollTo(0, 0); }, []);
   const ids = myCalendarIds();
   const all = calendars.value;
   const byName = (a, b) => ((a.data && a.data.name) || '').localeCompare((b.data && b.data.name) || '');

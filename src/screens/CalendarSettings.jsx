@@ -52,7 +52,15 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
     });
     if (ok) run(async () => { await leaveCalendar(calId); toast(`You've left ${cal.name}.`); navigate('/', { replace: true }); });
   };
-  const handOver = (newOwnerId, close) => run(async () => {
+  const handOver = async (newOwnerId, close) => {
+    const who = (detail && detail.members && (detail.members.value || []).find((m) => m.uid === newOwnerId)) || {};
+    const ok = await confirmDialog({
+      title: `Hand ${cal.name} to ${who.displayName || 'them'}?`, danger: true, confirmLabel: 'Hand over and leave',
+      body: `${who.displayName || 'They'} will own the group and you'll leave it. You can only come back with a new invite.`,
+    });
+    if (ok) doHandOver(newOwnerId, close);
+  };
+  const doHandOver = (newOwnerId, close) => run(async () => {
     await leaveCalendar(calId, { newOwnerId });
     close();
     toast(`You've left ${cal.name}.`);

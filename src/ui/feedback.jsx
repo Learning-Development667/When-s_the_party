@@ -5,6 +5,7 @@ import { useState } from 'preact/hooks';
 import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from '../store/session.js';
+import { settle } from '../store/profile.js';
 import { VERSION } from '../version.js';
 import { Icon } from './icons.jsx';
 import { Sheet, toast, useAction } from './kit.jsx';
@@ -25,7 +26,8 @@ export function FeedbackSheet({ onClose }) {
 
   const send = (close) => run(async () => {
     const u = user.value;
-    await addDoc(collection(db, 'feedback'), {
+    // Offline, the feedback waits on the phone and sends itself later, so don't sit on "Sending...".
+    const sent = await settle(addDoc(collection(db, 'feedback'), {
       uid: u.uid,
       name: ((profile.value && profile.value.displayName) || '').slice(0, 40),
       email: contact && u.email ? u.email.slice(0, 200) : null,
@@ -35,9 +37,9 @@ export function FeedbackSheet({ onClose }) {
       device: navigator.userAgent.slice(0, 300),
       screen: `${window.innerWidth}x${window.innerHeight}`,
       at: serverTimestamp(),
-    });
+    }));
     haptic([10, 30, 10]);
-    toast('Thank you! Your feedback has been sent.');
+    toast(sent === 'queued' ? 'Thank you! It will send as soon as you\'re back online.' : 'Thank you! Your feedback has been sent.');
     close();
   }, () => toast('That didn\'t send. Please check your connection and try again.', { bad: true }));
 

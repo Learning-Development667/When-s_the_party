@@ -22,9 +22,11 @@ export function randomToken(length = 24) {
 }
 
 export function initials(name = '') {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  // Letters and numbers only, whole characters (an emoji in a name never shows as a broken symbol).
+  const first = (word) => { const m = /[\p{L}\p{N}]/u.exec(word); return m ? m[0] : ''; };
+  const parts = String(name).trim().split(/\s+/).map(first).filter(Boolean);
   if (!parts.length) return '?';
-  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
+  return (parts[0] + (parts.length > 1 ? parts[parts.length - 1] : '')).toUpperCase();
 }
 
 const AVATAR_COLOURS = ['#7B2FF7', '#C2185B', '#0B7A5A', '#1570B8', '#6B2A8C', '#5A2FB8', '#B83280'];

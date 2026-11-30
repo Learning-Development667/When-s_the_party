@@ -421,3 +421,13 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - The marking bar is Look, Busy, Free and Part day. Part day asks "When are you free? In the morning / In the afternoon and evening" after a tap or a drag (once for the whole drag). Maybe is still there for any day through Look (the day panel's buttons).
 - Repeat, Range and Import sit behind one Add button (a short list), so the bottom row is just Undo, Add and Done.
 - The "I'll mark busy days / I'll mark free days" switch has moved into How it works ("Prefer to mark the days you can do instead?"). Busy is the default; people already marking free days keep their way, and the bar puts Free first for them.
+
+## Review leftovers, batch 1 (v1.12.42): reliability
+- A full check of all 127 agent review points against the code (scratchpad audit): 47 done, 27 partly, 51 not done, 2 need a real phone. Working through the rest in five batches.
+- Double taps: useAction now blocks a second tap with a ref (state updates too late), which fixes two parties from one double tap on Suggest, feedback sent twice and Create group showing success and an error.
+- Dangerous confirmations (delete, leave, hand over) highlight Cancel, not the red button.
+- Handing a group over asks first, naming the new owner.
+- Names with emoji: initials use whole letters and numbers only, so the round badge never shows a broken symbol (unit tests).
+- Feedback offline no longer sticks on "Sending...": after 3.5 seconds it says it will send when back online (Firestore queues it).
+- A garbled invite link says the link doesn't look right (offline only when the phone really is offline); "You're invited" is purple.
+- Long group names are limited to two lines on the group header and cards; the home page starts at the top after creating an account.

@@ -142,8 +142,9 @@ export function Dialogs() {
   return (
     <Sheet title={d.title} onClose={() => done(false)} labelledBy="confirm-title"
       footer={(close) => (<>
-        <button class="btn" onClick={close}>{d.cancelLabel}</button>
-        <button class={`btn ${d.danger ? 'danger' : 'primary'}`} data-autofocus onClick={() => { haptic(12); done(true); }}>{d.confirmLabel}</button>
+        {/* For something dangerous, the safe choice is the one already highlighted. */}
+        <button class="btn" onClick={close} data-autofocus={d.danger ? true : undefined}>{d.cancelLabel}</button>
+        <button class={`btn ${d.danger ? 'danger' : 'primary'}`} data-autofocus={d.danger ? undefined : true} onClick={() => { haptic(12); done(true); }}>{d.confirmLabel}</button>
       </>)}>
       {typeof d.body === 'string' ? <p class="muted">{d.body}</p> : d.body}
     </Sheet>
@@ -201,10 +202,13 @@ export function Busy({ label = 'Loading' }) {
 /** Runs an async action with a busy flag and friendly error toasts. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
+  // A ref, not just state: a quick double tap arrives before the screen updates.
+  const running = useRef(false);
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const run = async (fn, onError) => {
-    if (busy) return undefined;
+    if (running.current) return undefined;
+    running.current = true;
     setBusy(true);
     try { return await fn(); }
     catch (err) {
@@ -212,7 +216,7 @@ export function useAction() {
       if (onError) onError(err);
       else toast(err && err.userMessage ? err.userMessage : friendlyError(err), { bad: true });
       return undefined;
-    } finally { if (alive.current) setBusy(false); }
+    } finally { running.current = false; if (alive.current) setBusy(false); }
   };
   return [busy, run];
 }

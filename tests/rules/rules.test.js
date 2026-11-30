@@ -550,6 +550,13 @@ describe('parties and votes', () => {
     await assertFails(updateDoc(doc(as('bob'), 'calendars/cal1/parties/closed'), { 'votes.bob': 'cant' }));
     await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/closed'), { 'votes.bob': deleteField() }));
   });
+  it('once a party is confirmed, people can still say they\'re going after voting closed', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/parties/onclosed'), party('bob', { status: 'confirmed', confirmedBy: 'bob', confirmedAt: Timestamp.now(), voteDeadline: Timestamp.fromMillis(Date.now() - 1000), votes: { bob: 'going' } }));
+    });
+    await assertSucceeds(updateDoc(doc(as('alice'), 'calendars/cal1/parties/onclosed'), { 'votes.alice': 'going' }));
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1/parties/onclosed'), { 'votes.bob': 'cant' }));
+  });
   it('only the organiser or an admin can edit, confirm or delete', async () => {
     // Erin joins as a plain member.
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -565,6 +572,9 @@ describe('parties and votes', () => {
     await assertSucceeds(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { status: 'confirmed', confirmedBy: 'dave', confirmedAt: serverTimestamp() }));
     // Editing never lets you rewrite other people's votes or the organiser.
     await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { votes: {} }));
+    // Moving the party to a new date may clear everyone's replies (only then, and only by whoever runs it).
+    await assertFails(updateDoc(doc(erin, 'calendars/cal1/parties/p1'), { date: '2027-09-11', votes: { erin: 'going' } }));
+    await assertSucceeds(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { date: '2027-09-11', votes: { dave: 'going' }, updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { createdBy: 'dave' }));
     // Nobody can say somebody else confirmed it.
     await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { confirmedBy: 'alice' }));

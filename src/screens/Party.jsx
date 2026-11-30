@@ -4,8 +4,10 @@ import { Avatar, Busy, Empty, TopBar, toast, confirmDialog, useAction } from '..
 import { user } from '../store/session.js';
 import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { castVote, confirmParty, deleteParty, reopenParty } from '../store/partyOps.js';
-import { NominateSheet, voteCounts, votingOpen } from './PartiesTab.jsx';
-import { fmtDay, fmtLong, fmtTime, relativeDay, todayYmd, toYmd } from '../lib/dates.js';
+import { NominateSheet, voteCounts } from './PartiesTab.jsx';
+import { canVoteNow, votingOpen } from '../lib/parties.js';
+import { useToday } from '../lib/useToday.js';
+import { fmtDay, fmtLong, fmtTime, londonYmd, relativeDay, todayYmd, toYmd } from '../lib/dates.js';
 import { scoreDay, dayLabel } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
@@ -77,7 +79,8 @@ export function PartyScreen({ calId, partyId }) {
 
   // Everyone gets the confetti the first time they see a party confirmed.
   useEffect(() => {
-    if (!confirmed) return;
+    // No confetti for a party that has already happened.
+    if (!confirmed || (party && party.date < todayYmd())) return;
     try {
       if (localStorage.getItem(celebratedKey(partyId))) return;
       localStorage.setItem(celebratedKey(partyId), '1');
@@ -118,9 +121,11 @@ export function PartyScreen({ calId, partyId }) {
   const counts = voteCounts(party, members);
   const myVote = (party.votes || {})[me] || null;
   const open = votingOpen(party);
-  const deadline = party.voteDeadline && party.voteDeadline.toDate ? party.voteDeadline.toDate() : null;
-  const today = todayYmd();
+  // Deadlines are UK days, so everyone sees the same one wherever their phone is.
+  const deadline = party.voteDeadline && party.voteDeadline.toDate ? londonYmd(party.voteDeadline.toDate()) : null;
+  const today = useToday();
   const past = party.date < today;
+  const canVote = canVoteNow(party, today);
   const url = `${publicOrigin()}/c/${calId}/party/${partyId}`;
 
   const vote = (value) => run(async () => {
@@ -144,7 +149,7 @@ export function PartyScreen({ calId, partyId }) {
     const ok = await confirmDialog({ title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: 'The party and everyone\'s votes will be deleted. This can\'t be undone.' });
     if (ok) run(async () => { await deleteParty(calId, partyId); toast('Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
   };
-  const reopen = () => run(async () => { await reopenParty(calId, partyId); toast('Back to voting.'); });
+  const reopen = () => run(async () => { await reopenParty(calId, party); toast('Back to voting.'); });
 
   return (
     <div class="screen">
@@ -152,7 +157,7 @@ export function PartyScreen({ calId, partyId }) {
       <main class="page">
         <div class="stack lg">
           <section class={`party-hero${confirmed ? ' confirmed' : ''}`}>
-            <span class="kicker">{confirmed ? 'It\'s on!' : past ? 'This one has passed' : open ? 'Up for a vote' : 'Voting closed'}</span>
+            <span class="kicker">{past ? (confirmed ? 'It happened' : 'This one has passed') : confirmed ? 'It\'s on!' : open ? 'Up for a vote' : 'Voting closed'}</span>
             <h1>{party.title}</h1>
             <ul class="party-facts">
               <li><Icon name="calendar" size={18} /> <span>{fmtLong(party.date)}{!past ? ` (${relativeDay(party.date, today)})` : ''}</span></li>
@@ -161,7 +166,7 @@ export function PartyScreen({ calId, partyId }) {
             </ul>
           </section>
 
-          {confirmed && (
+          {confirmed && !past && (
             <div class="party-actions">
               <button class="btn primary" onClick={() => addToCalendar(party, cal.name, url)}><Icon name="download" size={18} /> Add to my calendar</button>
               <a class="btn whatsapp" href={whatsappLink(party, url)} target="_blank" rel="noopener noreferrer"><WhatsAppLogo /> Share to WhatsApp</a>
@@ -179,18 +184,18 @@ export function PartyScreen({ calId, partyId }) {
           <section class="card" aria-labelledby="pd-vote">
             <h2 class="rec-title" id="pd-vote">Are you in?</h2>
             <p class="small muted" style={{ marginBottom: '10px' }}>
-              {!deadline || confirmed ? '' : open
-                ? `Voting closes ${fmtDay(toYmd(deadline), { weekday: 'long', month: 'long' })} (${relativeDay(toYmd(deadline), today)}).`
-                : `Voting closed on ${fmtDay(toYmd(deadline), { weekday: 'long', month: 'long' })}.`}
+              {!deadline || confirmed || past ? '' : open
+                ? `Voting closes ${fmtDay(deadline, { weekday: 'long', month: 'long' })} (${relativeDay(deadline, today)}).`
+                : `Voting closed on ${fmtDay(deadline, { weekday: 'long', month: 'long' })}.`}
             </p>
             <div class="vote-row" role="group" aria-label="Your vote">
               {VOTES.map(([id, label, icon]) => (
-                <button key={id} class={`vote-btn v-${id}`} aria-pressed={myVote === id} disabled={busy || (!open && myVote !== id)} onClick={() => vote(id)}>
+                <button key={id} class={`vote-btn v-${id}`} aria-pressed={myVote === id} disabled={busy || (!canVote && myVote !== id)} onClick={() => vote(id)}>
                   <Icon name={icon} size={20} /><span>{label}</span><b aria-label={`${counts[id].length} so far`}>{counts[id].length}</b>
                 </button>
               ))}
             </div>
-            {!open && <p class="tiny muted" style={{ marginTop: '8px' }}>Voting has closed. You can still withdraw your vote by tapping it.</p>}
+            {!canVote && !past && <p class="tiny muted" style={{ marginTop: '8px' }}>Voting has closed. You can still withdraw your vote by tapping it.</p>}
             <div class="who">
               {VOTES.map(([id, label]) => counts[id].length > 0 && (
                 <section key={id}>
@@ -226,7 +231,7 @@ export function PartyScreen({ calId, partyId }) {
               {!confirmed && !past && <button class="btn party block" disabled={busy} onClick={confirm}><Icon name="party" size={18} /> Confirm this party</button>}
               <div class="row wrap">
                 <button class="btn sm" onClick={() => setEditing(true)}><Icon name="edit" size={16} /> Edit</button>
-                {confirmed && <button class="btn sm" disabled={busy} onClick={reopen}><Icon name="refresh" size={16} /> Back to voting</button>}
+                {confirmed && !past && <button class="btn sm" disabled={busy} onClick={reopen}><Icon name="refresh" size={16} /> Back to voting</button>}
                 <button class="btn sm danger" disabled={busy} onClick={remove}><Icon name="trash" size={16} /> Delete</button>
               </div>
             </section>

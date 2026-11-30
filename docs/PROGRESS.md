@@ -39,7 +39,12 @@ These could not be fixed or fully checked without the live site and real phones.
 - Not built: signing, upload to TestFlight and Google Play, store listings and screenshots. These wait on the accounts in STORE.md.
 
 ## Decisions waiting for Mark
-- **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
+- None right now. (Calendar limit: removed on 30 Nov at Mark's request; a hidden cap of 50 stays. Could come back as part of a free and paid version.)
+
+## User group test (30 Nov, v1.12.56 to v1.12.58)
+- New standing check: agents act as real groups (set up calendars, fill in dates the way people do, suggest and confirm parties) and judge whether the answers make sense, then a judge reproduces each finding. Run it before calling any batch of changes finished. Scripts: scratchpad hunt/ folders; the realistic cases now live in tests/unit/scoring.test.js ("real groups") and tests/unit/parties.test.js.
+- First run: 26 confirmed problems, all fixed in v1.12.56 to v1.12.58 (see DECISIONS.md). The biggest: the phone calendar never finished in the store apps, and best dates were ranked badly.
+- Not yet tested by the agents: a real phone (calendar import, What's on, push), the reminder job end to end, two phones editing at once, groups of 20+, screen readers and dark mode.
 
 ## Public TestFlight link (30 Nov)
 - https://testflight.apple.com/join/s6yyDFcr (switched on by the TestFlight public link workflow once Apple approved build 1.12.20). Newer builds go to the Public group and review automatically.
@@ -49,7 +54,7 @@ Full check: docs in scratchpad audit (127 points). Done in batches 1 to 5 (v1.12
 - Photos: move and resize before using.
 - My dates saved day by day (two phones never overwrite each other).
 - Deleting a group in one step; an update can't catch an open app mid-use.
-- Best-date maths: holidays ranked lower, half days counted the same everywhere, "Best months" wording.
+- Best-date maths: done in the user group test fixes (v1.12.57).
 - Headers the same style and aligned on iPad and computer.
 - WhatsApp "Details and RSVP" link for people not in the group or signed out; notification switches when the phone has notifications off; iPhone "Add to my calendar" check.
 - Small: install help tabs on the smallest iPhone, built-in background feedback, goodbye after deleting an account, tour replay text, legends nearer what they explain.
@@ -128,6 +133,7 @@ Claude builds next:
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 
 ## Mark needs to do
+- On your iPhone, once v1.12.58 is in TestFlight: open My dates, tap Look, tap a day, and check "In your phone calendar" now shows your events (it used to say "Looking..." for ever). Then try Add, From my phone calendar.
 - Read testers' feedback here: https://console.firebase.google.com/project/the-get-together-74db2/firestore/databases/-default-/data/~2Ffeedback
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md
 2. Add the "When's the Party" background picture (SETUP.md, Part 12). Until then that calendar shows the brand gradient.

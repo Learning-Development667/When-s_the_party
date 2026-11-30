@@ -151,6 +151,25 @@ export function setMarkingMode(av, mode) {
   return cleanAvailability(next, '1970-01-02');
 }
 
+/**
+ * In a party's own group, the people going to it are free that day (it's the party),
+ * not busy because of it. Their "busy at a party" mark only matters to their other groups.
+ * Uses the party layer, so it never changes which months someone has filled in.
+ */
+export function withOwnParties(availability, parties) {
+  const confirmed = (parties || []).filter((p) => p.status === 'confirmed' && p.votes);
+  if (!confirmed.length) return availability;
+  const out = { ...availability };
+  for (const p of confirmed) {
+    for (const [uid, v] of Object.entries(p.votes)) {
+      if (v !== 'going' && v !== 'maybe') continue;
+      const av = out[uid] || { days: {} };
+      out[uid] = { ...av, auto: { ...(av.auto || {}), [p.date]: v === 'going' ? 'f' : 'm' } };
+    }
+  }
+  return out;
+}
+
 /** Where my status on a day comes from: 'hand' (I marked it), 'party', 'pattern' (weekly or cycle) or 'blank'. */
 export function markSource(av, ymd) {
   if (!av) return 'blank';

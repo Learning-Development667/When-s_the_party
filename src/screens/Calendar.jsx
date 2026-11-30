@@ -10,6 +10,8 @@ import { PeopleTab } from './PeopleTab.jsx';
 import { DatesTab } from './DatesTab.jsx';
 import { PartiesTab, NominateSheet } from './PartiesTab.jsx';
 import { CalendarSettings } from './CalendarSettings.jsx';
+import { needsMyVote } from '../lib/parties.js';
+import { useToday } from '../lib/useToday.js';
 
 const TABS = [['dates', 'Dates', 'calendar'], ['parties', 'Parties', 'party'], ['people', 'People', 'users']];
 const tabKey = (calId) => `gt.tab.${calId}`;
@@ -25,7 +27,8 @@ export function CalendarScreen({ calId }) {
   });
   // ?invite=1 (from "What's next") opens the invite panel straight away.
   // Parties waiting for my vote, shown as a badge on the Parties tab.
-  const toVote = ((entry && entry.parties) || []).filter((p) => p.status === 'proposed' && !(p.votes && p.votes[user.value.uid])).length;
+  const today = useToday();
+  const toVote = ((entry && entry.parties) || []).filter((p) => needsMyVote(p, user.value.uid, today)).length;
   const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('invite') ? 'invite' : null));
   const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);

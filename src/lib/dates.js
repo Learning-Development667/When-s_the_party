@@ -111,3 +111,20 @@ export function partyMoment(date, time) {
   const [h, min] = time ? time.split(':').map(Number) : [0, 0];
   return new Date(y, m - 1, d, h || 0, min || 0, 0);
 }
+
+/** The UK date of a moment, 'YYYY-MM-DD'. Voting deadlines are UK days, wherever the phone is. */
+export function londonYmd(date) {
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date);
+  const g = (t) => p.find((x) => x.type === t).value;
+  return `${g('year')}-${g('month')}-${g('day')}`;
+}
+
+/** 23:59 on a UK day, as a moment (so a friend abroad sees the same closing day). */
+export function londonEndOfDay(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const guess = Date.UTC(y, m - 1, d, 23, 59);
+  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess));
+  const g = (t) => Number(p.find((x) => x.type === t).value);
+  const shown = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'));
+  return new Date(guess - (shown - guess));
+}

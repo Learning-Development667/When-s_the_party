@@ -440,6 +440,13 @@ service cloud.firestore {
         function onlyMyVoteChanged() {
           return request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()]);
         }
+        // Whoever runs the party (organiser or admin) can clear everyone's replies, but
+        // only while moving it to a new date: people answered for the old one.
+        function repliesClearedForNewDate() {
+          return request.resource.data.date != resource.data.date
+            && (resource.data.createdBy == me() || isAdmin(calId))
+            && request.resource.data.votes.keys().hasOnly([me()]);
+        }
         function myVoteUnchanged() {
           return request.resource.data.votes.get(me(), null) == resource.data.votes.get(me(), null);
         }
@@ -464,9 +471,11 @@ service cloud.firestore {
         allow update: if isMember(calId)
           && validParty(request.resource.data)
           && request.resource.data.createdAt == resource.data.createdAt
-          && onlyMyVoteChanged()
-          // My vote can only be added or changed before the deadline. Withdrawing it is always allowed.
-          && (myVoteUnchanged() || !(me() in request.resource.data.votes) || request.time < resource.data.voteDeadline)
+          && (onlyMyVoteChanged() || repliesClearedForNewDate())
+          // My vote can only be added or changed before the deadline, or once the party is
+          // confirmed (late joiners can still say they're going). Withdrawing is always allowed.
+          && (myVoteUnchanged() || !(me() in request.resource.data.votes) || request.time < resource.data.voteDeadline
+              || resource.data.status == 'confirmed' || (repliesClearedForNewDate() && request.time < request.resource.data.voteDeadline))
           && (
             // Voting: nothing but the votes map changes.
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes'])

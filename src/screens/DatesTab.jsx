@@ -10,7 +10,7 @@ import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, applyBrush, withOwnParties, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport, busyDaysFromSpans } from '../lib/icsImport.js';
@@ -18,6 +18,8 @@ import { defaultCalendarChoice, spansInCalendars, eventsByDay, countByCalendar }
 import { isNative, readPhoneCalendar, readPhoneDay } from '../native.js';
 import { navigate } from '../router.js';
 import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
+import { useToday } from '../lib/useToday.js';
+import { openForVotes } from '../lib/parties.js';
 
 const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['clear', 'Free', 'Free']];
 // When someone marks the days they're free, Free comes first.
@@ -41,7 +43,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const members = detail.members.value;
   const remote = detail.availability.value;
   const photos = detail.photos.value;
-  const today = todayYmd();
+  const today = useToday();
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
 
@@ -61,7 +63,9 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const [picked, setPicked] = useState(linked.day);
   const [filters, setFilterState] = useState(() => loadFilters(calId));
   const setFilters = (next) => { setFilterState(next); try { sessionStorage.setItem(`gt.filters.${calId}`, JSON.stringify(next)); } catch { /* ignore */ } };
-  const availability = remote || {};
+  // People going to this group's own confirmed party are free that day here, not busy because of it.
+  const groupParties = detail.parties.value;
+  const availability = useMemo(() => withOwnParties(remote || {}, groupParties), [remote, groupParties]);
   const scored = useMemo(
     () => scoreRange(members || [], availability, allDays, filters, today),
     [members, availability, allDays, filters, today],
@@ -194,7 +198,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
         <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening} marks={marks[picked]}
           party={partyByDay[picked]} onParty={(p) => navigate(`/c/${calId}/party/${p.id}`)}
           onClose={() => setPicked(null)}
-          onNominate={onNominate ? () => { setPicked(null); onNominate(picked); } : null}
+          onNominate={onNominate && !partyByDay[picked] ? () => { setPicked(null); onNominate(picked); } : null}
           onEdit={() => { setPicked(null); editMine(picked); }} />
       )}
       {sheet === 'filters' && (
@@ -630,7 +634,7 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
       {party && (
         <button class="list-item card flat" style={{ marginTop: '10px', borderRadius: 'var(--radius)' }} onClick={() => onParty(party)}>
           <Icon name="party" /><span class="grow"><span class="label">{party.title}</span>
-            <span class="sub" style={{ display: 'block' }}>{party.status === 'confirmed' ? 'Confirmed party' : 'Voting is open'}</span></span>
+            <span class="sub" style={{ display: 'block' }}>{party.status === 'confirmed' ? 'Confirmed party' : openForVotes(party, todayYmd()) ? 'Voting is open' : 'Voting closed'}</span></span>
           <Icon name="chevR" class="chev" />
         </button>
       )}

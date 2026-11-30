@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
-import { Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
+import { confirmDialog, Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
 import { nominateParty, updateParty } from '../store/partyOps.js';
-import { addDays, fmtDay, fmtTime, isValidYmd, MONTHS_SHORT, relativeDay, rollingMonths, todayYmd, toYmd } from '../lib/dates.js';
+import { addDays, fmtDay, fmtTime, isValidYmd, londonYmd, MONTHS_SHORT, relativeDay, rollingMonths } from '../lib/dates.js';
 import { DEFAULT_FILTERS, scoreRange, shortLine, topDates } from '../lib/scoring.js';
 import { haptic } from '../lib/util.js';
+import { votingOpen } from '../lib/parties.js';
+import { useToday } from '../lib/useToday.js';
 import { navigate } from '../router.js';
 
 export function voteCounts(party, members) {
@@ -21,10 +23,7 @@ export function voteCounts(party, members) {
   return out;
 }
 
-export const votingOpen = (party) => {
-  const d = party.voteDeadline && party.voteDeadline.toDate ? party.voteDeadline.toDate() : null;
-  return !d || d.getTime() > Date.now();
-};
+export { votingOpen };
 
 function PartyCard({ calId, party, members, today }) {
   const counts = voteCounts(party, members);
@@ -36,7 +35,7 @@ function PartyCard({ calId, party, members, today }) {
       <span class="date-block" aria-hidden="true"><b>{Number(party.date.slice(8))}</b><span>{MONTHS_SHORT[Number(party.date.slice(5, 7)) - 1]}</span></span>
       <span class="grow">
         <span class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
-          {confirmed ? <span class="tag pink">It's on</span> : past ? <span class="tag">Not confirmed</span> : votingOpen(party) ? <span class="tag purple">Voting open</span> : <span class="tag sun">Voting closed</span>}
+          {past ? <span class="tag">{confirmed ? 'Happened' : 'Not confirmed'}</span> : confirmed ? <span class="tag pink">It's on</span> : votingOpen(party) ? <span class="tag purple">Voting open</span> : <span class="tag sun">Voting closed</span>}
           {!past && <span class="tiny muted">{relativeDay(party.date, today)}</span>}
         </span>
         <span class="title">{party.title}</span>
@@ -52,7 +51,7 @@ function PartyCard({ calId, party, members, today }) {
 export function PartiesTab({ calId, detail, onNominate }) {
   const parties = detail.parties.value;
   const members = detail.members.value || [];
-  const today = todayYmd();
+  const today = useToday();
   const [showPast, setShowPast] = useState(false);
   if (parties === null) {
     return <div class="stack">{[0, 1].map((i) => <div key={i} class="skel" style={{ height: '108px', borderRadius: '20px' }} aria-hidden="true" />)}</div>;
@@ -87,7 +86,7 @@ export function PartiesTab({ calId, detail, onNominate }) {
 
 /** Nominate a new party, or edit one (pass `party`). */
 export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
-  const today = todayYmd();
+  const today = useToday();
   const members = detail.members.value || [];
   const availability = detail.availability.value || {};
   const suggestions = useMemo(() => {
@@ -102,7 +101,8 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
     const d = before < week ? before : week;
     return d < today ? today : d;
   };
-  const existingDeadline = party && party.voteDeadline && party.voteDeadline.toDate ? toYmd(party.voteDeadline.toDate()) : '';
+  // Deadlines are UK days, so a friend abroad sees (and saves) the same day.
+  const existingDeadline = party && party.voteDeadline && party.voteDeadline.toDate ? londonYmd(party.voteDeadline.toDate()) : '';
   const firstDate = (party && party.date) || initialDate || (suggestions[0] && suggestions[0].ymd) || addDays(today, 14);
   const [title, setTitle] = useState((party && party.title) || '');
   const [date, setDate] = useState(firstDate);
@@ -110,7 +110,8 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   const [place, setPlace] = useState((party && party.place) || '');
   const [details, setDetails] = useState((party && party.details) || '');
   const [deadline, setDeadline] = useState(existingDeadline || startDeadline(firstDate));
-  const [touchedDeadline, setTouchedDeadline] = useState(!!party);
+  // Moving a party picks a fresh closing day too, unless it's been changed by hand.
+  const [touchedDeadline, setTouchedDeadline] = useState(false);
   const [busy, run] = useAction();
 
   const pickDate = (d) => {
@@ -120,19 +121,37 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   const problems = [];
   if (!title.trim()) problems.push('Give it a name.');
   if (!isValidYmd(date)) problems.push('Choose a date.');
-  else if (!party && date < today) problems.push('The date has already passed.');
+  else if (date < today && (!party || date !== party.date)) problems.push('The date has already passed.');
+  const moved = !!party && isValidYmd(date) && date !== party.date;
+  // A confirmed party keeps its date: no voting deadline to worry about unless it moves.
+  const askDeadline = !party || moved || party.status !== 'confirmed';
   // One party a day: suggest a different date, or vote on the one already there.
   const clash = isValidYmd(date) && (detail.parties.value || []).find((p) => p.date === date && (!party || p.id !== party.id) && p.status !== 'cancelled');
   if (clash) problems.push(`"${clash.title}" is already on ${fmtDay(date)}. Pick another day, or vote on that one.`);
-  if (!isValidYmd(deadline)) problems.push('Choose when voting closes.');
-  else if (isValidYmd(date) && deadline > date) problems.push('Voting should close on or before the party date.');
+  if (askDeadline) {
+    if (!isValidYmd(deadline)) problems.push('Choose when voting closes.');
+    else if (isValidYmd(date) && deadline > date) problems.push('Voting should close on or before the party date.');
+    else if ((!party || moved || deadline !== existingDeadline) && deadline < today) problems.push('Voting can\'t close in the past.');
+  }
 
   const submit = (e, close) => {
     e.preventDefault();
     if (problems.length) return;
     run(async () => {
-      const fields = { title, date, time, place, details, deadline };
-      if (party) { await updateParty(calId, party.id, fields); toast('Party updated'); close(); return; }
+      const fields = { title, date, time, place, details, deadline, deadlineTouched: deadline !== existingDeadline };
+      if (party) {
+        const others = Object.keys(party.votes || {}).filter((u) => u !== user.value.uid).length;
+        if (moved && others) {
+          const ok = await confirmDialog({
+            title: 'Move the party?', confirmLabel: 'Move it',
+            body: `Moving it to ${fmtDay(date, { weekday: 'long', month: 'long' })} clears everyone's replies, as they answered for the old date. Voting opens again${party.status === 'confirmed' ? ' and it goes back to being a suggestion' : ''}.`,
+          });
+          if (!ok) return;
+        }
+        await updateParty(calId, party, fields);
+        toast(moved ? 'Party moved. Everyone can vote on the new date.' : 'Party updated');
+        close(); return;
+      }
       const id = await nominateParty(calId, fields);
       haptic([10, 40, 20]);
       toast('Suggested! Everyone can vote now.');
@@ -165,18 +184,20 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
               </>
             )}
             <label class="hint" for="np-date">Or pick any date</label>
-            <input id="np-date" class="input" type="date" min={party ? undefined : today} value={date} onInput={(e) => pickDate(e.currentTarget.value)} />
+            <input id="np-date" class="input" type="date" min={party && party.date < today ? undefined : today} value={date} onInput={(e) => pickDate(e.currentTarget.value)} />
           </div>
           <div class="row" style={{ alignItems: 'flex-start' }}>
             <div class="field grow">
               <label for="np-time">Time <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
               <input id="np-time" class="input" type="time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
             </div>
-            <div class="field grow">
-              <label for="np-deadline">Voting closes</label>
-              <input id="np-deadline" class="input" type="date" min={party ? undefined : today} max={isValidYmd(date) ? date : undefined} value={deadline}
-                onInput={(e) => { setDeadline(e.currentTarget.value); setTouchedDeadline(true); }} />
-            </div>
+            {askDeadline && (
+              <div class="field grow">
+                <label for="np-deadline">Voting closes</label>
+                <input id="np-deadline" class="input" type="date" min={today} max={isValidYmd(date) ? date : undefined} value={deadline}
+                  onInput={(e) => { setDeadline(e.currentTarget.value); setTouchedDeadline(true); }} />
+              </div>
+            )}
           </div>
           <div class="field">
             <label for="np-place">Place <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>

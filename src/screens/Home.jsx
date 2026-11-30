@@ -14,6 +14,8 @@ import { myInvites, acceptInvite, declineInvite } from '../store/directInvites.j
 import { collection, doc, getCountFromServer, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { hasAnyDates } from '../lib/scoring.js';
+import { needsMyVote, openForVotes } from '../lib/parties.js';
+import { useToday } from '../lib/useToday.js';
 
 /** The next confirmed party across all my calendars. */
 function nextParty(all) {
@@ -23,8 +25,8 @@ function nextParty(all) {
     if (cal.status !== 'ok') continue;
     for (const p of cal.parties || []) {
       if (p.status !== 'confirmed') continue;
-      // A party with no time counts until the end of its day.
-      const when = p.time ? partyMoment(p.date, p.time).getTime() : partyMoment(p.date, '23:59').getTime();
+      // A party counts until the end of its day, so "It's party time!" shows once it starts.
+      const when = partyMoment(p.date, '23:59').getTime();
       if (when < now) continue;
       if (!best || when < best.when) best = { when, party: p, cal, start: partyMoment(p.date, p.time || '00:00').getTime() };
     }
@@ -47,18 +49,18 @@ function Countdown({ next }) {
       {c.done ? <strong>It's party time!</strong> : (
         <div class="count-units" aria-hidden="true">
           <div class="count-unit"><b>{c.days}</b><span>{c.days === 1 ? 'day' : 'days'}</span></div>
-          <div class="count-unit"><b>{c.hours}</b><span>hrs</span></div>
-          <div class="count-unit"><b>{c.minutes}</b><span>min</span></div>
+          <div class="count-unit"><b>{c.hours}</b><span>{c.hours === 1 ? 'hr' : 'hrs'}</span></div>
+          <div class="count-unit"><b>{c.minutes}</b><span>{c.minutes === 1 ? 'min' : 'mins'}</span></div>
         </div>
       )}
     </a>
   );
 }
 
-function CalCard({ cal }) {
+function CalCard({ cal, today }) {
   if (cal.status === 'loading' || !cal.data) return <div class="skel" style={{ height: '132px', borderRadius: '22px' }} aria-hidden="true" />;
-  const upcoming = (cal.parties || []).filter((p) => p.status === 'confirmed')[0];
-  const voting = (cal.parties || []).filter((p) => p.status === 'proposed').length;
+  const upcoming = (cal.parties || []).filter((p) => p.status === 'confirmed' && p.date >= today)[0];
+  const voting = (cal.parties || []).filter((p) => openForVotes(p, today)).length;
   const mine = cal.data.ownerId === user.value.uid;
   return (
     <a class="cal-card" href={`/c/${cal.id}`}>
@@ -67,7 +69,7 @@ function CalCard({ cal }) {
       <span class="body">
         <h3>{cal.data.name}</h3>
         <span class="meta">
-          {upcoming ? <span class="tag pink">Party {relativeDay(upcoming.date)}</span> : null}
+          {upcoming ? <span class="tag pink">Party {upcoming.date === today ? 'today' : fmtDay(upcoming.date, { weekday: 'short', month: 'short' })}</span> : null}
           {voting ? <span class="tag sun">{plural(voting, 'vote')} open</span> : null}
           {mine ? <span class="tag">Yours</span> : null}
           {!upcoming && !voting && !mine ? <span>Tap to open</span> : null}
@@ -168,25 +170,31 @@ function MyDatesArt() {
  * "What's next": the one thing to do now, and three steps that tick themselves off
  * (add your dates, invite your group, pick a date). Disappears when there's nothing to do.
  */
-function WhatsNext({ homeCal, list }) {
+function WhatsNext({ homeCal, list, today }) {
   const me = user.value.uid;
   const [dates, setDates] = useState(undefined); // undefined = loading
-  const [members, setMembers] = useState(null);
+  const [counts, setCounts] = useState({}); // calendar id -> how many people are in it
   useEffect(() => onSnapshot(doc(db, 'users', me, 'private', 'availability'),
     (snap) => setDates(hasAnyDates(snap.exists() ? snap.data() : null)), () => setDates(false)), [me]);
+  const ids = list.map((c) => c.id).join(',');
   useEffect(() => {
-    if (!homeCal) return;
-    getCountFromServer(collection(db, 'calendars', homeCal.id, 'members'))
-      .then((r) => setMembers(r.data().count)).catch(() => setMembers(null));
-  }, [homeCal && homeCal.id]);
+    let gone = false;
+    Promise.all(list.map((c) => getCountFromServer(collection(db, 'calendars', c.id, 'members'))
+      .then((r) => [c.id, r.data().count]).catch(() => [c.id, 0])))
+      .then((rows) => { if (!gone) setCounts(Object.fromEntries(rows)); });
+    return () => { gone = true; };
+  }, [ids]);
   if (dates === undefined) return null;
 
+  // The group that matters most: the one with the most people in it (my own if it's a tie).
+  const busiest = list.reduce((best, c) => ((counts[c.id] || 0) > (counts[best && best.id] || 0) ? c : best), homeCal || list[0]);
+  const grouped = Object.values(counts).some((n) => n > 1);
   const parties = list.flatMap((c) => (c.parties || []).map((party) => ({ party, cal: c })));
-  const toVote = parties.find(({ party }) => party.status === 'proposed' && !(party.votes && party.votes[me]));
+  const toVote = parties.find(({ party }) => needsMyVote(party, me, today));
   const steps = [
     { key: 'dates', label: 'Add your dates', done: dates },
-    { key: 'invite', label: 'Invite your group', done: members === null ? list.length > 1 : members > 1 || list.length > 1 },
-    { key: 'pick', label: 'Pick a date', done: parties.length > 0 },
+    { key: 'invite', label: 'Invite your group', done: grouped },
+    { key: 'pick', label: 'Pick a date', done: parties.some(({ party }) => party.date >= today) },
   ];
   const next = steps.find((s) => !s.done);
   if (!toVote && !next) return null;
@@ -200,10 +208,10 @@ function WhatsNext({ homeCal, list }) {
     action = 'Add my dates'; go = () => navigate('/me');
   } else if (next.key === 'invite') {
     title = 'Invite your group'; text = 'Send a link on WhatsApp or by text. They tap it and join.';
-    action = 'Invite people'; go = () => homeCal && navigate(`/c/${homeCal.id}?invite=1`);
+    action = 'Invite people'; go = () => busiest && navigate(`/c/${busiest.id}?invite=1`);
   } else {
     title = 'Pick a date'; text = 'See the best days for everyone, then suggest a party.';
-    action = 'See best dates'; go = () => homeCal && navigate(`/c/${homeCal.id}`);
+    action = 'See best dates'; go = () => busiest && navigate(`/c/${busiest.id}`);
   }
   return (
     <section class="whats-next" aria-labelledby="wn-title">
@@ -226,6 +234,7 @@ function WhatsNext({ homeCal, list }) {
 export function Home() {
   const p = profile.value || {};
   const me = user.value.uid;
+  const today = useToday();
   const [sheet, setSheet] = useState(null);
   useEffect(() => { loadBuiltins(); window.scrollTo(0, 0); }, []);
   const ids = myCalendarIds();
@@ -254,7 +263,7 @@ export function Home() {
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Invitations />
-        <WhatsNext homeCal={mine.find((c) => c.id === p.homeCalId) || mine[0]} list={list} />
+        <WhatsNext homeCal={mine.find((c) => c.id === p.homeCalId) || mine[0]} list={list} today={today} />
         <a class="mydates-card" href="/me" onClick={(e) => { e.preventDefault(); navigate('/me'); }}>
           <MyDatesArt />
           <span class="md-text"><strong>My dates</strong><span>Mark when you can and can't. Every group you're in uses it.</span></span>
@@ -264,7 +273,7 @@ export function Home() {
 
         <h2 class="section-title">My groups {list.length > 1 && <span class="count">{list.length}</span>}</h2>
         {makingMine && <div class="skel" style={{ height: '132px', borderRadius: '22px' }} role="status" aria-label="Setting up your group" />}
-        {groups.length > 0 && <div class="cal-list">{groups.map((cal) => <CalCard key={cal.id} cal={cal} />)}</div>}
+        {groups.length > 0 && <div class="cal-list">{groups.map((cal) => <CalCard key={cal.id} cal={cal} today={today} />)}</div>}
         {!makingMine && groups.length === 0 && (
           <div class="card">
             <Empty icon="calendar" title="No groups yet"

@@ -17,7 +17,8 @@ import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS } from '../store/profile.js';
 import { buildMarks } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
-import { addDays, fmtMonthKey, rollingMonths, todayYmd } from '../lib/dates.js';
+import { addDays, fmtMonthKey, rollingMonths } from '../lib/dates.js';
+import { useToday } from '../lib/useToday.js';
 import {
   applyBrush, importableDay, markSource, cleanAvailability, freeCoverage, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
 } from '../lib/scoring.js';
@@ -122,7 +123,7 @@ export function MyDatesScreen() {
 }
 
 function MyDatesEditor({ remote }) {
-  const today = todayYmd();
+  const today = useToday();
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
   const { draft, setDraft, state, flush, undo, undoTo, canUndo } = useMyDates(remote);

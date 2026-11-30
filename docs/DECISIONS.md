@@ -502,3 +502,13 @@ The v1.12.54 "soonest week first" change made things worse: with a normal group 
 - Marking free days: blank days count as busy only in the months where you've marked a free day (busy marks and busy patterns don't count, as blank is already busy). One mark in July no longer makes January to June busy, and an old "busy every Tuesday" doesn't make the whole year busy.
 - People who haven't answered for a day still count as free, but every line says so ("All 4 can make it (2 haven't added dates)"), the day sheet says "Hasn't added dates for March yet", and days where everyone has answered rank first.
 - Chips say "free" for a group of one, not "all 1".
+
+## User group test, batch 3: parties and Home (v1.12.58)
+- A confirmed party's own day no longer turns grey in its own group: people going are free there (withOwnParties, using the party layer so it never changes which months a free-days marker has filled in). Their other groups still see them busy. "Suggest" is hidden on a day that already has a party.
+- Moving a party to a new date asks first, then clears everyone's replies and puts it back to a vote (the rules allow the organiser or an admin to clear replies only while changing the date). A confirmed party being edited without a date change has no deadline to fill in, and a party can't be moved into the past.
+- Voting deadlines are UK days (23:59 Europe/London), shown as UK days, so friends abroad see the same closing day and editing from abroad no longer shifts it. Untouched deadlines are kept as they were when a party is edited.
+- "Vote now", the Parties badge, the group card count and "Voting is open" only count parties that are really open (suggested, not passed, deadline not gone). Late joiners can say they're going to a confirmed party after voting closed (rules updated). "Back to voting" reopens voting until the day before the party if it had closed.
+- Past parties say "It happened", with no share or calendar buttons and no confetti; the list tags them "Happened".
+- The Home countdown stays until the end of the party's day, so "It's party time!" shows. hr/hrs and min/mins. Group cards say "Party Fri 11 Dec" (or "today") instead of a day count that could disagree with the countdown, and never show a party that has passed.
+- "What's next" opens the group with the most people (not always your own empty one), and "Invite your group" only ticks once one of your groups has someone else in it.
+- Screens left open overnight move on to the new day at midnight and when the app comes back to the front (useToday).

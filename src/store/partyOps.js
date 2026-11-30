@@ -3,15 +3,14 @@ import { doc, collection, writeBatch, updateDoc, deleteDoc, deleteField, serverT
 import { db } from '../firebase.js';
 import { user } from './session.js';
 import { settle } from './profile.js';
-import { parts } from '../lib/dates.js';
+import { addDays, londonEndOfDay, todayYmd } from '../lib/dates.js';
 
 const uid = () => user.value.uid;
 const partyRef = (calId, id) => doc(db, 'calendars', calId, 'parties', id);
 
-/** Voting closes at the end of the chosen day. */
+/** Voting closes at 23:59 UK time on the chosen day, whatever time zone the phone is in. */
 export function deadlineFrom(ymd) {
-  const p = parts(ymd);
-  return Timestamp.fromDate(new Date(p.y, p.m - 1, p.d, 23, 59, 0));
+  return Timestamp.fromDate(londonEndOfDay(ymd));
 }
 
 function clean(fields) {
@@ -43,10 +42,18 @@ export async function nominateParty(calId, fields) {
   return ref.id;
 }
 
-export async function updateParty(calId, partyId, fields) {
+/**
+ * Saves changes to a party. Moving it to a new date clears everyone's replies (they
+ * answered for the old date) and puts it back to a vote, with the person moving it going.
+ */
+export async function updateParty(calId, party, fields) {
   const batch = writeBatch(db);
-  batch.update(partyRef(calId, partyId), { ...clean(fields), updatedAt: serverTimestamp() });
-  ask(batch, 'party_updated', calId, partyId);
+  const moved = fields.date !== party.date;
+  const keep = moved ? {} : { voteDeadline: party.voteDeadline };
+  const changes = { ...clean(fields), ...(fields.deadlineTouched || moved ? {} : keep), updatedAt: serverTimestamp() };
+  if (moved) Object.assign(changes, { votes: { [uid()]: 'going' }, status: 'proposed', confirmedBy: null, confirmedAt: null });
+  batch.update(partyRef(calId, party.id), changes);
+  ask(batch, 'party_updated', calId, party.id);
   return settle(batch.commit());
 }
 
@@ -62,8 +69,16 @@ export async function confirmParty(calId, partyId) {
   return settle(batch.commit());
 }
 
-export function reopenParty(calId, partyId) {
-  return settle(updateDoc(partyRef(calId, partyId), { status: 'proposed', confirmedBy: null, confirmedAt: null }));
+/** Back to voting. If voting had already closed, it reopens until the day before the party (or today). */
+export function reopenParty(calId, party) {
+  const changes = { status: 'proposed', confirmedBy: null, confirmedAt: null };
+  const closed = party.voteDeadline && party.voteDeadline.toMillis && party.voteDeadline.toMillis() <= Date.now();
+  if (closed) {
+    const today = todayYmd();
+    const before = addDays(party.date, -1);
+    changes.voteDeadline = deadlineFrom(before > today ? before : today);
+  }
+  return settle(updateDoc(partyRef(calId, party.id), changes));
 }
 
 export function deleteParty(calId, partyId) {

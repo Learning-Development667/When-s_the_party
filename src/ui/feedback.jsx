@@ -50,9 +50,16 @@ export function FeedbackSheet({ onClose }) {
         <p class="muted">You're helping make The Get Together better. Be honest: what's good, what's confusing, what's broken.</p>
         <div class="field">
           <span class="label" id="fb-mood">How's it going so far? <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></span>
-          <div class="moods" role="radiogroup" aria-labelledby="fb-mood">
+          <div class="moods" role="radiogroup" aria-labelledby="fb-mood" onKeyDown={(e) => {
+            const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            const next = Math.min(5, Math.max(1, (mood || 3) + (mood ? d : 0)));
+            setMood(next);
+            requestAnimationFrame(() => { const el = document.querySelector(`.moods [data-mood="${next}"]`); if (el) el.focus(); });
+          }}>
             {MOODS.map(([v, l], i) => (
-              <button key={v} type="button" role="radio" aria-checked={mood === v} aria-label={l} class="mood" onClick={() => { haptic(6); setMood(v); }}>
+              <button key={v} type="button" role="radio" data-mood={v} aria-checked={mood === v} tabIndex={(mood || 3) === v ? 0 : -1} aria-label={l} class="mood" onClick={() => { haptic(6); setMood(v); }}>
                 <span aria-hidden="true">{FACES[i]}</span><small>{l}</small>
               </button>
             ))}

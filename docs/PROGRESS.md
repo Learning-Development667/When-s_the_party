@@ -41,6 +41,16 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## Agent review: what's left (30 Nov, after five batches)
+Full check: docs in scratchpad audit (127 points). Done in batches 1 to 5 (v1.12.42 to v1.12.46) plus the simplification work. Bigger items still to do:
+- Photos: move and resize before using.
+- My dates saved day by day (two phones never overwrite each other).
+- Deleting a group in one step; an update can't catch an open app mid-use.
+- Best-date maths: holidays ranked lower, half days counted the same everywhere, "Best months" wording.
+- Headers the same style and aligned on iPad and computer.
+- WhatsApp "Details and RSVP" link for people not in the group or signed out; notification switches when the phone has notifications off; iPhone "Add to my calendar" check.
+- Small: install help tabs on the smallest iPhone, built-in background feedback, goodbye after deleting an account, tour replay text, legends nearer what they explain.
+
 ## Release rhythm (Mark, 29 Nov)
 - Store releases once a day at 17:37 UTC (daily-release.yml) when the version has changed; release now = run that workflow by hand. While Mark is fault finding (he says when), release after each batch of fixes. iPhone builds need Xcode 27.1+ (iPhone Duo).
 

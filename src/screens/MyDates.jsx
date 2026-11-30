@@ -218,6 +218,7 @@ function MyDatesEditor({ remote }) {
           <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} />
         </button>
       </header>
+      <a class="skip-link" href="#marking" onClick={(e) => { e.preventDefault(); const el = document.querySelector('.dock .brush[aria-checked="true"]'); if (el) el.focus(); }}>Skip to the marking buttons</a>
       <main class="page mydates-page">
         <section class="mydates-intro">
           <p class="small muted">{way === 'free'
@@ -248,7 +249,7 @@ function MyDatesEditor({ remote }) {
         <div class="dock-spacer" aria-hidden="true" />
       </main>
 
-      <div class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
+      <div id="marking" class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
         <div class="dock-inner">
           <div class="brushes" role="radiogroup" aria-label="Choose what tapping a day does">
             <button class="brush look" role="radio" aria-checked={brush === 'look'} aria-label="Look: tap a day to see what's on and change it" onClick={() => { setBrush('look'); haptic(6); }}>

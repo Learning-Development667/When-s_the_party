@@ -70,9 +70,16 @@ export function CalendarScreen({ calId }) {
         </div>
       </header>
       <nav class="cal-tabs" aria-label="Calendar sections">
-        <div class="seg" role="tablist">
+        <div class="seg" role="tablist" aria-label="Group" onKeyDown={(e) => {
+          // Standard tab keys: Left and Right move between tabs, Home and End jump to the ends.
+          const ids = TABS.map(([id]) => id); const i = ids.indexOf(tab);
+          const to = e.key === 'ArrowRight' ? (i + 1) % ids.length : e.key === 'ArrowLeft' ? (i + ids.length - 1) % ids.length : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : -1;
+          if (to < 0) return;
+          e.preventDefault(); setTab(ids[to]);
+          requestAnimationFrame(() => { const el = document.getElementById(`tab-${ids[to]}`); if (el) el.focus(); });
+        }}>
           {TABS.map(([id, label, icon]) => (
-            <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} aria-controls="cal-panel" onClick={() => setTab(id)}>
+            <button key={id} role="tab" id={`tab-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} aria-controls="cal-panel" onClick={() => setTab(id)}>
               <Icon name={icon} size={16} /> {label}
               {id === 'parties' && toVote > 0 && <span class="tab-badge" aria-label={`${toVote} waiting for your vote`}>{toVote}</span>}
             </button>

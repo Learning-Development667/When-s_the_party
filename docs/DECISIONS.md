@@ -454,3 +454,9 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Renaming a group: Enter (or Done on the phone keyboard) saves.
 - Camera blocked: the panel explains where to allow it (phone Settings, then The Get Together or the browser) and offers "Choose a photo instead" right there, instead of a dead end.
 - Still open from this area: install help tab sizes on the smallest iPhone, feedback when choosing a built-in background and the placeholder tile, a goodbye after deleting an account, the tour's replay text, and Settings being easier to find from Home (the avatar is the way in).
+
+## Review leftovers, batch 5 (v1.12.46): accessibility
+- My dates has a "Skip to the marking buttons" link for keyboard users (it used to take about 339 Tab presses to reach them).
+- The group's Dates / Parties / People tabs follow the standard keyboard pattern: one Tab stop, Left and Right move between tabs, Home and End jump to the ends.
+- The feedback mood picker works with the arrow keys as a proper radio group.
+- Left for a bigger piece of work (logged in PROGRESS): moving and resizing a photo before using it; saving My dates day by day so two phones can't overwrite each other; making group deletion a single step; protecting an open app from an update mid-use; ranking holidays lower and counting half days the same way everywhere in the best-date maths; header styles aligned on iPad and computer; the WhatsApp RSVP link for people not yet in the group.

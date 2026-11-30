@@ -43,7 +43,7 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
         <p class="small muted">{basedOn}{filtered ? ' · filters on' : ''}</p>
         <div>
           {ranked.map((r, i) => (
-            <button key={r.key} class="month-row" onClick={() => onPickMonth(r.key)} aria-label={`${i + 1}. ${r.name} ${r.y}: ${plural(r.best, 'day')} with everyone free, ${plural(r.good, 'day')} at 80% or more. Zoom in`}>
+            <button key={r.key} class="month-row" onClick={() => onPickMonth(r.key)} aria-label={`${i + 1}. ${r.name} ${r.y}: ${plural(r.best, 'day')} with everyone free, ${plural(r.good, 'day')} with nearly everyone. Zoom in`}>
               <span class="rank" aria-hidden="true">{i + 1}</span>
               <span class="grow">
                 <span class="name">{r.name} {r.y}</span>

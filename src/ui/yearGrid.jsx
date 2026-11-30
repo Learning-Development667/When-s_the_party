@@ -247,7 +247,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         <h3 class="yg-title">{month.name} <span>{month.y}</span></h3>
       ) : (
         <button type="button" class="yg-title as-btn" onClick={() => onZoom(month.key)}
-          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free, ${good} more at 80% or above. ` : ''}Zoom in to see each day`}>
+          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free, ${good} more when nearly everyone is. ` : ''}Zoom in to see each day`}>
           {month.name} <span>{month.y}</span>
         </button>
       )}

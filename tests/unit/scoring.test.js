@@ -32,6 +32,11 @@ describe('status and value', () => {
     expect(levelOf(79, false)).toBe('ok');
     expect(levelOf(60, false)).toBe('ok');
     expect(levelOf(59, false)).toBe('low');
+    // People first: 3 of 4 free is nearly everyone, 1 of 2 is not.
+    expect(levelOf(75, false, 1, 4)).toBe('good');
+    expect(levelOf(67, false, 1, 3)).toBe('good');
+    expect(levelOf(50, false, 1, 2)).toBe('low');
+    expect(levelOf(50, false, 2, 4)).toBe('low');
   });
 });
 
@@ -48,6 +53,14 @@ describe('scoreDay', () => {
     const s = scoreDay(members, {}, SAT);
     expect(s.everyoneFree).toBe(true);
     expect(s.level).toBe('best');
+  });
+  it('3 of 4 free is green, and the soonest week wins a tie', () => {
+    const four = ['a', 'b', 'c', 'd'].map((uid) => ({ uid }));
+    const av = { a: { days: {} }, b: { days: {} }, c: { days: {} }, d: { days: { '2027-01-29': 'b', '2027-03-27': 'b' } } };
+    const fri = scoreDay(four, av, '2027-01-29');
+    expect(fri.level).toBe('good');
+    const byDay = { '2027-01-29': { ...fri, pass: true }, '2027-03-27': { ...scoreDay(four, av, '2027-03-27'), pass: true } };
+    expect(topDates(byDay, { from: '2027-01-01' })[0].ymd).toBe('2027-01-29');
   });
   it('a maybe stops it being "everyone free"', () => {
     const s = scoreDay(members, { a: { days: { [SAT]: 'm' }, repeat: {} } }, SAT);

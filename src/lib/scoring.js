@@ -234,9 +234,14 @@ export function valueOf(status, evening = false) {
   return 1;
 }
 
-/** best = everyone free, good = 80%+, ok = 60 to 79%, low = under 60% */
-export function levelOf(pct, everyoneFree) {
+/**
+ * People first. best = everyone free. good = only one person can't fully make it
+ * (in a group of 3 or more), or 80%+ overall. ok = 60 to 79%. low = under 60%.
+ * `short` is how many people are not fully free; `count` is the group size.
+ */
+export function levelOf(pct, everyoneFree, short = Infinity, count = 0) {
   if (everyoneFree) return 'best';
+  if (count >= 3 && short <= 1) return 'good';
   if (pct >= 80) return 'good';
   if (pct >= 60) return 'ok';
   return 'low';
@@ -261,7 +266,7 @@ export function scoreDay(members, availability, ymd, { evening = false } = {}) {
   const count = members.length;
   const pct = count ? Math.round((total / count) * 100) : 0;
   const everyoneFree = count > 0 && free.length === count;
-  return { ymd, total, count, pct, everyoneFree, level: levelOf(pct, everyoneFree), free, maybe, busy };
+  return { ymd, total, count, pct, everyoneFree, level: levelOf(pct, everyoneFree, count - free.length, count), free, maybe, busy };
 }
 
 /** People first: "Everyone free (5)" or "3 of 5 free, 1 maybe, 1 busy". */
@@ -312,15 +317,16 @@ export function scoreRange(members, availability, days, filters = DEFAULT_FILTER
   return { byDay, counted, total: members.length };
 }
 
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const weekKey = (ymd) => addDays(ymd, -((dowOf(ymd) + 6) % 7));
 /** Friday and the weekend win ties: they are when parties happen. */
 const dayAppeal = (ymd) => { const w = dowOf(ymd); return w === 6 ? 3 : w === 5 ? 2 : w === 0 ? 1 : 0; };
 
-/** The best dates: highest score first, then party-friendly days, then soonest. No more than two from one week. */
+/** The best dates: highest score first, then the soonest week, then party-friendly days in that week. No more than two from one week. */
 export function topDates(byDay, { limit = 5, perWeek = 2, from = todayYmd() } = {}) {
   const ranked = Object.values(byDay)
     .filter((s) => s.pass && s.ymd > from && s.count > 0)
-    .sort((a, b) => b.pct - a.pct || dayAppeal(b.ymd) - dayAppeal(a.ymd) || (a.ymd < b.ymd ? -1 : 1));
+    .sort((a, b) => b.pct - a.pct || cmp(weekKey(a.ymd), weekKey(b.ymd)) || dayAppeal(b.ymd) - dayAppeal(a.ymd) || cmp(a.ymd, b.ymd));
   const out = []; const weeks = {};
   for (const s of ranked) {
     const wk = weekKey(s.ymd);

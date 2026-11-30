@@ -470,3 +470,7 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Mark's ODs group had no day everyone was free. A counts-only check showed one person marks free days and had marked just 8 days, so the other 357 days of the year counted as busy for them (the review had warned "Mark free days quietly makes the other 11 months busy").
 - Now, for others, a free-days person's blank days are busy only up to the end of the latest month they've marked anything in (a weekly pattern or a cycle covers every month). Beyond that they count as free, like someone who hasn't added dates yet. Their own My dates still shows blank days as busy, with a notice: "You've marked up to the end of December 2026. From January 2027 your groups see you as free until you mark those months too." Unit tests added.
 - The counts-only group check (diag-calendar.yml) stays for future "something's wrong" reports; it never prints names, ids or dates.
+
+## Day colours count people, and the soonest week wins a tie (v1.12.54)
+- A day is green ("Nearly everyone free") when only one person can't fully make it in a group of 3 or more, as well as at 80% or more. 3 of 4 free was showing yellow at 75%, which looked wrong to Mark.
+- Best dates: highest score first, then the soonest week, then Friday and the weekend inside that week. Before, a Saturday two months away beat an earlier Friday with the same score.

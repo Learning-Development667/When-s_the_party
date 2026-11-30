@@ -1,0 +1,27 @@
+# One-off: counts only (no names or dates) for a group's dates. Run by hand.
+name: Check a group's dates
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: 'Part of the group name'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --prefix scripts/jobs
+      - env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          NAME_MATCH: ${{ inputs.name }}
+        run: node scripts/jobs/diag-calendar.mjs

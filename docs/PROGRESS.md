@@ -41,6 +41,9 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Decisions waiting for Mark
 - **The safety cap of three calendars you create.** It is now invisible in normal use. Say if you would rather it were one (just your own) or removed altogether.
 
+## Public TestFlight link (30 Nov)
+- https://testflight.apple.com/join/s6yyDFcr (switched on by the TestFlight public link workflow once Apple approved build 1.12.20). Newer builds go to the Public group and review automatically.
+
 ## Agent review: what's left (30 Nov, after five batches)
 Full check: docs in scratchpad audit (127 points). Done in batches 1 to 5 (v1.12.42 to v1.12.46) plus the simplification work. Bigger items still to do:
 - Photos: move and resize before using.

@@ -431,3 +431,11 @@ A fresh reviewer agent checked security rules, privacy, iPhone behaviour, access
 - Feedback offline no longer sticks on "Sending...": after 3.5 seconds it says it will send when back online (Firestore queues it).
 - A garbled invite link says the link doesn't look right (offline only when the phone really is offline); "You're invited" is purple.
 - Long group names are limited to two lines on the group header and cards; the home page starts at the top after creating an account.
+
+## Review leftovers, batch 2 (v1.12.43): look
+- Everyone-free days are calm mint with a small star (no dark outline or glow): they're the commonest state, and the Best date card now does the shouting. The endless legend glow is gone (WCAG 2.2.2).
+- Busy never relies on colour alone: busy days and the busy half of AM free / PM free have fine diagonal stripes, in the calendar, the marking bar, the Part day choice, Repeat's preview and the key.
+- Repeated days: the dark outline is explained in How it works, and screen readers hear "Repeats".
+- Tap targets: chips, segmented buttons and small buttons are 44px tall (Apple's minimum).
+- Smaller: avatar stack overlaps less so initials show; "Voting closes" is hidden once a party is confirmed; the Settings appearance switch fits a 360px phone (icons drop below 400px); the notification switch is "Birthday reminders" so it isn't confused with the Birthdays calendar marker; the amber notice box is softer with an edge.
+- Not done here: making every screen's header the same style and aligned on iPad and computer (bigger; listed for later).

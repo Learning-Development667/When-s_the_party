@@ -232,7 +232,9 @@ function MyDatesEditor({ remote }) {
               <li><i class="sw my-a" aria-hidden="true" />Free in the morning only (top-left half)</li>
               <li><i class="sw my-e" aria-hidden="true" />Free in the afternoon and evening only</li>
               <li><i class="sw my-f" aria-hidden="true" />Free</li>
+              <li><i class="sw my-b rep" aria-hidden="true" />A dark outline: it repeats (set with Add, then a repeating pattern)</li>
             </ul>
+            <p class="small">Busy days have fine stripes, so they stand out without relying on colour.</p>
             <p class="small" id="way-label" style={{ marginTop: '12px' }}>Prefer to mark the days you <em>can</em> do instead?</p>
             <div class="seg" role="group" aria-labelledby="way-label">
               <button aria-pressed={way === 'busy'} onClick={() => chooseWay('busy')}>I'll mark busy days</button>

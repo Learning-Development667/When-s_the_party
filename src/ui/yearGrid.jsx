@@ -234,7 +234,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     }
     return (
       <button key={ymd} type="button" class={cls} data-ymd={ymd} onClick={() => onDay(ymd)}
-        aria-label={describe(ymd, mode, score, status, marks, party) + (partyDay ? '. Marked because you are going to a party' : '')} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
+        aria-label={describe(ymd, mode, score, status, marks, party) + (cls.includes(' rep') && !partyDay ? '. Repeats' : '') + (partyDay ? '. Marked because you are going to a party' : '')} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
         {inner}
       </button>
     );

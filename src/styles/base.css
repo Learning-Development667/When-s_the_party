@@ -121,7 +121,7 @@ ul { margin: 0; padding: 0; list-style: none; }
 .btn.outline { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
 .btn.danger { background: var(--danger-bg); color: var(--danger); }
 .btn.block { display: flex; width: 100%; }
-.btn.sm { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.btn.sm { min-height: 44px; padding: 0 14px; font-size: 14px; }
 .btn.white { background: #fff; color: var(--night); }
 .btn.black { background: #000; color: #fff; }
 .btn svg { flex: none; }
@@ -168,7 +168,7 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .input::placeholder, .textarea::placeholder { color: var(--text-3); }
 .error-text { color: var(--danger); font-size: 14px; font-weight: 500; }
 .notice { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 14px; }
-.notice.warn { background: color-mix(in srgb, var(--sun) 28%, var(--surface)); }
+.notice.warn { background: color-mix(in srgb, var(--sun) 22%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sun) 45%, transparent); }
 .notice.bad { background: var(--danger-bg); color: var(--danger); }
 
 .switch { position: relative; width: 52px; height: 32px; flex: none; }
@@ -181,14 +181,14 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .switch input:disabled + .track { opacity: .5; }
 
 .seg { display: flex; padding: 4px; gap: 4px; background: var(--surface-2); border-radius: 999px; }
-.seg button { flex: 1 1 0; min-height: 40px; padding: 0 12px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background .2s, color .2s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.seg button { flex: 1 1 0; min-height: 44px; padding: 0 12px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background .2s, color .2s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--purple); color: #fff; box-shadow: var(--shadow-1); }
 /* Smallest phones: switches inside cards drop their icons so every choice fits. */
 @media (max-width: 359px) { .card .seg button { padding: 0 8px; gap: 4px; } .card .seg button svg { display: none; } }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 999px;
   background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line), 0 1px 2px rgba(30, 11, 58, .06); font-size: 14px; font-weight: 600; color: var(--text);
   transition: background .2s, box-shadow .2s, transform .15s var(--ease); white-space: nowrap;
 }
@@ -206,7 +206,7 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .avatar-stack { display: flex; }
 .avatar-stack .avatar { box-shadow: 0 0 0 2px var(--surface); }
-.avatar-stack .avatar + .avatar { margin-left: -10px; }
+.avatar-stack .avatar + .avatar { margin-left: -6px; } /* enough overlap to stack, not so much the initials hide */
 
 /* ---------- Sheets, dialogs and toasts ---------- */
 .overlay { position: fixed; inset: 0; z-index: 100; display: flex; align-items: flex-end; justify-content: center; background: rgba(15,4,32,.55); animation: fadeIn .2s ease backwards; }

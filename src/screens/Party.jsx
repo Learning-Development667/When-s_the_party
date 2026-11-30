@@ -179,7 +179,7 @@ export function PartyScreen({ calId, partyId }) {
           <section class="card" aria-labelledby="pd-vote">
             <h2 class="rec-title" id="pd-vote">Are you in?</h2>
             <p class="small muted" style={{ marginBottom: '10px' }}>
-              {!deadline ? '' : open
+              {!deadline || confirmed ? '' : open
                 ? `Voting closes ${fmtDay(toYmd(deadline), { weekday: 'long', month: 'long' })} (${relativeDay(toYmd(deadline), today)}).`
                 : `Voting closed on ${fmtDay(toYmd(deadline), { weekday: 'long', month: 'long' })}.`}
             </p>

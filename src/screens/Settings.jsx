@@ -19,7 +19,7 @@ const NOTIFY_TYPES = [
   ['partyNew', 'New party suggested', 'When someone suggests a party'],
   ['voteClosing', 'Vote closing soon', '24 hours before voting closes, if you haven\'t voted'],
   ['partyConfirmed', 'Party confirmed', 'When a party is definitely on'],
-  ['birthdays', 'Birthdays', 'A week before a birthday in one of your calendars'],
+  ['birthdays', 'Birthday reminders', 'A week before a birthday in one of your groups'],
   ['nudges', 'Gentle nudges', 'If you haven\'t updated your dates for 30 days'],
 ];
 
@@ -224,7 +224,7 @@ export function Settings() {
         <section class="settings-group" aria-labelledby="set-look">
           <h2 id="set-look">Appearance</h2>
           <div class="card stack">
-            <div class="seg" role="group" aria-label="Appearance">
+            <div class="seg theme-seg" role="group" aria-label="Appearance">
               {[['system', 'Match phone', 'phone'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(([id, label, icon]) => (
                 <button key={id} aria-pressed={theme === id} onClick={() => chooseTheme(id)}><Icon name={icon} size={16} /> {label}</button>
               ))}

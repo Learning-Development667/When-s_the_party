@@ -342,3 +342,21 @@ describe('half days (AM free, PM free)', () => {
     expect(clean.repeat['2']).toBe('a');
   });
 });
+
+describe('marking free days only covers the months marked', () => {
+  it('counts blank days as busy up to the end of the last marked month, then free', async () => {
+    const { statusOn, freeHorizon } = await import('../../src/lib/scoring.js');
+    const av = { mode: 'free', days: { '2026-12-05': 'f', '2026-12-12': 'e' } };
+    expect(freeHorizon(av)).toBe('2026-12-31');
+    expect(statusOn(av, '2026-12-05')).toBe('f');
+    expect(statusOn(av, '2026-12-06')).toBe('b');
+    expect(statusOn(av, '2027-01-10')).toBe('f');
+    // In my own editing view, blank days stay busy-looking everywhere.
+    expect(statusOn(av, '2027-01-10', { own: true })).toBe('b');
+  });
+  it('a weekly pattern covers every month', async () => {
+    const { statusOn } = await import('../../src/lib/scoring.js');
+    const av = { mode: 'free', days: { '2026-12-05': 'f' }, repeat: { 6: 'f' } };
+    expect(statusOn(av, '2027-03-10')).toBe('b');
+  });
+});

@@ -94,8 +94,29 @@ export function statusOn(av, ymd, { own = false } = {}) {
   if (!av) return 'f';
   const explicit = av.days && av.days[ymd];
   if (explicit) return explicit;
-  const blank = freeMode(av) && (own || hasAnyDates(av)) ? 'b' : 'f';
+  // Marking free days: blank days are busy only as far as I've got. Beyond the last month
+  // I've marked, nothing has been said yet, so for others it counts as free (like someone
+  // who hasn't added dates), instead of quietly making the rest of the year busy.
+  const blank = freeMode(av) && (own || (hasAnyDates(av) && ymd <= freeHorizon(av))) ? 'b' : 'f';
   return baseOn(av, ymd) || blank;
+}
+
+const horizons = new WeakMap();
+/**
+ * In "mark free days", the last day my blank days count as busy: the end of the latest
+ * month I've marked anything in. A weekly pattern or a cycle covers every month.
+ */
+export function freeHorizon(av) {
+  if (!av) return '';
+  if (horizons.has(av)) return horizons.get(av);
+  let out = '';
+  if (Object.keys(av.repeat || {}).length || Object.keys(av.cycle || {}).length) out = '9999-12-31';
+  else {
+    const last = Object.keys(av.days || {}).sort().pop();
+    if (last) { const [y, m] = last.split('-').map(Number); out = `${last.slice(0, 7)}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`; }
+  }
+  horizons.set(av, out);
+  return out;
 }
 
 /** Which way I mark my dates: 'busy' (the default) or 'free'. */

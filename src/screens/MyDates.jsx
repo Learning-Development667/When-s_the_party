@@ -17,9 +17,9 @@ import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS } from '../store/profile.js';
 import { buildMarks } from '../lib/overlays.js';
 import { saveAvailability } from '../store/calendarOps.js';
-import { rollingMonths, todayYmd } from '../lib/dates.js';
+import { addDays, fmtMonthKey, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  applyBrush, cleanAvailability, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
+  applyBrush, cleanAvailability, freeHorizon, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { isNative } from '../native.js';
@@ -224,6 +224,16 @@ function MyDatesEditor({ remote }) {
           <p class="small muted">{way === 'free'
             ? 'Mark the days you can do. Blank days count as busy.'
             : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free or Part day below to mark lots of days quickly.</p>
+          {way === 'free' && (() => {
+            const h = freeHorizon(draft);
+            if (!h || h >= allDays[allDays.length - 1]) return null;
+            const next = addDays(h, 1);
+            return (
+              <p class="notice small" role="status">
+                You've marked up to the end of <strong>{fmtMonthKey(h.slice(0, 7))}</strong>. From {fmtMonthKey(next.slice(0, 7))} your groups see you as free until you mark those months too.
+              </p>
+            );
+          })()}
           <details class="mydates-how">
             <summary>How it works</summary>
             <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're free in the morning or the afternoon. Undo takes back the last change, and Add has repeating patterns, date ranges{isNative ? ' and your phone calendar' : ''}.</p>

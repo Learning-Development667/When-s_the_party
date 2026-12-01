@@ -10,3 +10,4 @@
 - Keep docs/PROGRESS.md current, including a "Mark needs to do" list in plain English.
 - Mark is not a developer: any instructions for him must be tiny steps with full https:// links.
 - Mark's accounts (don't ask him to create these): Apple Developer Programme, and a Google Play Console organisation account for Mark 1 Apps Ltd with its D-U-N-S number. The D-U-N-S number itself is on record in both consoles; never commit it.
+- Beta test on the way to launch: before calling a batch of changes finished, run the saved beta-test workflow (.claude/workflows/beta-test.js, args { round: N }, next N after the last one in docs/BETA_ROUNDS.md) so different tester personas use the app each time. A judge reproduces every finding; fix what's confirmed and log the round in docs/BETA_ROUNDS.md.

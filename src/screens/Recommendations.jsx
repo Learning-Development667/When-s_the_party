@@ -2,16 +2,32 @@
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Sheet } from '../ui/kit.jsx';
 import { fmtDay, relativeDay } from '../lib/dates.js';
-import { activeFilterCount, answeredForAll, bestMonths, daysFilterName, peopleLine, shortLine, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
+import { activeFilterCount, answeredForAll, bestMonths, countParts, daysFilterName, peopleLine, shortLine, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
 import { haptic, plural } from '../lib/util.js';
 import { RemindLink } from '../ui/remind.jsx';
 
-/** A best month in words, the same words as the colour key: "3 days everyone's free · 5 nearly everyone". */
+/**
+ * A best month in words, the same words as the colour key: "3 days everyone's free · 5 nearly
+ * everyone". Days that only look free because some haven't added dates say so: "nobody busy so far".
+ */
 function monthLine(r, join = ', ') {
-  const bits = [`${plural(r.best, 'day')} everyone's free`];
-  if (r.good) bits.push(`${r.good} nearly everyone`);
+  const bits = [];
+  const add = (n, words) => { if (n) bits.push(bits.length ? `${n} ${words}` : `${plural(n, 'day')} ${words}`); };
+  add(r.best, 'everyone\'s free');
+  add(r.open || 0, 'nobody\'s busy so far');
+  add(r.good, 'nearly everyone');
   if (r.count > 1 && r.answered < r.count) bits.push(`${r.answered} of ${r.count} have added dates`);
   return bits.join(join);
+}
+
+/** "2/3" with "+1?" under it when 1 hasn't added dates: the same count as the calendar and the day panel. */
+export function CountMark({ s, class: cls = '' }) {
+  const { sure, count, waiting } = countParts(s);
+  return (
+    <span class={`${cls} count-mark${waiting ? ' has-waiting' : ''}`} aria-hidden="true">
+      <span>{sure}/{count}</span>{waiting > 0 && <small class="waiting">+{waiting}?</small>}
+    </span>
+  );
 }
 
 /** "Based on all 4 people" or "Based on 2 of 4 people · 2 haven't added dates for these days". */
@@ -28,7 +44,7 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
   const all = bestMonths(months, scored.byDay, { limit: 12, from: today });
   // A month only counts as a recommendation once at least half the group has added dates for it:
   // months nobody has marked are all "free", and would otherwise fill the list.
-  const known = all.filter((r) => r.answered * 2 >= r.count);
+  const known = all.filter((r) => r.known);
   const ranked = known.slice(0, 5);
   const wideOpen = all.length - known.length;
   const filtered = activeFilterCount(filters) > 0;
@@ -51,7 +67,7 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
           {dates.map((s, i) => (
             <button key={s.ymd} class="top-date" onClick={() => onPickDate(s.ymd)}>
               <span class="rank" aria-hidden="true">{i + 1}</span>
-              <span class={`dot lv-${s.level}`} aria-hidden="true">{s.free.length}/{s.count}</span>
+              <CountMark s={s} class={`dot lv-${s.level}`} />
               <span class="grow">
                 <span class="when">{fmtDay(s.ymd, { weekday: 'long', month: 'long' })}</span>
                 <span class="sub">{peopleLine(s)} · {relativeDay(s.ymd, today)}{dayNames(marksFor, s.ymd)}</span>
@@ -76,6 +92,7 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
                 <span class="sub">{monthLine(r, ' · ')}</span>
                 <span class="month-bar" aria-hidden="true">
                   <i class="b" style={{ width: `${(r.best / r.days) * 100}%` }} />
+                  {r.open > 0 && <i class="o" style={{ width: `${(r.open / r.days) * 100}%` }} />}
                   <i class="g" style={{ width: `${(r.good / r.days) * 100}%` }} />
                 </span>
               </span>
@@ -207,13 +224,14 @@ export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, excl
   const dates = topDates(scored.byDay, { limit: 3, from: today, exclude, notice });
   if (!dates.length || !scored.counted) return null;
   // Only call it "Best date" when it really is good: everyone, or all but one.
-  const strong = dates[0].level === 'best' || dates[0].level === 'good';
+  // "Nobody busy so far" counts when at least some of the group have said they're free.
+  const strong = dates[0].level === 'best' || dates[0].level === 'good' || (dates[0].level === 'open' && countParts(dates[0]).sure > 0);
   const [top, ...rest] = strong ? dates : dates.slice(0, 1);
-  const who = (s) => (s.count === 1 && s.everyoneFree ? 'You\'re free' : peopleLine(s));
+  const who = (s) => (s.count === 1 && s.level === 'best' ? 'You\'re free' : peopleLine(s));
   const name = (ymd) => { const n = dayNames(marksFor, ymd); return n ? n.slice(3) : ''; };
   return (
     <section class="best-hero" aria-labelledby="best-hero-title">
-      <span class="kicker" id="best-hero-title"><Icon name="star" size={14} /> {strong ? 'Best date' : 'Closest so far'}</span>
+      <span class="kicker" id="best-hero-title"><Icon name="star" size={14} /> {!strong ? 'Closest so far' : top.level === 'open' ? 'Best date so far' : 'Best date'}</span>
       <button class="best-top" onClick={() => onPickDate(top.ymd)}>
         <strong>{fmtDay(top.ymd, { weekday: 'long', month: 'long' })}</strong>
         <span>{who(top)}{name(top.ymd) ? ` · ${name(top.ymd)}` : ''}</span>

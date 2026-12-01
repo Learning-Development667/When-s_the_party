@@ -7,9 +7,9 @@ import { f1Races, bankRows } from '../store/overlays.js';
 import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
-import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
+import { DAYS, WEEK_ORDER, addDays, daysBetween, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, topDates, applyBrush, withOwnParties, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
+  activeFilterCount, countParts, flipBusyRota, topDates, applyBrush, withOwnParties, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { RemindLink } from '../ui/remind.jsx';
 import { haptic, reducedMotion } from '../lib/util.js';
@@ -21,6 +21,7 @@ import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommen
 import { useToday } from '../lib/useToday.js';
 import { useStickyArea } from '../lib/useSticky.js';
 import { openForVotes } from '../lib/parties.js';
+import { dayMarkLine } from '../lib/dayMark.js';
 
 const brushOf = (id) => [id, STATUS_LABEL[id === 'clear' ? 'f' : id], STATUS_FULL[id === 'clear' ? 'f' : id]];
 const BRUSHES = ['b', 'm', 'a', 'e', 'clear'].map(brushOf);
@@ -87,7 +88,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const partyByDay = useMemo(() => {
     const out = {};
     for (const p of partyList || []) {
-      if (p.date < today) continue;
+      if (p.date < today || p.status === 'cancelled') continue; // a called-off party gets no ring
       if (!out[p.date] || p.status === 'confirmed') out[p.date] = p;
     }
     return out;
@@ -155,7 +156,8 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const picks = (() => {
     if (!scored.counted) return [];
     const top = topDates(scored.byDay, { limit: 3, from: today, exclude: partyDays, notice });
-    return (top[0] && (top[0].level === 'best' || top[0].level === 'good') ? top : top.slice(0, 1)).map((s) => s.ymd);
+    const strong = top[0] && (top[0].level === 'best' || top[0].level === 'good' || (top[0].level === 'open' && countParts(top[0]).sure > 0));
+    return (strong ? top : top.slice(0, 1)).map((s) => s.ymd);
   })();
   const lastDay = allDays[allDays.length - 1];
   const stepDay = (n) => setPicked((d) => { if (!d) return d; const next = addDays(d, n); return next < today || next > lastDay ? d : next; });
@@ -179,7 +181,8 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
           onSuggest={onNominate ? (ymd) => onNominate(ymd) : null} remind={remind} />
       )}
       <div class="dates-bar" data-sticky>
-        <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>
+        {/* The welcome card above already offers "Add my dates": one button, not two. */}
+        {!mineEmpty && <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>}
         <button class="tool-btn opts" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('options')}
           aria-label={`Options: filters, what to show and the view${activeFilterCount(filters) ? `. ${activeFilterCount(filters)} filters on` : ''}`}>
           <Icon name="filter" size={18} /> <span class="tool-label">Options</span>
@@ -202,9 +205,13 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
       {/* One key for the colours and the markers, right above the calendar it explains. */}
       <div class="legend" role="list" aria-label="Key">
         <span role="listitem"><i class="sw lv-best" /> Everyone free</span>
+        {Object.values(scored.byDay).some((s) => s.pass && s.level === 'open') && <span role="listitem"><i class="sw lv-open" /> Nobody busy so far</span>}
         <span role="listitem"><i class="sw lv-good" /> Nearly everyone</span>
         <span role="listitem"><i class="sw lv-ok" /> Some can't</span>
         <span role="listitem"><i class="sw lv-low" /> Many can't</span>
+        {/* The rings: a party on the day, and the Best date card's picks (shown on the days, so month view only). */}
+        {Object.keys(partyByDay).length > 0 && <span role="listitem"><i class="sw sw-ring sw-party" /> Party</span>}
+        {zoom === 'month' && picks.length > 0 && <span role="listitem"><i class="sw sw-ring sw-pick" /> Best dates</span>}
         {shownTypes.map((o) => <span key={o.key} role="listitem" class="legend-mk"><span class="mk-col sm" aria-hidden="true"><i class={`mk mk-${o.type} lg`} /></span> {o.name}</span>)}
       </div>
       {(zoom === 'year' || coarse) && (
@@ -436,35 +443,7 @@ export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onCl
       <div class="stack lg">
         {source === 'unset'
           ? <p class="notice">You haven't marked any free days in {fmtMonthKey(ymd.slice(0, 7)).split(' ')[0]} yet, so your groups see that you haven't added dates. Mark a free day and the rest of the month counts as busy.</p>
-          : <p>Marked as <strong>{current === 'f' ? 'Free' : STATUS_LABEL[current] || 'Free'}</strong></p>}
-        <div class="stack">
-          <p class="label">In your phone calendar</p>
-          {state.loading && <p class="muted">Looking…</p>}
-          {state.error && (
-            <div class="row" style={{ gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <p class="error-text" role="alert" style={{ margin: 0 }}>{state.error}</p>
-              <button type="button" class="btn sm" onClick={() => setAttempt(attempt + 1)}><Icon name="refresh" size={16} /> Try again</button>
-            </div>
-          )}
-          {state.web && <p class="muted">In the App Store and Google Play apps, your phone calendar's events for this day show here.</p>}
-          {state.list && state.list.length === 0 && (
-            <p class="muted">{current === 'f' ? 'Nothing on this day.'
-              : source === 'party' ? 'Nothing in your phone calendar on this day. It shows as busy because you\'re going to a party.'
-                : source === 'pattern' ? 'Nothing in your phone calendar on this day. It comes from your weekly pattern.'
-                  : source === 'blank' ? 'Nothing in your phone calendar on this day. You mark the days you\'re free, so a blank day counts as busy.'
-                    : source === 'unset' ? 'Nothing in your phone calendar on this day.'
-                    : 'Nothing in your phone calendar on this day, so you marked it yourself (or the event has since moved).'}</p>
-          )}
-          {state.list && state.list.length > 0 && (
-            <ul class="list">
-              {state.list.map((e, i) => (
-                <li class="list-item" key={i}><span class="grow"><span class="label">{e.title}</span>
-                  <span class="sub" style={{ display: 'block' }}>{[e.time, e.cal].filter(Boolean).join(' · ')}</span></span></li>
-              ))}
-            </ul>
-          )}
-          {!state.web && <p class="small muted">Only you can see this, on this phone. It's never saved or shared.</p>}
-        </div>
+          : (() => { const [pre, word, post] = dayMarkLine(current, source); return <p>{pre}<strong>{word}</strong>{post}</p>; })()}
         <div class="stack">
           <p class="label">Mark this day as</p>
           <div class="chips" role="group" aria-label="Mark this day as">
@@ -473,6 +452,36 @@ export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onCl
             ))}
           </div>
         </div>
+        {/* The store apps only. On the website there's no phone calendar to show, so the choices stand on their own. */}
+        {!state.web && (
+          <div class="stack">
+            <p class="label">In your phone calendar</p>
+            {state.loading && <p class="muted">Looking…</p>}
+            {state.error && (
+              <div class="row" style={{ gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+                <p class="error-text" role="alert" style={{ margin: 0 }}>{state.error}</p>
+                <button type="button" class="btn sm" onClick={() => setAttempt(attempt + 1)}><Icon name="refresh" size={16} /> Try again</button>
+              </div>
+            )}
+            {state.list && state.list.length === 0 && (
+              <p class="muted">{current === 'f' ? 'Nothing on this day.'
+                : source === 'party' ? 'Nothing in your phone calendar on this day. It shows as busy because you\'re going to a party.'
+                  : source === 'pattern' ? 'Nothing in your phone calendar on this day. It comes from your weekly pattern.'
+                    : source === 'blank' ? 'Nothing in your phone calendar on this day. You mark the days you\'re free, so a blank day counts as busy.'
+                      : source === 'unset' ? 'Nothing in your phone calendar on this day.'
+                        : 'Nothing in your phone calendar on this day, so you marked it yourself (or the event has since moved).'}</p>
+            )}
+            {state.list && state.list.length > 0 && (
+              <ul class="list">
+                {state.list.map((e, i) => (
+                  <li class="list-item" key={i}><span class="grow"><span class="label">{e.title}</span>
+                    <span class="sub" style={{ display: 'block' }}>{[e.time, e.cal].filter(Boolean).join(' · ')}</span></span></li>
+                ))}
+              </ul>
+            )}
+            <p class="small muted">Only you can see this, on this phone. It's never saved or shared.</p>
+          </div>
+        )}
       </div>
     </Sheet>
   );
@@ -544,6 +553,30 @@ function weekdayDates(dow) {
   return Array.from({ length: 17 }, (_, i) => addDays(d, (i - 4) * 7));
 }
 
+/**
+ * Where a new "some weeks" rota starts on a weekday. If another weekday already has one, the
+ * same rota (weeks on and off) in step with it, so setting it on every day lines up; otherwise
+ * this weekday in the current Monday to Sunday week, even if that day has passed, so Monday
+ * isn't a week behind the rest.
+ */
+function rotaStart(dow, cycles) {
+  const monday = (ymd) => addDays(ymd, -((dowOf(ymd) + 6) % 7));
+  const thisWeek = monday(todayYmd());
+  const other = Object.entries(cycles || {}).find(([k, c]) => Number(k) !== dow && c && c.off > 0 && isValidYmd(c.from));
+  let week = thisWeek;
+  let on = 3; let off = 1;
+  if (other) {
+    const c = other[1];
+    ({ on, off } = c);
+    week = monday(c.from);
+    // Move it on by whole rotas to the latest start that isn't after this week.
+    const period = (on + off) * 7;
+    const gap = daysBetween(week, thisWeek);
+    if (gap > 0) week = addDays(week, Math.floor(gap / period) * period);
+  }
+  return { on, off, from: addDays(week, (dow + 6) % 7) };
+}
+
 function RepeatRow({ dow, draft, setDraft, free }) {
   const c = draft.cycle && draft.cycle[String(dow)];
   const every = draft.repeat && draft.repeat[String(dow)];
@@ -566,7 +599,7 @@ function RepeatRow({ dow, draft, setDraft, free }) {
   const changePattern = (v) => {
     haptic(8);
     const until = c && c.until;
-    if (v === 'some') setDraft(setCycle(draft, dow, { s: status, on: 3, off: 1, from: nextDate, until }));
+    if (v === 'some') setDraft(setCycle(draft, dow, { s: status, ...rotaStart(dow, draft.cycle), until }));
     else if (until) setDraft(setCycle(draft, dow, { s: status, on: 1, off: 0, from: nextDate, until }));
     else setDraft(setRepeat(draft, dow, status));
   };
@@ -593,7 +626,19 @@ function RepeatRow({ dow, draft, setDraft, free }) {
           {options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
       </div>
-      {status && (
+      {free && status === 'b' ? (
+        // Left over from marking busy days: "Busy for 3 weeks, then busy for 1 week" makes no sense now,
+        // and choosing Busy above changes nothing, so say what it is and offer the way out.
+        <div class="repeat-more">
+          <p class="small muted" style={{ margin: 0 }}>{someWeeks ? `Busy ${weeks(c.on)} in every ${c.on + c.off}, set when you marked busy days.` : 'Busy every week, set when you marked busy days.'}</p>
+          <div class="row wrap" style={{ gap: '8px', marginTop: '6px' }}>
+            {someWeeks && (
+              <button type="button" class="btn sm" onClick={() => { haptic(8); setDraft(setCycle(draft, dow, flipBusyRota(c))); }}>Free on the weeks off</button>
+            )}
+            <button type="button" class="btn sm" onClick={() => changeStatus('')}>Remove this pattern</button>
+          </div>
+        </div>
+      ) : status && (
         <div class="repeat-more">
           <div class="repeat-controls">
             <select class="select" style={sel} value={someWeeks ? 'some' : 'every'} aria-label={`How often on ${DAYS[dow]}s`} onChange={(e) => changePattern(e.currentTarget.value)}>
@@ -674,8 +719,9 @@ function Who({ title, kind, entries, byUid, photos, when, party, ymd }) {
           if (!m) return null;
           let note = '';
           const vote = party && party.status === 'confirmed' && party.votes ? party.votes[e.uid] : null;
-          if (kind !== 'free' && (vote === 'going' || vote === 'maybe')) note = `${vote === 'going' ? 'Going' : 'Might go'} to ${party.title}`;
-          else if (e.noDates && kind === 'free') note = e.partial ? `Hasn't added dates for ${fmtMonthKey(ymd.slice(0, 7))} yet` : 'Hasn\'t added any dates yet';
+          // This group's confirmed party: the reply is what counts here (see withOwnParties).
+          if (vote === 'going' || vote === 'maybe' || vote === 'cant') note = `${vote === 'going' ? 'Going to' : vote === 'maybe' ? 'Might go to' : 'Can\'t make'} ${party.title}`;
+          else if (kind === 'waiting') note = e.partial ? `Hasn't added dates for ${fmtMonthKey(ymd.slice(0, 7))} yet` : 'Hasn\'t added any dates yet';
           else note = halfDayNote(e.status, when);
           return (
             <li key={e.uid} class="who-row">
@@ -716,7 +762,8 @@ export function DaySheet({ ymd, score, members, photos, when = 'any', marks, par
         {onNominate && <button class="btn party" onClick={onNominate}><Icon name="party" size={16} /> Suggest</button>}
       </>}>
       <div class={`day-score lv-${score.level}`}>
-        <span class="big">{score.free.length}<small>/{score.count}</small></span>
+        {/* The same count as the calendar: free of everyone, then "+1?" for who hasn't added dates. */}
+        <span class="big" aria-hidden="true">{countParts(score).sure}<small>/{score.count}</small>{score.unanswered > 0 && <small class="waiting">+{score.unanswered}?</small>}</span>
         <span class="grow" aria-live="polite">
           <strong style={{ display: 'block' }}>{dayLabel(score)}</strong>
           <span class="small">{peopleLine(score)}</span>
@@ -754,9 +801,10 @@ export function DaySheet({ ymd, score, members, photos, when = 'any', marks, par
         </ul>
       )}
       <div class="who">
-        <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} when={when} ymd={ymd} />
+        <Who title="Free" kind="free" entries={score.free.filter((e) => !e.noDates)} byUid={byUid} photos={photos} when={when} party={party} ymd={ymd} />
         <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} when={when} party={party} />
         <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} when={when} party={party} />
+        <Who title="Haven't added dates" kind="waiting" entries={score.free.filter((e) => e.noDates)} byUid={byUid} photos={photos} when={when} ymd={ymd} />
       </div>
       <p class="tiny muted" style={{ marginTop: '14px' }}>
         {party && party.status === 'confirmed' ? 'Other calendars only see "Busy" for this day, never which party.' : 'Nobody ever sees why someone is busy.'}

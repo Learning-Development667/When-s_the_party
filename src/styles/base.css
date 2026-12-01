@@ -15,6 +15,8 @@
   --line: #DDD2F1; --field-line: #8A78B4; --switch-off: #9A88C4; --focus: #5B16D6; --accent: #7B2FF7; --accent-text: #6A1FE6; --on-accent: #FFFFFF;
   --danger: #C4174F; --danger-bg: #FFE3EC; --ok-text: #0B6B4D; --pink-text: #C2185B;
   --cell: #EDE6FA; --cell-out: transparent; --cell-low: #CFC6E3; --cell-low-text: #3A2A5C;
+  /* Nobody busy so far (some haven't added dates): a pale mint day with a dashed mint edge, no star. */
+  --av-open-bg: #DDF6EC; --av-open-line: #0E9C70;
   --shadow-1: 0 1px 2px rgba(30,11,58,.06), 0 4px 14px rgba(30,11,58,.07);
   --edge: inset 0 0 0 1px rgba(30,11,58,.08);
   --shadow-2: 0 10px 40px rgba(30,11,58,.22);
@@ -36,6 +38,7 @@
     --line: #47298A; --field-line: #8E7CC4; --switch-off: #7A68A8; --focus: #36B5FF; --accent: #9B5CFF; --accent-text: #C3A2FF; --on-accent: #FFFFFF;
     --danger: #FF7AA5; --danger-bg: #4A1230; --ok-text: #5FF0C1; --pink-text: #FF7FB1;
     --cell: #331A5F; --cell-low: #4B3A70; --cell-low-text: #E3DAF5;
+    --av-open-bg: #2C3F6C; --av-open-line: #22E1A5;
     --shadow-1: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.28);
   --edge: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.08);
     --edge: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.08);
@@ -50,6 +53,7 @@
   --line: #47298A; --field-line: #8E7CC4; --switch-off: #7A68A8; --focus: #36B5FF; --accent: #9B5CFF; --accent-text: #C3A2FF; --on-accent: #FFFFFF;
   --danger: #FF7AA5; --danger-bg: #4A1230; --ok-text: #5FF0C1; --pink-text: #FF7FB1;
   --cell: #331A5F; --cell-low: #4B3A70; --cell-low-text: #E3DAF5;
+  --av-open-bg: #2C3F6C; --av-open-line: #22E1A5;
   --shadow-1: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.28);
   --shadow-2: 0 10px 40px rgba(0,0,0,.55);
   --warn-bg: var(--surface-2); --warn-edge: inset 3px 0 0 var(--sun), inset 0 0 0 1px color-mix(in srgb, var(--sun) 35%, transparent);

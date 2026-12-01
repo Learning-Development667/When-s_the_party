@@ -1,6 +1,6 @@
 // Links opened before signing in, remembered on this device so the person lands
 // back on them once they're in (an Apple or Google sign in can drop the address).
-import { cleanHints, hintsFrom } from './links.js';
+import { cleanHints, hintsFrom, joinTokenFrom, partySearch } from './links.js';
 
 const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* ignore */ } };
@@ -22,7 +22,7 @@ export const pendingJoin = {
   clear() { drop(JOIN_KEY); drop(JOIN_HINTS_KEY); },
 };
 
-/** A party link opened while signed out: /c/<cal>/party/<id>, plus its hints. */
+/** A party link opened while signed out: /c/<cal>/party/<id>, plus its hints and invite code (?j). */
 const PATH_KEY = 'gt.pendingPath';
 export const pendingPath = {
   get() {
@@ -30,7 +30,9 @@ export const pendingPath = {
     // Only ever our own party pages, never somewhere else.
     return /^\/c\/[A-Za-z0-9_-]{1,64}\/party\/[A-Za-z0-9_-]{1,64}(\?[^#]*)?$/.test(p) ? p : null;
   },
-  set(pathname, search = '') { write(PATH_KEY, `${pathname}${cleanHints(search)}`); },
+  set(pathname, search = '') { write(PATH_KEY, `${pathname}${partySearch(search)}`); },
+  /** The group invite code the saved party link carries ('' if none). */
+  joinToken() { return joinTokenFrom((this.get() || '').replace(/^[^?]*/, '')); },
   clear() { drop(PATH_KEY); },
 };
 
@@ -40,19 +42,26 @@ export const pendingPath = {
  */
 const AFTER_JOIN_KEY = 'gt.afterJoin';
 const PARTY_PATH = /^\/c\/([A-Za-z0-9_-]{1,64})\/party\/[A-Za-z0-9_-]{1,64}$/;
+const savedFor = (calId, now) => {
+  let saved = null;
+  try { saved = JSON.parse(read(AFTER_JOIN_KEY) || 'null'); } catch { saved = null; }
+  if (!saved || saved.calId !== calId) return undefined;
+  const fresh = typeof saved.at === 'number' && now - saved.at < 7 * 86400000;
+  return fresh && PARTY_PATH.test(saved.path) ? saved.path : null;
+};
 export const afterJoin = {
   set(path, now = Date.now()) {
     const m = PARTY_PATH.exec(path || '');
     if (m) write(AFTER_JOIN_KEY, JSON.stringify({ calId: m[1], path, at: now }));
   },
+  /** The party waiting for calId, without forgetting it, or null. */
+  peek(calId, now = Date.now()) { return savedFor(calId, now) || null; },
   /** The party to open after joining calId (and forget it), or null. */
   take(calId, now = Date.now()) {
-    let saved = null;
-    try { saved = JSON.parse(read(AFTER_JOIN_KEY) || 'null'); } catch { saved = null; }
-    if (!saved || saved.calId !== calId) return null;
+    const path = savedFor(calId, now);
+    if (path === undefined) return null;
     drop(AFTER_JOIN_KEY);
-    const fresh = typeof saved.at === 'number' && now - saved.at < 7 * 86400000;
-    return fresh && PARTY_PATH.test(saved.path) ? saved.path : null;
+    return path;
   },
 };
 

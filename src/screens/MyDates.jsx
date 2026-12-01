@@ -6,7 +6,7 @@
 // between marking busy and free days asks first; half days are explained on screen; and the
 // calendar opens on this month with room to see it.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, waitForPendingWrites } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { Icon } from '../ui/icons.jsx';
 import { Busy, Sheet, confirmDialog, toast } from '../ui/kit.jsx';
@@ -121,6 +121,15 @@ function useMyDates(remote) {
   };
   // Something left over from last time (the app closed before it reached the server): send it now.
   useEffect(() => { if (Object.keys(pending.current).length) flush(); }, []);
+  // "Saved offline" only until the server has it: then it says "Saved", without another tap.
+  useEffect(() => {
+    if (state !== 'queued') return undefined;
+    let live = true;
+    waitForPendingWrites(db)
+      .then(() => { if (live) setState((now) => (now === 'queued' ? 'saved' : now)); })
+      .catch(() => { /* signed out meanwhile: nothing to say */ });
+    return () => { live = false; };
+  }, [state]);
 
   /** Applies a change. `diff` is given directly by Undo; otherwise it is worked out from `next`. */
   const change = (diff) => {
@@ -240,7 +249,8 @@ function MyDatesEditor({ remote }) {
     } else {
       const ok = await confirmDialog({
         title: 'Switch to marking free days?', confirmLabel: 'Switch',
-        body: 'You\'ll tap the days you can do. In each month where you mark a free day, the days you leave blank count as busy. Months you haven\'t touched show your groups that you haven\'t added dates yet. Your busy, maybe and half days stay. You can undo this.',
+        body: `You'll tap the days you can do. In each month where you mark a free day, the days you leave blank count as busy. Months you haven't touched show your groups that you haven't added dates yet. Your busy, maybe and half days stay.${
+          Object.values(draft.cycle || {}).some((c) => c && c.s === 'b' && c.off > 0) ? ' A busy "some weeks" pattern turns round: free on its weeks off, so those days stay free.' : ''} You can undo this.`,
       });
       if (!ok) return;
     }
@@ -357,7 +367,7 @@ function MyDatesEditor({ remote }) {
           })()}
           <details class="mydates-how">
             <summary>How it works</summary>
-            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're AM free (free in the morning) or PM free (free in the afternoon and evening). Undo takes back the last change, and Add has repeating patterns, date ranges{isNative ? ' and your phone calendar' : ''}.</p>
+            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're AM free (free in the morning) or PM free (free in the afternoon and evening). Undo takes back the last change, and Add has repeating patterns{isNative ? ', date ranges and your phone calendar' : ' and date ranges'}.</p>
             <ul class="mydates-key" aria-label="What the colours mean">
               <li><i class="sw my-b" aria-hidden="true" />Busy</li>
               <li><i class="sw my-m" aria-hidden="true" />Maybe</li>

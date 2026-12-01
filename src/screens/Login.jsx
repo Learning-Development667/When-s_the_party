@@ -1,5 +1,5 @@
 import { inviteHints } from '../ui/invite.jsx';
-import { linkHints } from '../lib/pending.js';
+import { linkHints, pendingPath } from '../lib/pending.js';
 import { looksLikeInviteToken } from '../lib/links.js';
 import { previewInvite } from '../store/calendarOps.js';
 import { IPHONE_APP, onAppleWeb } from '../lib/appLinks.js';
@@ -137,9 +137,13 @@ export function Login({ joining, inviteToken = null, party = false }) {
           })()}
           {party && !joining && (() => {
             const h = linkHints();
+            // A shared party link carries the group's invite, so new people join on the way in.
+            const canJoin = !!pendingPath.joinToken();
             return (
               <p class="notice" role="status"><strong>Sign in to see {h.party ? `"${h.party}"` : 'this party'}{h.group ? ` in ${h.group}` : ''}.</strong>{' '}
-                New here? Create a free account first. If you're not in the group yet, ask whoever sent it for the group's invite link.</p>
+                {canJoin
+                  ? 'New here? Create a free account first, then join the group and the party opens straight after.'
+                  : 'New here? Create a free account first. If you\'re not in the group yet, ask whoever sent it for the group\'s invite link.'}</p>
             );
           })()}
           {link && (
@@ -178,7 +182,7 @@ export function Login({ joining, inviteToken = null, party = false }) {
                 required minLength={mode === 'signup' ? 8 : undefined} value={password} onInput={(e) => setPassword(e.currentTarget.value)}
                 aria-invalid={error && errorField === 'password' ? 'true' : undefined}
                 aria-describedby={[error && errorField === 'password' && 'login-error', mode === 'signup' && 'pw-hint'].filter(Boolean).join(' ') || undefined} />
-              <button type="button" class="pw-toggle" aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>{showPw ? 'Hide' : 'Show'}</button>
+              <button type="button" class="pw-toggle" aria-label={showPw ? 'Hide password' : 'Show password'} onClick={() => setShowPw(!showPw)}>{showPw ? 'Hide' : 'Show'}</button>
               </div>
               {mode === 'signup' && <span id="pw-hint" class="hint">At least 8 characters. We'll email you a link to confirm your address (optional, but it lets friends invite you by email).</span>}
             </div>

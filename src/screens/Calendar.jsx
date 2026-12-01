@@ -6,7 +6,8 @@ import { user } from '../store/session.js';
 import { calendars, goneName, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate, back, route } from '../router.js';
-import { afterJoin } from '../lib/pending.js';
+import { afterJoin, pendingPath } from '../lib/pending.js';
+import { joinPathFromParty } from '../lib/links.js';
 import { PeopleTab } from './PeopleTab.jsx';
 import { DatesTab } from './DatesTab.jsx';
 import { PartiesTab, NominateSheet } from './PartiesTab.jsx';
@@ -111,9 +112,19 @@ export function CalendarScreen({ calId }) {
  */
 export function NotInGroup({ calId, party = false }) {
   const name = goneName(calId);
+  // A shared party link carries the group's invite (?j=): go through Join, then on to the party.
+  const joinPath = party && !name ? joinPathFromParty(location.search) : null;
   // Join from here and the party opens straight after.
-  useEffect(() => { if (party && !name) afterJoin.set(route.value.path); }, [party, name]);
+  useEffect(() => {
+    if (!party || name) return;
+    afterJoin.set(route.value.path);
+    if (!joinPath) return;
+    // We're on the party link now: it no longer needs reopening after sign in.
+    pendingPath.clear();
+    navigate(joinPath, { replace: true });
+  }, [party, name, joinPath]);
   const home = () => navigate('/', { replace: true });
+  if (joinPath) return <div class="screen"><Busy label="Checking your invite" /></div>;
   if (name) {
     return (
       <div class="screen"><main class="page" id="main">
@@ -134,7 +145,7 @@ export function NotInGroup({ calId, party = false }) {
           </div>
         )}>
         {party
-          ? 'Ask whoever sent it for the group\'s invite link, then tap it to join. You\'ll see the party straight after.'
+          ? 'If the message has a "Join here first" link, go back and tap that. Otherwise ask whoever sent it for the group\'s invite link. You\'ll see the party straight after you join.'
           : 'It may have been deleted, or you need an invite link. Ask a friend in the group to send it, then tap it to join.'}
       </Empty>
     </main></div>

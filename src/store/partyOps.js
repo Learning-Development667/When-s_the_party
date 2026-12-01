@@ -30,6 +30,7 @@ function ask(batch, type, calId, partyId) {
   batch.set(doc(db, 'outbox', `${calId}_${partyId}_${type}`), { type, calId, partyId, by: uid(), at: serverTimestamp() });
 }
 
+/** Returns { id, saved }: saved is 'queued' when the party is only on this phone so far. */
 export async function nominateParty(calId, fields) {
   const ref = doc(collection(db, 'calendars', calId, 'parties'));
   const batch = writeBatch(db);
@@ -38,8 +39,8 @@ export async function nominateParty(calId, fields) {
     confirmedBy: null, confirmedAt: null, votes: { [uid()]: 'going' },
   });
   ask(batch, 'party_nominated', calId, ref.id);
-  await settle(batch.commit());
-  return ref.id;
+  const saved = await settle(batch.commit());
+  return { id: ref.id, saved };
 }
 
 /**

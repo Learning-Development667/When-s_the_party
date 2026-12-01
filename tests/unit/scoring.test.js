@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, normalizeFilters, activeFilterCount, daysFilterName, answeredForAll, unansweredIds, quietFamilyDay, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, dayLabel, peopleLine, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, countLabel, countParts, shortLine, busyHorizon, answeredOn, withOwnParties, normalizeFilters, activeFilterCount, daysFilterName, answeredForAll, unansweredIds, quietFamilyDay, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, dayLabel, peopleLine, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
 import { addDays, rollingMonths } from '../../src/lib/dates.js';
 
@@ -49,10 +49,14 @@ describe('scoreDay', () => {
     expect(s.free).toHaveLength(4);
     expect(s.free.every((x) => x.noDates)).toBe(true);
   });
-  it('everyone free is 100% and "best"', () => {
+  it('everyone free is 100% and "best", but only when everyone has said so', () => {
+    // Nobody has added dates: they all count as free (100%), but it is "open", never "Everyone free".
     const s = scoreDay(members, {}, SAT);
     expect(s.everyoneFree).toBe(true);
-    expect(s.level).toBe('best');
+    expect(s.pct).toBe(100);
+    expect(s.level).toBe('open');
+    const said = Object.fromEntries(members.map((m) => [m.uid, { days: {}, repeat: { 2: 'b' } }]));
+    expect(scoreDay(members, said, SAT).level).toBe('best');
   });
   it('3 of 4 free is green, and the soonest week wins a tie', () => {
     const four = ['a', 'b', 'c', 'd'].map((uid) => ({ uid }));
@@ -198,13 +202,15 @@ describe('parties make me busy in my other calendars', () => {
     const two = autoFromParties([{ status: 'confirmed', date: SAT, votes: { me: 'maybe' } }, { status: 'confirmed', date: SAT, votes: { me: 'going' } }], 'me', '2027-01-01');
     expect(two).toEqual({ [SAT]: 'b' });
   });
-  it('shows up in my status, under anything I marked myself', () => {
+  it('shows up in my status; a Maybe I marked myself still shows as mine in my own view', () => {
     const av = { days: {}, repeat: {}, auto };
     expect(statusOn(av, SAT)).toBe('b');
     expect(isAutoDay(av, SAT)).toBe(true);
     expect(scoreDay([{ uid: 'me' }], { me: av }, SAT).busy).toHaveLength(1);
     const mine = applyBrush(av, SAT, 'm');
-    expect(statusOn(mine, SAT)).toBe('m');
+    // Beta round 1: Going to a party beats an earlier Maybe for my other groups (it used to stay Maybe).
+    expect(statusOn(mine, SAT)).toBe('b');
+    expect(statusOn(mine, SAT, { own: true })).toBe('m');
     expect(isAutoDay(mine, SAT)).toBe(false);
   });
   it('I can free up a party day, and it survives a clean', () => {
@@ -469,15 +475,20 @@ describe('real groups', () => {
     const { byDay } = scoreRange(members, av, days, opts.filters || DEFAULT_FILTERS, '2026-11-30');
     return { byDay, top: topDates(byDay, { from: '2026-11-30', notice: opts.notice ?? 7 }) };
   };
-  it('busy-day markers: the best date is a Friday or Saturday with notice, not a weekday this week', () => {
-    const { top } = run(ppl('m', 's', 'd', 'j'), {
+  it('busy-day markers: the best date has notice and is a day everyone has filled in, weekends first', () => {
+    const { top, byDay } = run(ppl('m', 's', 'd', 'j'), {
       m: { days: { '2026-12-12': 'b', '2026-12-19': 'b' } }, s: { days: { '2026-12-11': 'b' } },
       d: { days: { '2026-12-18': 'b' } }, j: { days: { '2026-12-13': 'b' } },
     });
     expect(top[0].ymd >= '2026-12-07').toBe(true);
-    expect(top.every((s) => [5, 6].includes(new Date(s.ymd + 'T12:00:00Z').getUTCDay()))).toBe(true);
+    // Beta round 1: they have only filled in December, so Sat 2 Jan (the old answer) only looks
+    // free. Every Friday and Saturday in December is taken, so the best day everyone has actually
+    // said yes to is Sunday 20 December.
+    expect(top[0].ymd).toBe('2026-12-20');
+    expect(top.every((s) => s.level === 'best' && s.ymd < '2027-01-01')).toBe(true);
+    expect(byDay['2027-01-02'].level).toBe('open');
+    expect(byDay['2027-01-02'].unanswered).toBe(4);
     // Fri 25 Dec, Sat 26 Dec and Fri 1 Jan are free only because nobody marked them: family days go last.
-    expect(top[0].ymd).toBe('2027-01-02');
     expect(top.some((s) => ['2026-12-24', '2026-12-25', '2026-12-26', '2027-01-01'].includes(s.ymd))).toBe(false);
   });
   it('a green day beats an amber one with the same percentage, and days most can\'t do are never listed', () => {
@@ -496,7 +507,8 @@ describe('real groups', () => {
       b: { days: { '2027-01-02': 'b' } }, c: { days: {} },
     }, { notice: 0 });
     expect(top.length).toBe(5);
-    expect(top.every((s) => s.level === 'best')).toBe(true);
+    // c has added no dates, so these are "nobody busy so far", not "everyone free" (beta round 1).
+    expect(top.every((s) => s.level === 'open')).toBe(true);
   });
   it('3 of 4 free reads as nearly everyone, and the words follow the people', () => {
     const four = ppl('a', 'b', 'c', 'd');
@@ -505,14 +517,19 @@ describe('real groups', () => {
     expect(dayLabel(s(['f', 'f', 'f', 'b']))).toBe('Nearly everyone free');
     expect(dayLabel(s(['f', 'f', 'b', 'b']))).toBe('Half can make it');
     expect(dayLabel(s(['f', 'b', 'b', 'b']))).toBe('Most can\'t make it');
-    expect(dayLabel(s(['m', 'm', 'm', 'm']))).toBe('Nobody busy, some maybes');
+    // A grey day where everyone said Maybe: nobody is sure, it isn't "Nobody busy" (beta round 1).
+    expect(dayLabel(s(['m', 'm', 'm', 'm']))).toBe('Nobody sure yet');
     expect(peopleLine(s(['f', 'f', 'e', 'b']))).toBe('2 of 4 free, 1 PM free, 1 busy');
   });
   it('someone who hasn\'t answered for a day is flagged, not quietly counted as a yes', () => {
     const s = scoreDay(ppl('y', 'a'), { y: { mode: 'free', days: { '2026-12-04': 'f' } }, a: { days: { '2026-12-25': 'b' } } }, '2027-03-13');
     expect(s.everyoneFree).toBe(true);
-    expect(s.unanswered).toBe(1);
-    expect(peopleLine(s)).toBe('1 of 2 free, 1 hasn\'t added dates');
+    // Beta round 1: a only marked December, so March isn't answered by either of them.
+    expect(s.unanswered).toBe(2);
+    expect(peopleLine(s)).toBe('Nobody has added dates for this day yet');
+    const t = scoreDay(ppl('y', 'a'), { y: { mode: 'free', days: { '2026-12-04': 'f' } }, a: { days: { '2027-03-25': 'b' } } }, '2027-03-13');
+    expect(t.unanswered).toBe(1);
+    expect(peopleLine(t)).toBe('1 of 2 free, 1 hasn\'t added dates');
   });
   it('best months: today and the past don\'t count, and a month with one day left can\'t top the list', () => {
     const months = rollingMonths('2026-11-30', 4);
@@ -520,7 +537,77 @@ describe('real groups', () => {
     const { byDay } = scoreRange(ppl('a', 'b'), { a: { days: { '2026-12-01': 'b' } }, b: { days: {} } }, days, DEFAULT_FILTERS, '2026-11-30');
     const ranked = bestMonths(months, byDay, { from: '2026-11-30' });
     expect(ranked.find((r) => r.key === '2026-11')).toBe(undefined);
-    expect(ranked[0].key).toBe('2027-01');
+    // Beta round 1: a only marked December (and b nothing), so January and February only look
+    // free. December, the one month anyone has filled in, comes first (it used to be January).
+    expect(ranked[0].key).toBe('2026-12');
+    expect(ranked[0].known).toBe(true);
+    expect(ranked.filter((r) => r.key > '2026-12').every((r) => !r.known)).toBe(true);
+  });
+  // Beta round 1: the organiser's group of 18. 14 mark busy days for December to March only, 4 add nothing.
+  const organiserGroup = () => {
+    const ids = Array.from({ length: 18 }, (_, i) => `p${i}`);
+    const av = {};
+    let seed = 7;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+    const all = rollingMonths('2026-12-01', 12).flatMap((m) => m.days);
+    for (let i = 0; i < 14; i++) {
+      const days = {};
+      for (const d of all) {
+        if (d < '2026-12-02' || d > '2027-03-31') continue;
+        const w = new Date(d + 'T12:00:00Z').getUTCDay();
+        if (rnd() < (w === 5 || w === 6 ? 0.22 : 0.12)) days[d] = 'b'; else if (rnd() < 0.03) days[d] = 'm';
+      }
+      av[ids[i]] = { days };
+    }
+    return { members: ppl(...ids), av, all };
+  };
+  it('a group of 18 who filled in December to March: best dates and months come from those months', () => {
+    const { members, av, all } = organiserGroup();
+    const months = rollingMonths('2026-12-01', 12);
+    const r = scoreRange(members, av, all, DEFAULT_FILTERS, '2026-12-01');
+    const top = topDates(r.byDay, { from: '2026-12-01' });
+    expect(top).toHaveLength(5);
+    // It used to be five days in April, which nobody has filled in.
+    expect(top.every((s) => s.ymd >= '2026-12-08' && s.ymd <= '2027-03-31')).toBe(true);
+    for (const s of top) {
+      expect(s.unanswered).toBe(4);
+      expect(s.level).not.toBe('best');
+      expect(shortLine(s)).not.toMatch(/^all/);
+      expect(countLabel(s)).toBe(`${s.free.length - 4}/18 +4?`);
+      expect(peopleLine(s)).toMatch(/^1[0-4] of 18 free.*, 4 haven't added dates$/);
+    }
+    // April only looks free: nobody has said anything about it.
+    const apr = r.byDay['2027-04-02'];
+    expect(apr.level).toBe('open');
+    expect(apr.unanswered).toBe(18);
+    expect(dayLabel(apr)).toBe('No dates added yet');
+    expect(countLabel(apr)).toBe('0/18 +18?');
+    // Best months: the four months people filled in, then the rest, which aren't "known".
+    const ranked = bestMonths(months, r.byDay, { from: '2026-12-01' });
+    expect(ranked.slice(0, 4).map((m) => m.key).sort()).toEqual(['2026-12', '2027-01', '2027-02', '2027-03']);
+    expect(ranked.slice(0, 4).every((m) => m.known)).toBe(true);
+    expect(ranked.slice(4).every((m) => !m.known && m.answered === 0)).toBe(true);
+    // The "have added dates" bar agrees with the cards: 14, not the 4 who haven't.
+    expect(r.counted).toBe(14);
+  });
+  it('a parent who marks free days in December and January: best months agree with the best dates', () => {
+    const av = {
+      pat: { mode: 'free', days: { '2026-12-05': 'f', '2026-12-13': 'f', '2027-01-09': 'f', '2027-01-10': 'f', '2027-01-23': 'f' } },
+      alex: { days: { '2026-12-12': 'b', '2027-01-16': 'b' } }, bea: { days: { '2026-12-19': 'b', '2027-01-09': 'b', '2027-01-30': 'b' } },
+    };
+    const months = rollingMonths('2026-12-01', 12);
+    const r = scoreRange(ppl('pat', 'alex', 'bea'), av, months.flatMap((m) => m.days), DEFAULT_FILTERS, '2026-12-01');
+    const top = topDates(r.byDay, { from: '2026-12-01' });
+    expect(top.slice(0, 4).map((s) => s.ymd).sort()).toEqual(['2026-12-05', '2026-12-13', '2027-01-10', '2027-01-23']);
+    expect(top.slice(0, 4).every((s) => s.level === 'best' && dayLabel(s) === 'Everyone free' && shortLine(s) === 'all 3')).toBe(true);
+    // February to November used to top Best months, with December and January last.
+    const ranked = bestMonths(months, r.byDay, { from: '2026-12-01' });
+    expect(ranked.slice(0, 2).map((m) => m.key).sort()).toEqual(['2026-12', '2027-01']);
+    expect(ranked.slice(2).every((m) => !m.known)).toBe(true);
+    // Nobody has said anything about February.
+    const feb = r.byDay['2027-02-06'];
+    expect(feb.unanswered).toBe(3);
+    expect(peopleLine(feb)).toBe('Nobody has added dates for this day yet');
   });
 });
 
@@ -592,11 +679,177 @@ describe('family days, filters and who has answered', () => {
     expect(r.counted).toBe(3);
     expect(r.answeredIn).toBe(3);
     const march = ['2027-03-12', '2027-03-13'].map((d) => r.byDay[d]);
-    expect(answeredForAll(march)).toBe(1); // only the busy-day marker has answered for March
-    expect(unansweredIds(march).sort()).toEqual(['n', 'y', 'z']);
+    // Beta round 1: the busy-day marker only filled in December, so nobody has answered for March.
+    expect(answeredForAll(march)).toBe(0);
+    expect(unansweredIds(march).sort()).toEqual(['b', 'n', 'y', 'z']);
     const months = rollingMonths('2026-11-30', 13);
     const mar = bestMonths(months, r.byDay, { from: '2026-11-30' }).find((m) => m.key === '2027-03');
-    expect(mar.answered).toBe(1);
+    expect(mar.answered).toBe(0);
     expect(mar.count).toBe(4);
+    // Once they mark something in April, March counts as answered for them.
+    const r2 = scoreRange(ppl('y', 'z', 'b', 'n'), { ...av, b: { days: { '2026-12-10': 'b', '2027-04-02': 'b' } } }, days, DEFAULT_FILTERS, '2026-11-30');
+    const march2 = ['2027-03-12', '2027-03-13'].map((d) => r2.byDay[d]);
+    expect(answeredForAll(march2)).toBe(1);
+    expect(unansweredIds(march2).sort()).toEqual(['n', 'y', 'z']);
+  });
+});
+
+describe('beta round 1: one honest count everywhere', () => {
+  const ppl = (...ids) => ids.map((uid) => ({ uid }));
+  const day = '2026-12-11';
+  // Ava hasn't added any dates; Ben and Cat marked other days in December.
+  const s = scoreDay(ppl('ava', 'ben', 'cat'), { ben: { days: { '2026-12-12': 'b' } }, cat: { days: { '2026-12-05': 'b' } } }, day);
+  it('2 free and 1 who hasn\'t said is never "Everyone free", "all 3" or "3/3"', () => {
+    expect(s.everyoneFree).toBe(true); // still counted as free, as the brief says
+    expect(s.level).toBe('open');
+    expect(dayLabel(s)).toBe('Nobody busy so far');
+    expect(peopleLine(s)).toBe('2 of 3 free, 1 hasn\'t added dates');
+    expect(shortLine(s)).toBe('2/3 +1?');
+    expect(countLabel(s)).toBe('2/3 +1?');
+    expect(countParts(s)).toEqual({ sure: 2, count: 3, waiting: 1 });
+  });
+  it('once everyone has said, it is everyone free', () => {
+    const t = scoreDay(ppl('ava', 'ben', 'cat'), { ava: { days: { '2026-12-30': 'b' } }, ben: { days: { '2026-12-12': 'b' } }, cat: { days: { '2026-12-05': 'b' } } }, day);
+    expect(t.level).toBe('best');
+    expect(dayLabel(t)).toBe('Everyone free');
+    expect(shortLine(t)).toBe('all 3');
+    expect(countLabel(t)).toBe('3/3');
+  });
+  it('busy and not answered on the same day', () => {
+    const t = scoreDay(ppl('ava', 'ben', 'cat'), { ben: { days: { [day]: 'b' } }, cat: { days: { '2026-12-05': 'b' } } }, day);
+    expect(peopleLine(t)).toBe('1 of 3 free, 1 busy, 1 hasn\'t added dates');
+    expect(countLabel(t)).toBe('1/3 +1?');
+    expect(dayLabel(t)).toBe('Nearly everyone free so far');
+  });
+  it('a group of one', () => {
+    expect(shortLine(scoreDay(ppl('me'), {}, day))).toBe('no dates');
+    expect(dayLabel(scoreDay(ppl('me'), {}, day))).toBe('No dates added yet');
+    expect(shortLine(scoreDay(ppl('me'), { me: { days: { '2026-12-30': 'b' } } }, day))).toBe('free');
+    expect(dayLabel(scoreDay(ppl('me'), { me: { days: { [day]: 'a' } } }, day))).toBe('AM free');
+  });
+  it('a day people filled in where nearly everyone is free beats a day that only looks free', () => {
+    // a, b, c filled in December; d never adds dates. 18 Dec: 2 free, 1 busy. January: nobody has said.
+    const av = { a: { days: { '2026-12-18': 'b' } }, b: { days: { '2026-12-30': 'b' } }, c: { days: { '2026-12-29': 'b' } } };
+    const days = rollingMonths('2026-12-01', 3).flatMap((m) => m.days);
+    const { byDay } = scoreRange(ppl('a', 'b', 'c', 'd'), av, days, DEFAULT_FILTERS, '2026-12-01');
+    const top = topDates(byDay, { from: '2026-12-01', limit: 40, perWeek: 7 });
+    const at = (ymd) => top.findIndex((x) => x.ymd === ymd);
+    expect(at('2026-12-18')).toBeGreaterThan(-1);
+    expect(at('2026-12-18')).toBeLessThan(at('2027-01-08'));
+    expect(byDay['2026-12-18'].level).toBe('good');
+    expect(byDay['2027-01-08'].level).toBe('open');
+  });
+});
+
+describe('beta round 1: answered up to the last month filled in (marking busy days)', () => {
+  it('runs to the end of the latest month with a mark, every month with a weekly pattern, never from party days alone', () => {
+    expect(busyHorizon({ days: { '2026-12-12': 'b', '2027-02-03': 'm' } })).toBe('2027-02');
+    expect(busyHorizon({ days: {}, repeat: { 2: 'b' } })).toBe('all');
+    expect(busyHorizon({ days: {}, cycle: { 2: { s: 'b', on: 3, off: 1, from: '2026-12-01' } } })).toBe('all');
+    expect(busyHorizon({ days: { '2026-12-12': 'b' }, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' } } })).toBe('2027-03');
+    expect(busyHorizon({ days: {}, auto: { '2027-05-01': 'b' } })).toBe(null);
+    expect(busyHorizon(null)).toBe(null);
+    const av = { days: { '2027-02-03': 'b' } };
+    expect(answeredOn(av, '2026-12-20')).toBe(true);
+    expect(answeredOn(av, '2027-02-28')).toBe(true);
+    expect(answeredOn(av, '2027-03-01')).toBe(false);
+    expect(answeredOn({ days: {}, auto: { '2027-05-01': 'b' } }, '2027-05-01')).toBe(true); // the party day itself is known
+  });
+});
+
+describe('beta round 1: words agree with the colour', () => {
+  const ppl = (...ids) => ids.map((uid) => ({ uid }));
+  const d = '2026-12-12';
+  const at = (marks) => scoreDay(ppl(...Object.keys(marks)), Object.fromEntries(Object.entries(marks).map(([u, v]) => [u, { days: v ? { [d]: v, '2026-12-31': 'm' } : { '2026-12-31': 'b' } }])), d);
+  it('a grey day says "Many can\'t", not amber\'s "Some can\'t"', () => {
+    const s = at({ pat: 'a', alex: 'b', bea: null });
+    expect(s.level).toBe('low');
+    expect(dayLabel(s)).toBe('Many can\'t make it');
+  });
+  it('AM free (busy from the afternoon) is a part day, not "Nobody busy, some maybes"', () => {
+    const s = at({ n: 'a', p: null });
+    expect(s.level).toBe('ok');
+    expect(dayLabel(s)).toBe('Some free for part of the day');
+    expect(dayLabel(at({ n: 'a', p: 'e' }))).toBe('Only free for part of the day');
+  });
+  it('all Maybe is "Nobody sure yet"; a real maybe on an amber day still says some maybes', () => {
+    expect(dayLabel(at({ a: 'm', b: 'm', c: 'm' }))).toBe('Nobody sure yet');
+    const s = at({ a: 'm', b: null });
+    expect(s.level).toBe('ok');
+    expect(dayLabel(s)).toBe('Nobody busy, some maybes');
+  });
+  it('every label belongs to its colour', () => {
+    const byLevel = { best: ['Everyone free'], open: ['Nobody busy so far', 'No dates added yet'], good: ['Nearly everyone free', 'Nearly everyone free so far'],
+      ok: ['Some can\'t make it', 'Nobody busy, some maybes', 'Some free for part of the day'], low: ['Many can\'t make it', 'Most can\'t make it', 'Half can make it', 'Nobody sure yet', 'Only free for part of the day'] };
+    const opts = [null, 'b', 'm', 'a', 'e', 'f'];
+    for (const x of opts) for (const y of opts) for (const z of opts) for (const w of opts) {
+      const s = at({ a: x, b: y, c: z, e: w });
+      expect(byLevel[s.level]).toContain(dayLabel(s));
+    }
+  });
+});
+
+describe('beta round 1: parties and marks', () => {
+  const parties = (date, vote = 'going') => [{ status: 'confirmed', date, votes: { me: vote } }];
+  const D1 = '2026-12-05'; const D2 = '2026-12-12'; const D3 = '2026-12-19'; const D4 = '2026-12-26';
+  it('Going beats an earlier Free (marking free days), Maybe or part day in my other groups', () => {
+    const auto = autoFromParties([...parties(D2), ...parties(D3), ...parties(D4)], 'me', '2026-12-01');
+    const nurse = { mode: 'free', days: { [D1]: 'f', [D2]: 'f', [D3]: 'm', [D4]: 'e' }, auto };
+    expect(statusOn(nurse, D2)).toBe('b');
+    expect(statusOn(nurse, D3)).toBe('b');
+    expect(statusOn(nurse, D4)).toBe('b');
+    expect(statusOn(nurse, D1)).toBe('f');
+    // My own view still shows what I marked.
+    expect(statusOn(nurse, D2, { own: true })).toBe('f');
+    // So the group doesn't get that Saturday offered as a good date.
+    const s = scoreDay([{ uid: 'me' }, { uid: 'x' }], { me: nurse, x: { days: { '2026-12-30': 'b' } } }, D2);
+    expect(s.busy.map((e) => e.uid)).toEqual(['me']);
+  });
+  it('marking busy days: a Free mark on a party day is freeing it up on purpose, so it stays', () => {
+    const auto = autoFromParties(parties(D2), 'me', '2026-12-01');
+    expect(statusOn({ days: { [D2]: 'f' }, auto }, D2)).toBe('f');
+    expect(statusOn({ days: { [D2]: 'm' }, auto }, D2)).toBe('b');
+    expect(statusOn({ days: { [D2]: 'a' }, auto }, D2)).toBe('b');
+  });
+  it('Might go beats a part day, and a Free mark when marking free days, but not Busy', () => {
+    const auto = autoFromParties(parties(D2, 'maybe'), 'me', '2026-12-01');
+    expect(statusOn({ days: { [D2]: 'e' }, auto }, D2)).toBe('m');
+    expect(statusOn({ mode: 'free', days: { [D2]: 'f' }, auto }, D2)).toBe('m');
+    expect(statusOn({ days: { [D2]: 'f' }, auto }, D2)).toBe('f');
+    expect(statusOn({ days: { [D2]: 'b' }, auto }, D2)).toBe('b');
+  });
+  it("Can't on this group's own confirmed party is busy here, and the reply beats other marks", () => {
+    const members = ['o', 'a', 'b', 'c', 'd'].map((uid) => ({ uid }));
+    const party = { status: 'confirmed', date: '2027-02-20', votes: { o: 'going', a: 'going', b: 'cant', c: 'cant' } };
+    const base = { o: { days: { '2027-02-20': 'b', '2027-03-01': 'b' } }, a: { days: { '2027-03-01': 'b' } }, b: { mode: 'free', days: { '2027-02-20': 'f' } }, c: { days: { '2027-03-01': 'b' } }, d: { days: { '2027-03-01': 'b' } } };
+    const av = withOwnParties(base, [party]);
+    const s = scoreDay(members, av, '2027-02-20');
+    expect(s.busy.map((e) => e.uid).sort()).toEqual(['b', 'c']);
+    expect(s.free.map((e) => e.uid).sort()).toEqual(['a', 'd', 'o']);
+    expect(s.busy.every((e) => !e.noDates)).toBe(true);
+    expect(dayLabel(s)).not.toBe('Everyone free');
+    // Only this group: the saved availability is untouched, and their other groups don't see it.
+    expect(base.b.vote).toBeUndefined();
+    expect(statusOn(base.b, '2027-02-20')).toBe('f');
+    // Nor does it change which months b (marking free days) has filled in.
+    expect(scoreDay(members, av, '2027-02-21').busy.map((e) => e.uid)).toEqual(['b']);
+  });
+});
+
+describe('beta round 1: switching to marking free days with a busy rota', () => {
+  it('a busy 3 weeks on, 1 off rota becomes free on its week off, so the free week isn\'t lost', () => {
+    let av = setCycle({ days: {}, repeat: {}, auto: {} }, 1, { s: 'b', on: 3, off: 1, from: '2026-11-30' });
+    const mondays = ['2026-11-30', '2026-12-07', '2026-12-14', '2026-12-21', '2026-12-28', '2027-01-04', '2027-01-18', '2027-01-25'];
+    const before = mondays.map((d) => statusOn(av, d));
+    expect(before).toEqual(['b', 'b', 'b', 'f', 'b', 'b', 'f', 'b']);
+    av = setMarkingMode(av, 'free');
+    expect(av.cycle['1']).toEqual({ s: 'f', on: 1, off: 3, from: '2026-12-21' });
+    expect(mondays.map((d) => statusOn(av, d))).toEqual(before);
+    // A rota that has already ended its busy weeks goes; a plain busy every week stays as it was.
+    let ended = setCycle({ days: {}, repeat: {}, auto: {} }, 2, { s: 'b', on: 3, off: 1, from: '2026-12-01', until: '2026-12-15' });
+    ended = setRepeat(ended, 3, 'b');
+    ended = setMarkingMode(ended, 'free');
+    expect(ended.cycle).toBeUndefined();
+    expect(ended.repeat['3']).toBe('b');
   });
 });

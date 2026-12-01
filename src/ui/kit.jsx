@@ -116,8 +116,12 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
         const items = focusable();
         if (!items.length) return;
         const a = items[0]; const z = items[items.length - 1];
-        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
-        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+        const at = document.activeElement;
+        // Focus on the pop-up itself (nothing inside asked for it) counts as before the first
+        // item, so Shift+Tab wraps to the last one instead of escaping to the page behind.
+        const before = at === node || !node.contains(at);
+        if (e.shiftKey && (at === a || before)) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && (at === z || (before && at !== node))) { e.preventDefault(); a.focus(); }
       }
     };
     node.addEventListener('keydown', onKey);

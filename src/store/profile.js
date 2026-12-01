@@ -3,6 +3,7 @@
 import { doc, writeBatch, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
+import { settle } from '../lib/settle.js';
 
 export const DEFAULT_NOTIFY = { partyNew: true, voteClosing: true, partyConfirmed: true, birthdays: true, nudges: true };
 // F1 is optional (added for a tester who works in F1): off unless someone turns it on.
@@ -10,13 +11,9 @@ export const DEFAULT_OVERLAYS = { f1: false, bankHolidays: true, special: true, 
 
 const pad = (n) => String(n).padStart(2, '0');
 
-/** Waits for a write, but not for ever: offline writes are queued and sync later. */
-export function settle(promise, ms = 3500) {
-  let timer;
-  const quiet = promise.then(() => 'saved');
-  const wait = new Promise((resolve) => { timer = setTimeout(() => resolve('queued'), ms); });
-  return Promise.race([quiet, wait]).finally(() => clearTimeout(timer));
-}
+// Waits for a write, but not for ever: offline writes are queued and sync later.
+// Lives in lib/settle.js (so it can be tested); kept here for the screens that import it from here.
+export { settle };
 
 export function cleanBirthday(b) {
   if (!b || !b.d || !b.m) return null;

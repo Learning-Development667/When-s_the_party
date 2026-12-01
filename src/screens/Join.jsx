@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
-import { Busy, Empty, toast, useAction } from '../ui/kit.jsx';
+import { Avatar, Busy, Empty, confirmDialog, toast, useAction } from '../ui/kit.jsx';
+import { myPhoto, profile, signOut, user } from '../store/session.js';
 import { previewInvite, joinCalendar } from '../store/calendarOps.js';
 import { myCalendarIds } from '../store/calendars.js';
 import { navigate } from '../router.js';
 import { inviteHints } from '../ui/invite.jsx';
 import { IPHONE_APP, onAppleWeb } from '../lib/appLinks.js';
 import { haptic } from '../lib/util.js';
-import { looksLikeInviteToken } from '../lib/links.js';
+import { firstName, looksLikeInviteToken, switchAccountPath } from '../lib/links.js';
 import { afterJoin } from '../lib/pending.js';
+import { QUEUED } from '../lib/settle.js';
 
 export function Join({ token, onDone }) {
   const [invite, setInvite] = useState(undefined);
@@ -30,16 +32,30 @@ export function Join({ token, onDone }) {
   }, [token]);
 
   const join = () => run(async () => {
-    const calId = await joinCalendar(token);
+    const { calId, saved } = await joinCalendar(token);
     onDone();
     haptic([10, 40, 20]);
     // Came from a party link? Open that party; otherwise the group.
     const party = afterJoin.take(calId);
-    toast(party ? 'You\'re in! Here\'s the party.' : 'You\'re in! Add your busy dates so the group can plan.');
+    if (saved === 'queued') toast(QUEUED.join, { duration: 6000 });
+    else toast(party ? 'You\'re in! Here\'s the party.' : 'You\'re in! Add your busy dates so the group can plan.');
     navigate(party || `/c/${calId}`, { replace: true });
   });
   const home = () => { onDone(); navigate('/', { replace: true }); };
   const hints = inviteHints(token);
+  const p = profile.value || {};
+  // A shared phone or iPad: say whose account this is, and offer to switch before joining.
+  const switchAccount = async () => {
+    const who = firstName(p.displayName) || 'this account';
+    const ok = await confirmDialog({
+      title: 'Use a different account?', confirmLabel: 'Sign out and switch',
+      body: `This signs ${who} out on this device. Then sign in or create your own free account, and this invite opens again.`,
+    });
+    if (!ok) return;
+    const group = (invite && invite.calName) || hints.group;
+    const to = switchAccountPath(token, { group, by: hints.by, party: hints.party, partyPath: invite && invite.calId ? afterJoin.peek(invite.calId) : '' });
+    run(() => signOut({ to }));
+  };
 
   return (
     <div class="screen">
@@ -63,12 +79,19 @@ export function Join({ token, onDone }) {
               <div class="art" aria-hidden="true"><Icon name="party" size={44} /></div>
               <span class="tag purple">You're invited</span>
               <h1>{invite.calName}</h1>
-              <p>{hints.by ? `${hints.by} invited you. ` : invite.ownerName ? `${invite.ownerName} started this group. ` : ''}Join to share when you're free and help pick the date.</p>
+              <p>{hints.by ? `${hints.by} invited you. ` : invite.ownerName ? `${invite.ownerName} started this group. ` : ''}{hints.party
+                ? `Join to see "${hints.party}" and say if you're going.`
+                : 'Join to share when you\'re free and help pick the date.'}</p>
             </div>
             <p class="notice small" style={{ textAlign: 'left' }}>
               Members will see your name, photo, birthday (day and month) and which days you're busy. They never see why.
             </p>
+            <div class="join-as">
+              <Avatar name={p.displayName} uid={user.value && user.value.uid} photo={myPhoto.value} size={36} />
+              <span>You'll join as <strong>{p.displayName}</strong></span>
+            </div>
             <button class="btn party block" onClick={join} disabled={busy}>Join the group</button>
+            <button class="link-btn small" onClick={switchAccount} disabled={busy}>Not you? Use a different account</button>
             {onAppleWeb() && <a class="btn outline block" href={IPHONE_APP} target="_blank" rel="noopener"><Icon name="download" size={18} /> Get the iPhone app</a>}
             <button class="link-btn" onClick={home}>Not now</button>
           </div>

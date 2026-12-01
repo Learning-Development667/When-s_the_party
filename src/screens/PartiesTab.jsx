@@ -11,6 +11,7 @@ import { partyProblems, votingOpen } from '../lib/parties.js';
 import { PARTY_FIELDS } from '../lib/forms.js';
 import { useToday } from '../lib/useToday.js';
 import { navigate } from '../router.js';
+import { QUEUED, savedText } from '../lib/settle.js';
 
 export function voteCounts(party, members) {
   const ids = new Set(members.map((m) => m.uid));
@@ -153,13 +154,14 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
           });
           if (!ok) return;
         }
-        await updateParty(calId, party, fields);
-        toast(moved ? 'Party moved. Everyone can vote on the new date.' : 'Party updated');
+        const saved = await updateParty(calId, party, fields);
+        toast(savedText(saved, moved ? 'Party moved. Everyone can vote on the new date.' : 'Party updated', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
         close(); return;
       }
-      const id = await nominateParty(calId, fields);
+      const { id, saved } = await nominateParty(calId, fields);
       haptic([10, 40, 20]);
-      toast('Suggested! Everyone can vote now.');
+      // Offline it's only on this phone, so don't promise the group can vote yet.
+      toast(savedText(saved, 'Suggested! Everyone can vote now.', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
       close();
       navigate(`/c/${calId}/party/${id}`);
     });
@@ -180,7 +182,7 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
             {chosen && (
               <div class={`np-chosen lv-${chosen.level}`} role="status">
                 <strong>{fmtDay(date, { weekday: 'long', month: 'long' })}</strong>
-                <span>{members.length > 1 && !chosen.everyoneFree ? `${dayLabel(chosen)} · ${peopleLine(chosen)}` : peopleLine(chosen)}</span>
+                <span>{members.length > 1 && chosen.level !== 'best' ? `${dayLabel(chosen)} · ${peopleLine(chosen)}` : peopleLine(chosen)}</span>
                 {quietFamilyDay(chosen) && <span>Nobody has marked it busy, but most people have family plans that day. Check first.</span>}
               </div>
             )}

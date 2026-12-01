@@ -282,7 +282,7 @@
 .dates-bar .edit-mine { flex: 0 1 auto; }
 
 .mydates-intro { gap: 8px; margin-bottom: 10px; }
-.mydates-how summary { font-size: 14px; font-weight: 700; color: var(--accent-text); cursor: pointer; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; }
+.mydates-how summary { font-size: 14px; font-weight: 700; color: var(--accent-text); cursor: pointer; padding: 11px 0; line-height: 22px; min-height: 44px; box-sizing: border-box; text-decoration: underline; text-underline-offset: 3px; }
 .mydates-how[open] { display: flex; flex-direction: column; gap: 8px; }
 .mydates-how .mydates-key { margin: 6px 0; }
 
@@ -334,10 +334,15 @@
 
 .pw-wrap { position: relative; }
 .pw-wrap .input { padding-right: 72px; }
-.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-height: 44px; min-width: 56px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--purple-light); }
+.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-height: 44px; min-width: 56px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--accent-text); }
 .camera-note .btn { margin-top: 10px; }
 
 /* Settings: notification kinds wait for notifications to be on somewhere. */
 .notify-types { margin-top: 10px; }
 .notify-types-head { font-weight: 700; color: var(--text-2); }
-.muted-group .list-item:not(#set-notify-why) { opacity: .6; }
+/* Dim the switches only: the heading and the reason they're off stay full strength (4.5:1). */
+.muted-group .list-item:not(#set-notify-why):not(#set-notify-types) { opacity: .6; }
+
+/* Join: whose account the invite will join as (a shared phone or iPad). */
+.join-as { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 15px; color: var(--text); min-width: 0; }
+.join-as > span:last-child { min-width: 0; overflow-wrap: anywhere; }

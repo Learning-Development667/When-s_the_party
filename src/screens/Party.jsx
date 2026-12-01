@@ -9,14 +9,14 @@ import { NotInGroup } from './Calendar.jsx';
 import { canVoteNow, votingOpen } from '../lib/parties.js';
 import { useToday } from '../lib/useToday.js';
 import { fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, relativeDay, todayYmd } from '../lib/dates.js';
-import { scoreDay, dayLabel } from '../lib/scoring.js';
+import { scoreDay, dayLabel, countParts, peopleLine } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
 import { addPhoneEvent, isNative, publicOrigin } from '../native.js';
 import { googleCalendarUrl, partyShareText, partyUrl, phoneEvent } from '../lib/partyLinks.js';
-import { inviteUrl } from '../ui/invite.jsx';
+import { QUEUED, savedText } from '../lib/settle.js';
 
 const VOTES = [['going', 'Going', 'check'], ['maybe', 'Maybe', 'help'], ['cant', 'Can\'t', 'x']];
 const celebratedKey = (id) => `gt.celebrated.${id}`;
@@ -113,9 +113,11 @@ export function PartyScreen({ calId, partyId }) {
   const past = party.date < today;
   const canVote = canVoteNow(party, today);
   const url = partyUrl(publicOrigin(), calId, partyId, { title: party.title, group: cal.name });
-  // People not in the group yet can join from the same message (every member can share the invite).
-  const joinUrl = cal.inviteToken ? inviteUrl(cal.inviteToken, { name: cal.name, by: profile.value && profile.value.displayName }) : '';
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(partyShareText(party, url, { joinUrl, group: cal.name }))}`;
+  // The shared link carries the group's invite code (every member can share the invite), so
+  // someone not in the group yet joins on the way to the party: one link, no dead end.
+  // Calendar entries use the plain link above.
+  const shareUrl = partyUrl(publicOrigin(), calId, partyId, { title: party.title, group: cal.name, by: profile.value && profile.value.displayName, join: cal.inviteToken });
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(partyShareText(party, shareUrl, { group: cal.name, joins: !!cal.inviteToken }))}`;
 
   const vote = (value) => run(async () => {
     haptic(12);
@@ -129,9 +131,9 @@ export function PartyScreen({ calId, partyId }) {
     if (!ok) return;
     run(async () => {
       try { localStorage.setItem(celebratedKey(partyId), '1'); } catch { /* ignore */ }
-      await confirmParty(calId, partyId);
+      const saved = await confirmParty(calId, partyId);
       celebrate();
-      toast('It\'s on! Now spread the word.');
+      toast(savedText(saved, 'It\'s on! Now spread the word.', QUEUED.confirm), { duration: saved === 'queued' ? 6000 : 3800 });
     });
   };
   const remove = async () => {
@@ -207,9 +209,10 @@ export function PartyScreen({ calId, partyId }) {
 
           {score && !past && !confirmed && (
             <p class={`day-score lv-${score.level}`} style={{ margin: 0 }}>
-              <span class="big">{score.pct}%</span>
+              {/* The same count as the calendar: "2/3 +1?" when 1 hasn't added dates for this day. */}
+              <span class="big" aria-hidden="true">{countParts(score).sure}<small>/{score.count}</small>{score.unanswered > 0 && <small class="waiting">+{score.unanswered}?</small>}</span>
               <span><strong style={{ display: 'block' }}>{dayLabel(score)} on this date</strong>
-                <span class="small">{score.free.length} of {score.count} free, from the calendar</span></span>
+                <span class="small">From the calendar: {peopleLine(score)}</span></span>
             </p>
           )}
 

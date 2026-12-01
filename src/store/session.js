@@ -219,17 +219,22 @@ export async function linkProvider(name) {
   userTick.value += 1;
 }
 
-export async function signOut() {
+/**
+ * Signs out and clears the device. `to` (one of our own pages, such as an invite) is
+ * where the sign in page opens afterwards; anything else goes home.
+ */
+export async function signOut(opts) {
+  const to = opts && typeof opts.to === 'string' && /^\/(?![/\\])/.test(opts.to) ? opts.to : '/';
   for (const hook of signOutHooks) { try { await hook(); } catch { /* ignore */ } }
   await fbSignOut(auth);
   if (isNative) await nativeSignOut();
-  await leaveNoTrace();
+  await leaveNoTrace(to);
 }
 
 /** After signing out or deleting the account: clear the device and start afresh. */
-export async function leaveNoTrace() {
+export async function leaveNoTrace(to = '/') {
   if (stopProfile) { stopProfile(); stopProfile = null; }
   if (stopPhoto) { stopPhoto(); stopPhoto = null; }
   await wipeLocalData();
-  location.replace('/');
+  location.replace(typeof to === 'string' && /^\/(?![/\\])/.test(to) ? to : '/');
 }

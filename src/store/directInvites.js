@@ -12,6 +12,7 @@ import { db } from '../firebase.js';
 import { user, profile } from './session.js';
 import { joinCalendar } from './calendarOps.js';
 import { myCalendarIds } from './calendars.js';
+import { settle } from '../lib/settle.js';
 
 /** Invites waiting for me: [{ id, calId, calName, fromName, token }] */
 export const myInvites = signal([]);
@@ -56,25 +57,31 @@ const base = (calId, cal) => ({
   createdAt: serverTimestamp(),
 });
 
-/** Invites someone I share another calendar with. Returns 'sent' or 'already'. */
-export async function inviteMember(calId, cal, toUid) {
-  try { await setDoc(doc(db, 'directInvites', `${calId}_${toUid}`), { ...base(calId, cal), toUid }); return 'sent'; }
+/**
+ * Sends an invite. Returns 'sent', 'already' (one is waiting for them), or 'queued' (no
+ * signal: it's kept on this phone and goes when the signal is back; if one was already
+ * waiting, the server quietly keeps that one, which comes to the same thing for them).
+ */
+async function sendInvite(id, data) {
+  try { return (await settle(setDoc(doc(db, 'directInvites', id), data))) === 'queued' ? 'queued' : 'sent'; }
   catch (err) { if (err && err.code === 'permission-denied') return 'already'; throw err; }
 }
 
-/** Invites an email address. Returns 'sent' or 'already'. */
-export async function inviteEmail(calId, cal, email) {
+/** Invites someone I share another calendar with. */
+export const inviteMember = (calId, cal, toUid) => sendInvite(`${calId}_${toUid}`, { ...base(calId, cal), toUid });
+
+/** Invites an email address. */
+export function inviteEmail(calId, cal, email) {
   const toEmail = cleanEmail(email);
-  try { await setDoc(doc(db, 'directInvites', `${calId}~${toEmail}`), { ...base(calId, cal), toEmail }); return 'sent'; }
-  catch (err) { if (err && err.code === 'permission-denied') return 'already'; throw err; }
+  return sendInvite(`${calId}~${toEmail}`, { ...base(calId, cal), toEmail });
 }
 
-/** Joins the calendar, then tidies the invite away. Returns the calendar id. */
+/** Joins the calendar, then tidies the invite away. Returns { calId, saved } like joinCalendar. */
 export async function acceptInvite(inv) {
   try {
-    const calId = await joinCalendar(inv.token);
+    const joined = await joinCalendar(inv.token);
     deleteDoc(doc(db, 'directInvites', inv.id)).catch(() => {});
-    return calId;
+    return joined;
   } catch (err) {
     if (err && err.code === 'gt/invite-gone') {
       deleteDoc(doc(db, 'directInvites', inv.id)).catch(() => {});

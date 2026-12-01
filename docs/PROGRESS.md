@@ -51,7 +51,7 @@ These could not be fixed or fully checked without the live site and real phones.
 
 ## Agent review: what's left (1 Dec, v1.12.60)
 - All 84 open points from the reviews and the user group test are done (57 fixed in v1.12.60, 27 already done). See DECISIONS.md.
-- Next: beta test rounds with rotating tester personas (docs/BETA_ROUNDS.md), fixing what each round confirms.
+- Beta round 1 (1 Dec): 22 problems confirmed, all fixed in v1.12.62 (one only partly: on the smallest iPhone, days are 42px, as 44px won't fit seven across). Next: round 2.
 - New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
 ## Release rhythm (Mark, 29 Nov)

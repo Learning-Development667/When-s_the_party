@@ -7,6 +7,7 @@ import { db } from '../firebase.js';
 import { user, profile } from './session.js';
 import { calendars, expectGone, myCalendarIds } from './calendars.js';
 import { readMyPhoto, settle } from './profile.js';
+import { inTime } from '../lib/settle.js';
 import { randomToken } from '../lib/util.js';
 import { firstName } from '../lib/links.js';
 import { defaultBackground } from '../lib/backgrounds.js';
@@ -28,6 +29,12 @@ export function userError(message, code = 'gt/user') {
 function requireOnline() {
   if (navigator.onLine === false) throw userError('You need to be online to do that.');
 }
+// On one bar of signal the phone still says it's online, and Firestore waits for ever.
+// Creating or joining a group gives up on its checks after READ_MS ("taking a while, try
+// again"), and stops waiting for its save after WRITE_MS: the save is kept on this phone and
+// finishes by itself when the signal is back, so the screen moves on and says so.
+const READ_MS = 8000;
+const WRITE_MS = 8000;
 const uid = () => user.value.uid;
 const calRef = (calId) => doc(db, 'calendars', calId);
 const memberRef = (calId, id = uid()) => doc(db, 'calendars', calId, 'members', id);
@@ -97,18 +104,18 @@ export async function ownedSlots() {
   return used;
 }
 
+/** Returns { id, saved }: saved is 'queued' when it's only on this phone so far. */
 export async function createCalendar(name, { home = false } = {}) {
   requireOnline();
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60);
   if (!clean) throw userError('Please give your calendar a name.');
-  const used = await ownedSlots();
+  const [used, photo, av] = await inTime(Promise.all([ownedSlots(), readMyPhoto(), readMaster()]), READ_MS);
   // Everyone's own Get Together always takes slot 1, so it can only ever be made once.
   const slot = home ? (used['1'] ? null : '1') : SLOTS.find((s) => !used[s]);
   if (!slot) throw userError(`You've created ${MAX_OWNED} groups that are still going, which is the most one person can run. Delete one to make room. You can still join as many as you like.`, 'gt/limit');
 
   const ref = doc(collection(db, 'calendars'));
   const token = randomToken(24);
-  const [photo, av] = await Promise.all([readMyPhoto(), readMaster()]);
   const batch = writeBatch(db);
   batch.set(doc(db, 'users', uid(), 'owned', slot), { calId: ref.id });
   batch.set(ref, {
@@ -119,8 +126,8 @@ export async function createCalendar(name, { home = false } = {}) {
   batch.set(doc(db, 'calendars', ref.id, 'availability', uid()), { ...av, updatedAt: serverTimestamp() });
   if (photo) batch.set(doc(db, 'calendars', ref.id, 'photos', uid()), { data: photo, v: profile.value.photoV || 0 });
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(ref.id), ...(home ? { homeCalId: ref.id } : {}) });
-  await batch.commit();
-  return ref.id;
+  const saved = await settle(batch.commit(), WRITE_MS);
+  return { id: ref.id, saved };
 }
 
 /**
@@ -152,30 +159,39 @@ export async function previewInvite(token) {
   return snap.data();
 }
 
+/** Returns { calId, saved }: saved is 'queued' when the join is only on this phone so far. */
 export async function joinCalendar(token) {
   requireOnline();
-  const invite = await previewInvite(token);
-  if (!invite) throw userError('This invite link no longer works. Ask your friend for a new one.', 'gt/invite-gone');
-  const { calId } = invite;
-  if (myCalendarIds().includes(calId)) return calId;
-  // Already a member (for example on another device)? Just put it back on my list.
-  try {
-    const existing = await getDocFromServer(memberRef(calId));
-    if (existing.exists()) { await updateDoc(doc(db, 'users', uid()), { calendarIds: arrayUnion(calId) }); return calId; }
-  } catch (err) { if (!denied(err)) throw err; }
+  // The checks before joining, in one go so a weak signal can't hold them up for ever.
+  const checks = async () => {
+    const invite = await previewInvite(token);
+    if (!invite) throw userError('This invite link no longer works. Ask your friend for a new one.', 'gt/invite-gone');
+    const { calId } = invite;
+    if (myCalendarIds().includes(calId)) return { calId, already: true };
+    // Already a member (for example on another device)? Just put it back on my list.
+    try {
+      const existing = await getDocFromServer(memberRef(calId));
+      if (existing.exists()) return { calId, member: true };
+    } catch (err) { if (!denied(err)) throw err; }
+    const [photo, av] = await Promise.all([readMyPhoto(), readMaster()]);
+    return { calId, photo, av };
+  };
+  const { calId, already, member, photo, av } = await inTime(checks(), READ_MS);
+  if (already) return { calId, saved: 'saved' };
+  if (member) return { calId, saved: await settle(updateDoc(doc(db, 'users', uid()), { calendarIds: arrayUnion(calId) }), WRITE_MS) };
 
-  const [photo, av] = await Promise.all([readMyPhoto(), readMaster()]);
   const batch = writeBatch(db);
   batch.set(memberRef(calId), memberCopy('member', token));
   batch.set(doc(db, 'calendars', calId, 'availability', uid()), { ...av, updatedAt: serverTimestamp() });
   if (photo) batch.set(doc(db, 'calendars', calId, 'photos', uid()), { data: photo, v: profile.value.photoV || 0 });
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(calId) });
-  try { await batch.commit(); }
+  let saved;
+  try { saved = await settle(batch.commit(), WRITE_MS); }
   catch (err) {
     if (denied(err)) throw userError('This invite link no longer works. Ask your friend for a new one.', 'gt/invite-gone');
     throw err;
   }
-  return calId;
+  return { calId, saved };
 }
 
 async function deleteAll(refs, size = 399) {

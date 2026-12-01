@@ -10,6 +10,7 @@ import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
 import { inviteMessage } from '../lib/appLinks.js';
 import { linkHints } from '../lib/pending.js';
+import { QUEUED } from '../lib/settle.js';
 import { firstName } from '../lib/links.js';
 
 // The link says who it's from and what it's for, so the sign in page can say so before anyone signs in.
@@ -113,7 +114,8 @@ function AppInvites({ calId, cal }) {
   const invite = (p) => run(async () => {
     const r = await inviteMember(calId, cal, p.uid);
     haptic(10); mark(p.uid);
-    toast(r === 'already' ? `${p.name} already has an invite waiting.` : `Invite sent to ${p.name}. It's waiting on their home page.`);
+    toast(r === 'already' ? `${p.name} already has an invite waiting.` : r === 'queued' ? QUEUED.invite : `Invite sent to ${p.name}. It's waiting on their home page.`,
+      { duration: r === 'queued' ? 6000 : 3800 });
   });
   const byEmail = (e) => {
     e.preventDefault();
@@ -128,7 +130,8 @@ function AppInvites({ calId, cal }) {
       const r = await inviteEmail(calId, cal, email);
       haptic(10); mark(email.trim().toLowerCase()); setEmail('');
       toast(r === 'already' ? 'That email already has an invite waiting.'
-        : 'Invite sent. If they use the app with that email, it\'s waiting on their home page. If not, send them the link below too.', { duration: 6000 });
+        : r === 'queued' ? `${QUEUED.invite} If they don't use the app yet, send them the link below too.`
+          : 'Invite sent. If they use the app with that email, it\'s waiting on their home page. If not, send them the link below too.', { duration: 6000 });
     });
   };
   return (

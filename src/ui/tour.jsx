@@ -26,13 +26,24 @@ export function Tour() {
   const open = tourReplay.value;
   const [step, setStep] = useState(0);
   const ref = useRef(null);
-  useEffect(() => { if (open) { setStep(0); refreshPushState(); } }, [open]);
+  const returnTo = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    // Remember where focus was (Replay the tour in Settings), to put it back when the tour closes.
+    const at = document.activeElement;
+    returnTo.current = at && at !== document.body ? at : null;
+    setStep(0); refreshPushState();
+  }, [open]);
   useEffect(() => { if (open && ref.current) ref.current.focus({ preventScroll: true }); }, [open, step]);
   if (!open) return null;
 
   const finish = () => {
     tourReplay.value = false;
     if (p && p.tourSeen !== true) updateSettings({ tourSeen: true }).catch(() => {});
+    const back = returnTo.current;
+    returnTo.current = null;
+    // After the tour has gone, so focus isn't pulled into it as it closes.
+    if (back) setTimeout(() => { if (back.isConnected && back.focus) back.focus({ preventScroll: true }); }, 0);
   };
   const slide = SLIDES[step];
   const next = () => { haptic(8); if (step < SLIDES.length - 1) setStep(step + 1); else finish(); };

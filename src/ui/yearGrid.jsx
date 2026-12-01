@@ -2,7 +2,7 @@
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DAYS, addDays, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
-import { dayLabel, STATUS_LABEL, statusOn, isAutoDay, weeklyOn, freeCoverage } from '../lib/scoring.js';
+import { countParts, dayLabel, peopleLine, STATUS_LABEL, statusOn, isAutoDay, weeklyOn, freeCoverage } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
 
@@ -206,7 +206,8 @@ function describe(ymd, mode, score, status, marks, party) {
   if (mode === 'mine') bits.push(status === 'f' ? 'Free' : STATUS_LABEL[status]);
   else if (score) {
     if (!score.pass && !score.past) bits.push('Hidden by filters');
-    bits.push(`${dayLabel(score)}: ${score.free.length} of ${score.count} free`);
+    // The same words as the day panel: "Nobody busy so far: 2 of 3 free, 1 hasn't added dates".
+    bits.push(`${dayLabel(score)}: ${peopleLine(score)}`);
   }
   if (party) bits.push(`Party: ${party.title}`);
   for (const m of marks || []) bits.push(m.label);
@@ -216,8 +217,8 @@ function describe(ymd, mode, score, status, marks, party) {
 function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom, active, onActive, picks }) {
   const selMin = sel ? (sel.a < sel.b ? sel.a : sel.b) : null;
   const selMax = sel ? (sel.a < sel.b ? sel.b : sel.a) : null;
-  let best = 0; let good = 0;
-  if (!zoomed) for (const d of month.days) { const s = byDay[d]; if (s && s.pass) { if (s.level === 'best') best += 1; else if (s.level === 'good') good += 1; } }
+  let best = 0; let open = 0; let good = 0;
+  if (!zoomed) for (const d of month.days) { const s = byDay[d]; if (s && s.pass) { if (s.level === 'best') best += 1; else if (s.level === 'open') open += 1; else if (s.level === 'good') good += 1; } }
 
   const freeWay = mode === 'mine' && mine && mine.mode === 'free';
   const blank = freeWay ? 'b' : 'f';
@@ -257,7 +258,10 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     const inner = (
       <>
         <span class="n">{day}</span>
-        {zoomed && !past && mode === 'group' && score && score.pass && <span class="pct">{score.free.length}/{score.count}</span>}
+        {zoomed && !past && mode === 'group' && score && score.pass && (() => {
+          const { sure, count, waiting } = countParts(score);
+          return <span class="pct">{sure}/{count}{waiting > 0 && <span class="pct-wait">+{waiting}?</span>}</span>;
+        })()}
         {zoomed && !past && label && <span class="pct">{label}</span>}
         {!zoomed && marks && marks.length > 0 && (
           <span class="marks" aria-hidden="true">{marks.slice(0, 3).map((m, k) => (zoomed && m.type === 'birthday'
@@ -291,7 +295,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         </>
       ) : (
         <button type="button" class="yg-title as-btn" onClick={() => onZoom(month.key)}
-          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free, ${good} more when nearly everyone is. ` : ''}Zoom in to see each day`}>
+          aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free, ${open ? `${open} when nobody is busy so far, ` : ''}${good} more when nearly everyone is. ` : ''}Zoom in to see each day`}>
           {month.name} <span>{month.y}</span>
         </button>
       )}

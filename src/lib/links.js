@@ -56,3 +56,44 @@ export function joinPathFromInput(text) {
 
 /** First name only, for "Olive invited you". */
 export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
+
+/**
+ * The group's invite code carried on a shared party link (?j=CODE), or '' if there
+ * isn't a proper one. It is the same code as the group's invite link, so the security
+ * rules check it in the usual way: a reset code stops working here too.
+ */
+export function joinTokenFrom(search) {
+  let q;
+  try { q = new URLSearchParams(String(search || '').split('#')[0]); } catch { return ''; }
+  const j = (q.get('j') || '').trim();
+  return looksLikeInviteToken(j) ? j : '';
+}
+
+/** A party link's query, kept through sign in: its hints plus the invite code, if any. */
+export function partySearch(search) {
+  const hints = cleanHints(search);
+  const j = joinTokenFrom(search);
+  if (!j) return hints;
+  return `${hints || '?'}${hints ? '&' : ''}j=${j}`;
+}
+
+/** The join page for a party link's invite code, with the party's hints: '/join/CODE?g=..&p=..', or null. */
+export function joinPathFromParty(search) {
+  const j = joinTokenFrom(search);
+  return j ? `/join/${j}${cleanHints(search)}` : null;
+}
+
+/**
+ * Where "Not you? Use a different account" goes once this account is signed out:
+ * back to the same invite (or the party it came from), so the sign in page opens on it.
+ */
+export function switchAccountPath(token, { group = '', by = '', party = '', partyPath = '' } = {}) {
+  if (!looksLikeInviteToken(token)) return '/';
+  const q = new URLSearchParams();
+  if (group) q.set('g', group);
+  if (by) q.set('by', by);
+  if (party) q.set('p', party);
+  const hints = cleanHints(`?${q.toString()}`);
+  if (/^\/c\/[A-Za-z0-9_-]{1,64}\/party\/[A-Za-z0-9_-]{1,64}$/.test(partyPath || '')) return `${partyPath}${partySearch(`${hints || '?'}&j=${token}`)}`;
+  return `/join/${token}${hints}`;
+}

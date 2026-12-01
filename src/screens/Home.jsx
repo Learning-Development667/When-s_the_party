@@ -17,6 +17,8 @@ import { db } from '../firebase.js';
 import { hasAnyDates } from '../lib/scoring.js';
 import { needsMyVote, openForVotes } from '../lib/parties.js';
 import { useToday } from '../lib/useToday.js';
+import { isMine, orderGroups, startSteps } from '../lib/homeGroups.js';
+import { QUEUED, savedText } from '../lib/settle.js';
 
 /** The next confirmed party across all my calendars. */
 function nextParty(all) {
@@ -99,9 +101,10 @@ function AddCalendar({ onClose }) {
       return;
     }
     run(async () => {
-      const id = await createCalendar(name);
+      const { id, saved } = await createCalendar(name);
       haptic([10, 40, 20]);
-      toast('Calendar created. Now invite your people.');
+      // On a weak signal it's made on this phone and finishes by itself once the signal is back.
+      toast(savedText(saved, 'Calendar created. Now invite your people.', QUEUED.create), { duration: saved === 'queued' ? 6000 : 3800 });
       navigate(`/c/${id}`);
     });
   };
@@ -192,32 +195,47 @@ function MyDatesArt() {
  * "What's next": the one thing to do now, and three steps that tick themselves off
  * (add your dates, invite your group, pick a date). Disappears when there's nothing to do.
  */
-function WhatsNext({ homeCal, list, today }) {
-  const me = user.value.uid;
-  const [dates, setDates] = useState(undefined); // undefined = loading
-  const [counts, setCounts] = useState({}); // calendar id -> how many people are in it
-  useEffect(() => onSnapshot(doc(db, 'users', me, 'private', 'availability'),
-    (snap) => setDates(hasAnyDates(snap.exists() ? snap.data() : null)), () => setDates(false)), [me]);
+const COUNTS_KEY = 'gt.memberCounts';
+/**
+ * How many people are in each of my groups: { ready, counts }. Remembered on this
+ * device, so Home opens in the right order straight away and then checks.
+ */
+function useMemberCounts(list) {
   const ids = list.map((c) => c.id).join(',');
+  const [state, setState] = useState(() => {
+    let saved = {};
+    try { saved = JSON.parse(localStorage.getItem(COUNTS_KEY) || '{}') || {}; } catch { saved = {}; }
+    return { ready: list.length > 0 && list.every((c) => typeof saved[c.id] === 'number'), counts: saved };
+  });
   useEffect(() => {
     let gone = false;
     Promise.all(list.map((c) => getCountFromServer(collection(db, 'calendars', c.id, 'members'))
-      .then((r) => [c.id, r.data().count]).catch(() => [c.id, 0])))
-      .then((rows) => { if (!gone) setCounts(Object.fromEntries(rows)); });
+      .then((r) => [c.id, r.data().count]).catch(() => [c.id, state.counts[c.id] || 0])))
+      .then((rows) => {
+        if (gone) return;
+        const counts = Object.fromEntries(rows);
+        try { localStorage.setItem(COUNTS_KEY, JSON.stringify(counts)); } catch { /* ignore */ }
+        setState({ ready: true, counts });
+      });
     return () => { gone = true; };
   }, [ids]);
-  if (dates === undefined) return null;
+  return state;
+}
+
+function WhatsNext({ homeCal, list, today, counts, countsReady }) {
+  const me = user.value.uid;
+  const homeCalId = (profile.value || {}).homeCalId;
+  const [dates, setDates] = useState(undefined); // undefined = loading
+  useEffect(() => onSnapshot(doc(db, 'users', me, 'private', 'availability'),
+    (snap) => setDates(hasAnyDates(snap.exists() ? snap.data() : null)), () => setDates(false)), [me]);
+  // Wait for the counts too, so "Invite your group" doesn't flash up for someone who joined.
+  if (dates === undefined || !countsReady) return null;
 
   // The group that matters most: the one with the most people in it (my own if it's a tie).
   const busiest = list.reduce((best, c) => ((counts[c.id] || 0) > (counts[best && best.id] || 0) ? c : best), homeCal || list[0]);
-  const grouped = Object.values(counts).some((n) => n > 1);
   const parties = list.flatMap((c) => (c.parties || []).map((party) => ({ party, cal: c })));
   const toVote = parties.find(({ party }) => needsMyVote(party, me, today));
-  const steps = [
-    { key: 'dates', label: 'Add your dates', done: dates },
-    { key: 'invite', label: 'Invite your group', done: grouped },
-    { key: 'pick', label: 'Pick a date', done: parties.some(({ party }) => party.date >= today) },
-  ];
+  const steps = startSteps(list, { me, homeCalId, counts, hasDates: dates, hasParty: parties.some(({ party }) => party.date >= today) });
   const next = steps.find((s) => !s.done);
   if (!toVote && !next) return null;
 
@@ -266,13 +284,12 @@ export function Home() {
   }, []);
   const ids = myCalendarIds();
   const all = calendars.value;
-  const byName = (a, b) => ((a.data && a.data.name) || '').localeCompare((b.data && b.data.name) || '');
   const list = ids.map((id) => all[id]).filter((c) => c && c.status !== 'gone');
-  // Mine first (my own Get Together at the top), then the ones I've been invited to.
-  const mine = list.filter((c) => !c.data || c.data.ownerId === me || c.id === p.homeCalId)
-    .sort((a, b) => (b.id === p.homeCalId) - (a.id === p.homeCalId) || byName(a, b));
-  const joined = list.filter((c) => !mine.includes(c)).sort(byName);
-  const groups = [...mine, ...joined];
+  const { ready: countsReady, counts } = useMemberCounts(list);
+  const mine = list.filter((c) => isMine(c, { me, homeCalId: p.homeCalId }));
+  // Mine first (my own Get Together at the top), then the ones I've been invited to,
+  // then any of mine that are still just me (so a friend who joined sees that group first).
+  const groups = orderGroups(list, { me, homeCalId: p.homeCalId, counts });
   const makingMine = !p.homeCalId && mine.length === 0;
   const first = (p.displayName || '').split(' ')[0];
 
@@ -292,7 +309,7 @@ export function Home() {
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Invitations />
-        <WhatsNext homeCal={mine.find((c) => c.id === p.homeCalId) || mine[0]} list={list} today={today} />
+        <WhatsNext homeCal={mine.find((c) => c.id === p.homeCalId) || mine[0]} list={list} today={today} counts={counts} countsReady={countsReady} />
         <a class="mydates-card" href="/me" onClick={(e) => { e.preventDefault(); navigate('/me'); }}>
           <MyDatesArt />
           <span class="md-text"><strong>My dates</strong><span>Mark when you can and can't. Every group you're in uses it.</span></span>
@@ -331,9 +348,9 @@ function Invitations() {
   const [busy, run] = useAction();
   if (!list.length) return null;
   const join = (inv) => run(async () => {
-    const calId = await acceptInvite(inv);
+    const { calId, saved } = await acceptInvite(inv);
     haptic([10, 30, 10]);
-    toast(`You've joined ${inv.calName}.`);
+    toast(savedText(saved, `You've joined ${inv.calName}.`, QUEUED.join), { duration: saved === 'queued' ? 6000 : 3800 });
     navigate(`/c/${calId}`);
   }, (err) => toast((err && err.userMessage) || 'That didn\'t work. Please try again.', { bad: true }));
   const no = (inv) => run(async () => { await declineInvite(inv); toast('Invite declined.'); });

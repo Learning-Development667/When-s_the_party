@@ -8,6 +8,8 @@ Each round, six tester personas (from the pool in .claude/workflows/beta-test.js
 | 1 | 1 Dec 2026 | organiser, reluctant, shifts, parent, access, smallphone | 22 (31 raw, 6 dropped) | v1.12.62 |
 | 2 | 1 Dec 2026 | twophones, abroad, importer, admin, parties, privacy, plus shifts and parent again | 28 (35 raw, 7 dropped) | v1.12.65 |
 | 3 | 1 Dec 2026 | reviewer, copy, organiser, reluctant, access, smallphone, plus abroad and twophones again | 27 (39 raw, 9 dropped) | v1.12.67 |
+| 4 | 1 Dec 2026 | admin, parties, privacy, importer, shifts, parent, plus reluctant and abroad again | 24 (30 raw, 3 dropped) | fixed with round 5 |
+| 5 | 1 Dec 2026 | organiser, twophones, smallphone, access, copy, reviewer | 28 (30 raw, 2 dropped) | fixed with round 4 |
 
 Round 1 headlines: days where people hadn't answered still showed as "Everyone free" in most places; best dates and months favoured months nobody had filled in; a party didn't make you busy elsewhere if you'd marked the day Free; joining as whoever is signed in on a shared phone; several offline moments with no message.
 
@@ -21,4 +23,10 @@ Round 3 headlines: signing out offline threw away dates marked as "Saved offline
 
 Gaps the round 3 judge listed: real phones and store builds (native sign in, camera, calendar import, links from WhatsApp), real push and the scheduled job with realistic data, group handover edge cases, 30+ members and months of parties (Spark quotas, load speed), real VoiceOver and TalkBack, five or more groups per person, names in other scripts and emoji, password reset and email change, offline edits racing deletes, and a re-run of party-link joining and the abroad best date.
 
-Next: round 4 (admin, parties, privacy, importer, shifts, parent), plus a re-run of reluctant and abroad after the round 3 fixes.
+Round 4 headlines: a shift rota on all seven days was refused by the server (too many checks for Firestore's limit) while the phone said Saved; invite names could be faked by a tampered app; a tampered app could move a party and keep everyone Going; going to one party made you look free all month in other groups; all-day holidays could be missed by the phone calendar import; deleting a past party told everyone it was called off.
+
+Round 5 headlines: deleting your account on one device let the other quietly create a new profile for the deleted account; a vote sent late after a move or after voting closed was never checked; replying to a party counted as adding dates; the store apps showed "Something went wrong" on the sign in page at start; no way to report or hide a person (an Apple rule for apps where people share content); the invite sheet's buttons ran off the screen.
+
+Gaps the round 4 and 5 judges listed: real phones and store builds, every big write near Firestore's limit, 15 to 30 people and 8+ groups, password reset and email change, real VoiceOver and TalkBack, overlays with the best date, other scripts and emoji, the scheduled jobs end to end on the emulator, photos on a slow connection, and the abroad persona after the UK-date changes.
+
+Next: round 6 after the round 4 and 5 fixes, re-running shifts, reluctant and abroad, plus the parties, privacy and twophones testers.

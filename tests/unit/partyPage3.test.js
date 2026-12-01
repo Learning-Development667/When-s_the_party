@@ -62,15 +62,18 @@ describe("the party page summary and a Can't", () => {
   });
   it("the tester's group: 3 of 4 free and 1 maybe becomes 2 free, 1 maybe, 1 busy", () => {
     const mixed = { ...av, c: { days: { [day]: 'm' } } };
-    const before = scoreDay(members, withOwnParties(mixed, [party]), day);
+    const before = scoreDay(members, withOwnParties(mixed, [party], { cantIsBusy: false }), day);
     expect(peopleLine(before)).toBe('3 of 4 free, 1 maybe');
     const s = scoreDay(members, withOwnParties(mixed, [party], { cantIsBusy: true }), day);
     expect(peopleLine(s)).toBe('2 of 4 free, 1 maybe, 1 busy');
     expect(dayLabel(s)).not.toMatch(/everyone free/i);
   });
-  it('elsewhere a Can\'t on a vote still leaves their own marks alone (beta round 2)', () => {
+  it('beta round 5: the rest of the group (Dates tab, day panel, Best date, Suggest form) counts the Can\'t as busy too', () => {
+    // withOwnParties is only ever used inside the party's own group, so the default is now the
+    // same as the party page (round 2 left a Can't on a vote out everywhere but there).
     const s = scoreDay(members, withOwnParties(av, [party]), day);
-    expect(s.free.length).toBe(4);
+    expect(s.free.length).toBe(3);
+    expect(peopleLine(s)).toBe('3 of 4 free, 1 busy');
   });
   it('a Can\'t is never counted free on the party page, whatever they marked', () => {
     for (const mark of [undefined, 'f', 'm', 'b', 'a', 'e']) {

@@ -54,6 +54,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - Beta round 1 (1 Dec): 22 problems confirmed, all fixed in v1.12.62 (one only partly: on the smallest iPhone, days are 42px, as 44px won't fit seven across).
 - Beta round 2 (1 Dec): 28 problems confirmed, all fixed in v1.12.65. One needs a real iPhone: declined calendar invitations are now left out on iPhone (Swift change, compiled only by the store build). Next: round 3.
 - Beta round 3 (1 Dec): 27 problems confirmed, all fixed in v1.12.67 (the Android camera needs a real phone check). Highlights: signing out offline now warns before unsent dates are lost; two devices can no longer undo each other's renames, switches or marking way; joining from a party link loads at once; friends abroad see the same best date; deleting an account now tells Apple. Next: rounds 4 and 5, then one combined fix.
+- Beta rounds 4 and 5 (1 Dec): 52 problems confirmed, all fixed in v1.12.70. Highlights: a shift rota on all seven days now saves (it was refused by the server); invite names and party dates can't be faked; a deleted account can't come back on another device; replying to a party no longer counts as adding dates; Report and Hide a person (an Apple rule); no Apple sign in on Android; all-day trips shown as free come in from the phone calendar. Next: round 6.
 - New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
 ## Release rhythm (Mark, 29 Nov)
@@ -130,6 +131,14 @@ Claude builds next:
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 
 ## Mark needs to do
+- Paste the new reviewer notes (they now mention Report and Hide):
+  1. Open STORE.md in GitHub: https://github.com/Learning-Development667/When-s_the_party/blob/main/STORE.md and find **Notes for the app reviewers**. Copy the quoted paragraph.
+  2. Apple: open https://appstoreconnect.apple.com/apps , tap The Get Together, then **App Review Information**. Paste it into **Notes** and tap **Save**.
+  3. Google: open https://play.google.com/console , open The Get Together, then **App content**, then **App access**. Paste it into the instructions box and tap **Save**.
+- Check for safety reports once a day (Apple expects action within 24 hours of a report):
+  1. Open https://console.firebase.google.com/project/the-get-together-74db2/firestore/databases/-default-/data/~2Ffeedback
+  2. Look for new entries with topic **safety**. calId is the group, aboutUid is the person, partyId is the party. Tell me about any and I'll help you act on it.
+- Once the next test build is on your phone: add an all-day event to your phone calendar for next week, then in the app open My dates, tap **Add**, **From my phone calendar**, **Read my calendar**. Check it's listed under **All-day, shown as free**.
 - Apple account deletion (Apple's rule that deleting an account must tell Apple). Check the Apple key in Firebase:
   1. Open https://console.firebase.google.com/project/the-get-together-74db2/authentication/providers
   2. Click **Apple**.

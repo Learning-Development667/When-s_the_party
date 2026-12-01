@@ -2,7 +2,7 @@
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DAYS, addDays, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
-import { countParts, dayLabel, peopleLine, STATUS_LABEL, statusOn, isAutoDay, weeklyOn, freeCoverage } from '../lib/scoring.js';
+import { countParts, dayLabel, peopleLine, STATUS_LABEL, statusOn, isAutoDay, weeklyOn, freeCoverage, answeredUpTo } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
 import { todayLabel } from '../lib/a11yText.js';
@@ -215,7 +215,7 @@ function describe(ymd, mode, score, status, marks, party) {
   return bits.join('. ');
 }
 
-function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom, active, onActive, picks }) {
+function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom, active, onActive, picks, onThru }) {
   const selMin = sel ? (sel.a < sel.b ? sel.a : sel.b) : null;
   const selMax = sel ? (sel.a < sel.b ? sel.b : sel.a) : null;
   let best = 0; let open = 0; let good = 0;
@@ -226,7 +226,11 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
   // Marking free days, in a month with no free day marked: nothing said yet, so groups
   // see "hasn't added dates" (not busy). Those days get a dashed outline, not the busy look.
   const cover = freeWay ? freeCoverage(mine) : 'all';
-  const monthUnset = cover !== 'all' && !cover.has(month.key);
+  // Marking busy days, a month past how far ahead I've answered: my groups see that I haven't
+  // added dates for it, so its blank days get the same dashed look, not plain Free (beta round 5).
+  const horizon = mode === 'mine' && mine && !freeWay ? answeredUpTo(mine) : 'all';
+  const busyUnset = horizon !== 'all' && !(horizon && month.key <= horizon);
+  const monthUnset = (cover !== 'all' && !cover.has(month.key)) || busyUnset;
   // Keyboard: one Tab stop per month (the last day used, else today, else the first day
   // to come); the arrow keys move between days.
   const tabDay = active && active.slice(0, 7) === month.key && active >= today ? active
@@ -244,7 +248,8 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     else if (mode === 'mine') {
       // Marking free days: free days stand out, blank (busy) days step back.
       const blankBusy = freeWay && status === 'b' && !(mine.days && mine.days[ymd]) && !isAutoDay(mine, ymd) && !weeklyOn(mine, ymd);
-      unset = blankBusy && monthUnset;
+      const blankFree = busyUnset && status === 'f' && !(mine.days && mine.days[ymd]) && !isAutoDay(mine, ymd) && !weeklyOn(mine, ymd);
+      unset = (blankBusy && monthUnset) || blankFree;
       cls += unset ? ' my-unset' : blankBusy ? ' my-off' : freeWay && status === 'f' ? ' my-yes' : ` my-${status}`;
       if (!(mine.days && mine.days[ymd]) && status !== blank && !blankBusy) cls += ' rep';
     } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';
@@ -291,9 +296,14 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       {zoomed ? (
         <>
           <h2 class="yg-title">{month.name} <span>{month.y}</span></h2>
-          {monthUnset && month.days.some((d) => d >= today) && (
+          {monthUnset && month.days.some((d) => d >= today) && (freeWay ? (
             <p class="yg-unset-note small">Not marked yet. Your groups see that you haven't added dates for {month.name}. Mark a day Free here and the rest of {month.name} counts as busy (Busy, Maybe and part days don't fill in a month).</p>
-          )}
+          ) : (
+            <div class="yg-unset-note small">
+              <p>Not filled in yet. Your groups see that you haven't added dates for {month.name}. Mark the days you can't do{onThru ? ', or if you\'re free on all the others:' : '.'}</p>
+              {onThru && <button type="button" class="btn sm" onClick={() => onThru(month.key)}>I'm free on the other days up to {month.name}</button>}
+            </div>
+          ))}
         </>
       ) : (
         <button type="button" class="yg-title as-btn" onClick={() => onZoom(month.key)}
@@ -395,7 +405,7 @@ function weekBars(ymds, marksFor) {
  *  today, marksFor(ymd), partyFor(ymd), onDay(ymd), onZoom(dir, monthKey), onRange(a, b), canSelect
  */
 export function YearGrid(props) {
-  const { months, zoom, mode, byDay, mine, today, marksFor, partyFor, onDay, onZoom, onRange, canSelect, picks } = props;
+  const { months, zoom, mode, byDay, mine, today, marksFor, partyFor, onDay, onZoom, onRange, canSelect, picks, onThru } = props;
   const ref = useRef(null);
   const sel = useRangeSelect(ref, !!canSelect, (a, b) => onRange(rangeOf(a, b).filter((d) => d >= today)));
   const zoomed = zoom === 'month';
@@ -405,7 +415,7 @@ export function YearGrid(props) {
     <div ref={ref} class={`yg ${zoomed ? 'zoomed' : 'mini'} mode-${mode}`}>
       {months.map((m) => (
         <Month key={m.key} month={m} zoomed={zoomed} mode={mode} byDay={byDay} mine={mine} sel={sel} today={today}
-          marksFor={marksFor} partyFor={partyFor} onDay={onDay} onZoom={(key) => onZoom('in', key)} active={active} onActive={setActive} picks={picks} />
+          marksFor={marksFor} partyFor={partyFor} onDay={onDay} onZoom={(key) => onZoom('in', key)} active={active} onActive={setActive} picks={picks} onThru={onThru} />
       ))}
     </div>
   );

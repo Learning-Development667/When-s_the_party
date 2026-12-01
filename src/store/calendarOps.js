@@ -9,14 +9,14 @@ import { calendars, expectGone, myCalendarIds } from './calendars.js';
 import { readMyPhoto, settle } from './profile.js';
 import { inTime } from '../lib/settle.js';
 import { randomToken } from '../lib/util.js';
-import { firstName } from '../lib/links.js';
+import { inviteOwnerName } from '../lib/links.js';
 import { defaultBackground } from '../lib/backgrounds.js';
 import { autoFromParties, cleanAvailability, sameMap } from '../lib/scoring.js';
 import { changeWrite } from '../lib/availDiff.js';
 import { groupChanges, groupCopy, partyLayerChanges } from '../lib/partyFold.js';
 import { effect } from '@preact/signals';
 import { healChanges } from '../lib/twoDevices.js';
-import { todayYmd } from '../lib/dates.js';
+import { todayYmd, ukTodayYmd } from '../lib/dates.js';
 
 // A quiet safety cap, matching validSlot in firestore.rules. Not a feature: nobody
 // should ever reach it. A free and a paid version could lower it later.
@@ -54,28 +54,39 @@ export async function readMaster() {
 /**
  * The days I'm at a confirmed party, across every calendar I'm in.
  * Returns null until all my calendars have loaded, so nothing is wiped by mistake.
+ * Party days are UK dates, so whether one has passed goes by the UK date, the same as the
+ * scheduled job: a phone in Sydney that has reached tomorrow keeps tonight's UK party (beta round 4).
  */
 export function partyDays() {
   if (!user.value) return null;
   const all = myCalendarIds().map((id) => calendars.value[id]);
   if (all.some((c) => !c || c.status === 'loading' || (c.status === 'ok' && !c.partiesLoaded))) return null;
-  return autoFromParties(all.flatMap((c) => (c.status === 'ok' ? c.parties : [])), uid());
+  return autoFromParties(all.flatMap((c) => (c.status === 'ok' ? c.parties : [])), uid(), ukTodayYmd());
 }
 
 /**
  * The public face of an invite: the group's name and its owner's first name, so the
  * sign in and join pages can say "started by Olive" even when a link lost its hints.
+ * The rules check the name is the first word of the name the owner goes by in the group
+ * (beta round 4), so ownerName must be that member name, as it is on the server.
  */
 function inviteDoc(calId, calName, ownerName) {
-  const owner = firstName(ownerName).slice(0, 30);
+  const owner = inviteOwnerName(ownerName);
   return { calId, calName, ...(owner ? { ownerName: owner } : {}), createdAt: serverTimestamp() };
 }
-/** The owner's name from what this phone already has (the group screen keeps the members loaded). */
+/**
+ * The owner's name in the group, as the server has it (the rules compare the invite with it),
+ * read from the phone's copy only when the server can't be reached. '' leaves the name off.
+ */
 async function ownerNameOf(calId, cal) {
   if (!cal || !cal.ownerId) return '';
-  if (cal.ownerId === uid()) return (profile.value && profile.value.displayName) || '';
+  const ref = memberRef(calId, cal.ownerId);
   try {
-    const snap = await getDocFromCache(memberRef(calId, cal.ownerId));
+    const snap = await inTime(getDocFromServer(ref), 3000);
+    return snap.exists() ? snap.data().displayName || '' : '';
+  } catch { /* no signal: the phone's copy (the group screen keeps the members loaded) */ }
+  try {
+    const snap = await getDocFromCache(ref);
     return snap.exists() ? snap.data().displayName || '' : '';
   } catch { return ''; }
 }
@@ -286,7 +297,14 @@ export async function deleteCalendar(calId) {
  * never stays greyed out (beta round 3).
  */
 async function deleteEverything(calId) {
-  const cal = (await inTime(getDocFromServer(calRef(calId)), READ_MS)).data();
+  let cal;
+  try { cal = (await inTime(getDocFromServer(calRef(calId)), READ_MS)).data(); }
+  catch (err) {
+    // The rules refuse to read a group that no longer exists: my other device has just finished
+    // deleting it (beta round 5). Nothing left to do.
+    if (denied(err)) return 'saved';
+    throw err;
+  }
   if (!cal) return 'saved'; // already gone
   if (cal.ownerId !== uid()) throw userError('Only the owner can delete this group.');
   if (!cal.deleting) {
@@ -309,7 +327,27 @@ async function deleteEverything(calId) {
   // carries on (and resumeDelete picks it up next time if the app is closed part way).
   return settle(clearOut(calId), WRITE_MS);
 }
+/**
+ * Has this group gone (as far as I'm concerned)? The rules refuse to read a group once it has
+ * been deleted, or once I'm no longer in it, so a refusal means yes.
+ */
+async function groupGone(calId) {
+  try { return !(await inTime(getDocFromServer(calRef(calId)), READ_MS)).exists(); }
+  catch (err) { if (denied(err)) return true; throw err; }
+}
+/**
+ * Clears out a closed group. My other device can be doing the same at the same moment (it
+ * finishes a deletion it sees stopped part way), and whichever finishes first deletes the group:
+ * the other one's next write is then refused. That is the job done, not a failure (beta round 5).
+ */
 async function clearOut(calId) {
+  try { await clearOutSteps(calId); }
+  catch (err) {
+    if (denied(err) && await groupGone(calId).catch(() => false)) return;
+    throw err;
+  }
+}
+async function clearOutSteps(calId) {
   const base = ['calendars', calId];
   // Invites I sent to this group stop showing on friends' Home pages. (Ones other members sent
   // disappear by themselves: the app hides invites to a group that has closed.)
@@ -426,7 +464,14 @@ export async function removeMember(calId, memberId) {
  * and a half-finished save never wipes anything. Each calendar is written on its own,
  * so one I've just been removed from can't stop the rest from saving.
  */
-export async function saveAvailabilityChanges(diff) {
+/**
+ * Returns 'saved', 'queued' (only on this phone so far) or 'partly' (saved, but a group I'm still
+ * in refused its copy: never shown as Saved, beta round 4). A refusal of my own copy throws
+ * (code 'permission-denied'). Options, for answers that come back after this has returned:
+ * onGroupsRefused(calIds) when groups I'm still in refuse their copy, and onLateRefusal(err)
+ * when a change kept on this phone is refused once the signal is back.
+ */
+export async function saveAvailabilityChanges(diff, { onGroupsRefused, onLateRefusal } = {}) {
   if (!diff || !Object.keys(diff).length) return 'saved';
   const stamp = serverTimestamp();
   const { data, fields } = changeWrite(diff, deleteField(), { updatedAt: stamp });
@@ -437,12 +482,26 @@ export async function saveAvailabilityChanges(diff) {
   // "Last updated" only needs to be roughly right (it drives the 30 day nudge), so write it at most daily.
   const last = profile.value && profile.value.datesUpdatedAt && profile.value.datesUpdatedAt.toMillis ? profile.value.datesUpdatedAt.toMillis() : 0;
   if (Date.now() - last > 86400000) batch.update(doc(db, 'users', uid()), { datesUpdatedAt: stamp });
-  const writes = [batch.commit()];
-  for (const calId of myCalendarIds()) {
-    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), group.data, { mergeFields: group.fields })
-      .catch((err) => { if (!denied(err)) throw err; }));
-  }
-  return settle(Promise.all(writes));
+  const master = batch.commit();
+  // A group that refuses its copy because I've just been removed from it doesn't matter. One
+  // I'm still in does: the person is told, rather than shown Saved (beta round 4).
+  const groups = Promise.all(myCalendarIds().map((calId) => setDoc(doc(db, 'calendars', calId, 'availability', uid()), group.data, { mergeFields: group.fields })
+    .then(() => null, async (err) => {
+      if (!denied(err)) throw err;
+      return (await stillMember(calId)) ? calId : null;
+    }))).then((ids) => ids.filter(Boolean));
+  // Only once my own copy has it: if that was refused too, the refusal is what gets explained.
+  const both = Promise.all([master, groups]);
+  let refusedGroups = [];
+  both.then(([, ids]) => { refusedGroups = ids; if (ids.length && onGroupsRefused) onGroupsRefused(ids); }, () => {});
+  const saved = await settle(both);
+  if (saved === 'queued' && onLateRefusal) master.catch((err) => { if (denied(err)) onLateRefusal(err); });
+  return saved === 'saved' && refusedGroups.length ? 'partly' : saved;
+}
+
+/** Am I still in this group, as the server has it? Yes when it can't be told (so nothing is called saved that might not be). */
+async function stillMember(calId) {
+  try { return (await inTime(getDocFromServer(memberRef(calId)), 4000)).exists(); } catch { return true; }
 }
 
 /**
@@ -466,15 +525,16 @@ async function masterForFold() {
 let knownAuto = null;
 let autoTimer = null;
 // Copies saved before beta round 2 carry the party layer itself: each phone rewrites them
-// once, folded, without it.
-const foldedKey = (id) => `gt.partyFold.${id}`;
+// once, folded, without it. v2 (beta rounds 4 and 5): once more, as party days are now only
+// folded in inside the months I've answered myself, so ones folded in further ahead come out.
+const foldedKey = (id) => `gt.partyFold2.${id}`;
 const isFolded = (id) => { try { return localStorage.getItem(foldedKey(id)) === '1'; } catch { return false; } };
 export function startPartyDays() {
   effect(() => {
     const want = user.value && profile.value ? partyDays() : null;
     clearTimeout(autoTimer);
     if (!want) { if (!user.value) knownAuto = null; return; }
-    const target = cleanAvailability({ auto: want }).auto;
+    const target = cleanAvailability({ auto: want }, ukTodayYmd()).auto;
     const me = uid();
     if (knownAuto && sameMap(knownAuto, target) && isFolded(me)) return;
     autoTimer = setTimeout(async () => {
@@ -482,7 +542,7 @@ export function startPartyDays() {
         // Read for real (not the empty fallback readMaster gives): the party days are folded
         // into my own marks, so they must be the real ones.
         const snap = await getDoc(doc(db, 'users', me, 'private', 'availability'));
-        const master = cleanAvailability(snap.exists() ? snap.data() : {});
+        const master = cleanAvailability(snap.exists() ? snap.data() : {}, ukTodayYmd());
         if (!sameMap(master.auto, target) || !isFolded(me)) {
           await savePartyDays(master, target);
           try { localStorage.setItem(foldedKey(me), '1'); } catch { /* ignore */ }
@@ -515,7 +575,9 @@ function savePartyDays(master, auto) {
 // here) it waits for its own unsent changes to reach the server, then compares that group's
 // copy with my master copy and writes only what's missing. Both devices do this, so whichever
 // write came last, the copy ends up right. It costs two reads per group, once per device.
-const checkedKey = (id) => `gt.copiesChecked.${id}`;
+// v2 (beta round 4): every group is checked once more, as the rules used to refuse the copies
+// of someone with a repeating pattern on every weekday, so their groups never got them.
+const checkedKey = (id) => `gt.copiesChecked2.${id}`;
 function checkedIds(me) {
   try { const v = JSON.parse(localStorage.getItem(checkedKey(me)) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
@@ -564,8 +626,9 @@ async function runCopyCheck() {
         }
         ok.push(calId);
       } catch (err) {
-        // Removed from it meanwhile: nothing to put right. Anything else is tried again next time.
-        if (denied(err)) ok.push(calId);
+        // Removed from it meanwhile: nothing to put right. Anything else (a refusal while I'm
+        // still in it, too) is tried again next time.
+        if (denied(err) && !(await stillMember(calId))) ok.push(calId);
         else console.warn('Group copy not checked', err && (err.code || err.message));
       }
     }

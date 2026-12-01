@@ -10,24 +10,38 @@
 // the saved data marks a day as a party day (beta round 2, privacy). The result is what my
 // groups saw before: a party day beats a routine mark exactly as statusOn says.
 //
+// Only inside the range I've answered myself (beta rounds 4 and 5). A party day is folded in
+// only where my groups would already count me as having answered that day: marking busy days,
+// a month up to how far ahead I've answered (my own marks, patterns and "checked up to" month,
+// never the party days); marking free days, a month I've filled in with a Free mark, or a day
+// I've marked or have a pattern on. Outside that range the day is simply left out, so it reads
+// "hasn't added dates" like the rest of that month. Folding it in there would make my groups
+// count me as having filled in the whole month (a month of false "Everyone free"), and keeping
+// a note of my horizon beside a busy day past it would tell them it's a party.
+//
 // Used by the app (src/store/calendarOps.js) and by the scheduled job (scripts/jobs/run.mjs),
 // so both write the same thing.
 import { applyDiff } from './availDiff.js';
-import { freeCoverage, partyBeats } from './scoring.js';
+import { answeredOn, freeCoverage, partyBeats } from './scoring.js';
 
 /**
- * The day marks my groups get: my own marks with the party days folded in. When I mark my
- * free days, a party can beat a Free mark; if that was the only Free mark in its month, the
- * Free mark is kept instead, so the month still counts as filled in (otherwise the rest of
- * the month would quietly turn from busy to "hasn't added dates").
+ * The day marks my groups get: my own marks with the party days folded in, inside the range
+ * I've answered myself (see above). When I mark my free days, a party can beat a Free mark; if
+ * that was the only Free mark in its month, the Free mark is kept instead, so the month still
+ * counts as filled in (otherwise the rest of the month would quietly turn from busy to "hasn't
+ * added dates").
  */
 export function foldedDays(av) {
   const src = av || {};
   const days = { ...(src.days || {}) };
   const free = src.mode === 'free';
+  // What I've answered myself: my marks without the party layer (or any vote).
+  const mine = { ...src, auto: {} };
+  delete mine.vote;
   const beaten = {}; // month -> the first party day in it that beat a Free mark
   for (const [ymd, party] of Object.entries(src.auto || {})) {
     if (party !== 'b' && party !== 'm') continue;
+    if (!answeredOn(mine, ymd)) continue; // not answered yet: left out, so it reads that way
     const mark = days[ymd];
     if (!mark) { days[ymd] = party; continue; }
     if (!partyBeats(party, mark, free)) continue;

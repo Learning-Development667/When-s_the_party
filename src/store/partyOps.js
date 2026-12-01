@@ -4,9 +4,9 @@ import { db } from '../firebase.js';
 import { user } from './session.js';
 import { settle } from './profile.js';
 import { addDays, londonEndOfDay, ukTodayYmd } from '../lib/dates.js';
-import { votesAfterMove } from '../lib/parties.js';
+import { isTidyUp, votesAfterMove } from '../lib/parties.js';
 import { inTime } from '../lib/settle.js';
-import { partyChange, partyChangeText } from '../lib/twoDevices.js';
+import { partyChange, partyChangeText, voteRefusalText } from '../lib/twoDevices.js';
 
 const uid = () => user.value.uid;
 const partyRef = (calId, id) => doc(db, 'calendars', calId, 'parties', id);
@@ -79,9 +79,37 @@ export async function updateParty(calId, party, edits) {
   return settle(batch.commit());
 }
 
-/** value: 'going' | 'maybe' | 'cant' | null (withdraw) */
-export function castVote(calId, partyId, value) {
-  return settle(updateDoc(partyRef(calId, partyId), { [`votes.${uid()}`]: value || deleteField() }));
+/**
+ * value: 'going' | 'maybe' | 'cant' | null (withdraw). The vote carries the date it was cast for
+ * (shownDate), as a confirm does: the rules refuse it if the party has moved meanwhile, so a
+ * vote kept on a phone with no signal can't land on a new date nobody answered (beta round 5).
+ * A refusal says why in plain words (voteRefusalText); one that comes back after the phone has
+ * moved on (the vote was kept on the phone) goes to onLateRefusal.
+ */
+export async function castVote(calId, partyId, value, shownDate, { onLateRefusal } = {}) {
+  const commit = updateDoc(partyRef(calId, partyId), { [`votes.${uid()}`]: value || deleteField(), ...(shownDate ? { date: shownDate } : {}) });
+  const explain = async (err) => {
+    if (!err || (err.code !== 'permission-denied' && err.code !== 'not-found')) return err;
+    try {
+      const snap = await inTime(getDocFromServer(partyRef(calId, partyId)), 4000);
+      const text = voteRefusalText({ date: shownDate }, snap.exists() ? snap.data() : null, Date.now());
+      if (!text) return err;
+      const e = new Error(text);
+      e.userMessage = text;
+      e.code = 'gt/party-changed';
+      return e;
+    } catch { return err; }
+  };
+  let saved;
+  try { saved = await settle(commit); }
+  catch (err) { throw await explain(err); }
+  if (saved === 'queued' && onLateRefusal) {
+    commit.catch(async (err) => {
+      const e = await explain(err);
+      if (e && e.userMessage) onLateRefusal(e.userMessage);
+    });
+  }
+  return saved;
 }
 
 /**
@@ -149,14 +177,17 @@ export function reopenParty(calId, party) {
 
 /**
  * Calls a party off. The request for the "called off" push carries the party's title and
- * date, as the party itself will have gone by the time the job runs.
+ * date, as the party itself will have gone by the time the job runs. A party whose day has
+ * already gone is only taken off the list: no push is asked for (isTidyUp).
  */
 export function deleteParty(calId, party) {
   const batch = writeBatch(db);
   batch.delete(partyRef(calId, party.id));
-  batch.set(doc(db, 'outbox', `${calId}_${party.id}_party_cancelled`), {
-    type: 'party_cancelled', calId, partyId: party.id, title: party.title, date: party.date, by: uid(), at: serverTimestamp(),
-  });
+  if (!isTidyUp(party, ukTodayYmd())) {
+    batch.set(doc(db, 'outbox', `${calId}_${party.id}_party_cancelled`), {
+      type: 'party_cancelled', calId, partyId: party.id, title: party.title, date: party.date, by: uid(), at: serverTimestamp(),
+    });
+  }
   askPartyDays(batch, calId);
   return settle(batch.commit()).catch(async (err) => { throw await explainRefusal(err, calId, party.id, {}, 'remove'); });
 }

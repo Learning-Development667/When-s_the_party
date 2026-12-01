@@ -6,6 +6,7 @@ import { Icon } from './icons.jsx';
 import { initials, colourFor, haptic, friendlyError } from '../lib/util.js';
 import { back } from '../router.js';
 import { focusEl, restoreTarget } from '../lib/focusLater.js';
+import { isHidden } from '../lib/hiddenList.js';
 
 /* ---------- Toasts ---------- */
 const toasts = signal([]);
@@ -38,6 +39,24 @@ let sheetSeq = 0;
 // the same moment (Suggest from a day's panel), that one takes the step over instead, so the
 // Back from the first can't close the second.
 let handoff = null;
+/**
+ * Moving to another screen from a button inside a pop-up: close the pop-up first, then call
+ * this. It waits for the pop-up's own Back step to finish (or 400ms at most), so that step can't
+ * land after the move and take the person straight back (beta round 4).
+ */
+export function afterSheetClosed(fn) {
+  let done = false;
+  let timer = null;
+  const go = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('popstate', go);
+    clearTimeout(timer);
+    setTimeout(fn, 0);
+  };
+  window.addEventListener('popstate', go);
+  timer = setTimeout(go, 400);
+}
 /**
  * dirty: true (or a function returning true) when the pop-up holds something the person has
  * typed or picked. Closing it then (tapping outside, Escape, the X or the phone's Back) asks
@@ -109,7 +128,11 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
     document.body.style.overflow = 'hidden';
     const node = ref.current;
     const focusable = () => Array.from(node.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((el) => !el.disabled && el.offsetParent !== null);
-    const first = node.querySelector('[data-autofocus]') || node;
+    // A field or a confirm button that asked for it, or else the pop-up's own heading, so a
+    // screen reader starts by saying what the pop-up is for, never on a Done button at the
+    // bottom (beta round 5).
+    const head = node.querySelector('.sheet-head h2');
+    const first = node.querySelector('[data-autofocus]') || head || node;
     first.focus({ preventScroll: true });
     const onKey = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); requestClose(); }
@@ -120,7 +143,7 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
         const at = document.activeElement;
         // Focus on the pop-up itself (nothing inside asked for it) counts as before the first
         // item, so Shift+Tab wraps to the last one instead of escaping to the page behind.
-        const before = at === node || !node.contains(at);
+        const before = at === node || at === head || !node.contains(at);
         if (e.shiftKey && (at === a || before)) { e.preventDefault(); z.focus(); }
         else if (!e.shiftKey && (at === z || (before && at !== node))) { e.preventDefault(); a.focus(); }
       }
@@ -142,7 +165,7 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
       <div class="sheet" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={ref}>
         <div class="sheet-grip" aria-hidden="true" />
         <div class="sheet-head">
-          <h2 id={id}>{title}</h2>
+          <h2 id={id} tabIndex={-1}>{title}</h2>
           <button class="icon-btn" onClick={requestClose} aria-label="Close"><Icon name="x" /></button>
         </div>
         <div class="sheet-body">{typeof children === 'function' ? children(close) : children}</div>
@@ -182,7 +205,9 @@ export function Dialogs() {
 }
 
 /* ---------- Bits ---------- */
-export function Avatar({ name, photo, uid, size = 40, title }) {
+export function Avatar({ name, photo: given, uid, size = 40, title }) {
+  // Someone I've hidden never shows me their photo (beta round 5): their initials instead.
+  const photo = isHidden(uid) ? null : given;
   return (
     <span class="avatar" style={{ '--size': `${size}px`, background: photo && photo.startsWith('data:image/') ? 'var(--surface-2)' : colourFor(uid || name) }} title={title} aria-hidden="true">
       {photo && photo.startsWith('data:image/') ? <img src={photo} alt="" loading="lazy" /> : initials(name)}

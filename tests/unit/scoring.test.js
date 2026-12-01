@@ -450,7 +450,12 @@ describe('marking free days only covers the months marked', () => {
     expect(markSource(av, '2026-12-06')).toBe('blank');
     expect(markSource(av, '2027-01-14')).toBe('unset');
     expect(markSource(av, '2027-02-06')).toBe('party');
-    expect(markSource({ days: {}, repeat: {} }, '2027-01-14')).toBe('blank'); // marking busy days: blank is free
+    // Marking busy days: blank is free up to how far ahead they've answered, and not filled in
+    // after that, the same as their groups see it (beta round 5; it said 'blank' before).
+    expect(markSource({ days: {}, repeat: {} }, '2027-01-14')).toBe('unset');
+    expect(markSource({ days: { '2027-02-01': 'b' }, repeat: {} }, '2027-01-14')).toBe('blank');
+    expect(markSource({ days: {}, repeat: {}, thru: '2027-01' }, '2027-01-14')).toBe('blank');
+    expect(markSource({ days: {}, repeat: {}, thru: '2027-01' }, '2027-02-14')).toBe('unset');
     expect(markSource({ mode: 'free', days: {}, repeat: { 6: 'f' } }, '2027-01-14')).toBe('blank'); // a free pattern covers every month
   });
   it('a Busy mark in a month not filled in is kept, so the group sees that one day as busy', () => {
@@ -799,7 +804,9 @@ describe('beta round 1: words agree with the colour', () => {
   });
   it('every label belongs to its colour', () => {
     const byLevel = { best: ['Everyone free'], open: ['Nobody busy so far', 'No dates added yet'], good: ['Nearly everyone free', 'Nearly everyone free so far'],
-      ok: ['Some can\'t make it', 'Nobody busy, some maybes', 'Some free for part of the day'], low: ['Many can\'t make it', 'Most can\'t make it', 'Half can make it', 'Half can\'t make it', 'Nobody sure yet', 'Only free for part of the day'] };
+      ok: ['Some can\'t make it', 'Nobody busy, some maybes', 'Some free for part of the day', 'Some maybes'],
+      // Beta round 5: grey days with lots of maybes say so, and few busy is "Some can't" even when grey.
+      low: ['Many can\'t make it', 'Most can\'t make it', 'Half can make it', 'Half can\'t make it', 'Nobody sure yet', 'Only free for part of the day', 'Lots of maybes', 'Some can\'t make it'] };
     const opts = [null, 'b', 'm', 'a', 'e', 'f'];
     for (const x of opts) for (const y of opts) for (const z of opts) for (const w of opts) {
       const s = at({ a: x, b: y, c: z, e: w });

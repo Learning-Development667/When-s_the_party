@@ -112,7 +112,9 @@ So "as soon as possible" is realistically two to four weeks from the day the acc
 ## Test checklist for the first builds
 
 - [ ] The app opens to the animated loading screen, then sign in.
-- [ ] Sign in with Apple, with Google, and with email and password.
+- [ ] Sign in with Apple, with Google, and with email and password. (On Android there is no Apple button on purpose: check the sign in page shows only Google and email, and that Settings has no Link Apple.)
+- [ ] On both phones, the sign in page opens with no red error message, and again after Sign out.
+- [ ] In a group, tap **People**, tap someone else's name: you see **Report** and **Hide**. Hide them: their photo goes and their parties say "Party from someone you've hidden". Tap their name again, then **Show** to undo.
 - [ ] Your calendars and dates are the same as on the website.
 - [ ] In a calendar, tap **My dates**, then **Import**, then **Read my calendar**. Your phone asks permission. Tap **Allow**.
 - [ ] The app shows how many busy days it found. It shows no event names anywhere.
@@ -120,6 +122,15 @@ So "as soon as possible" is realistically two to four weeks from the day the acc
 - [ ] Tap an invite link on the phone. It should open the website for now; opening the app directly comes later.
 - [ ] Take a photo for a calendar background.
 - [ ] "Add to my calendar" on a confirmed party.
+
+## Notes for the app reviewers
+
+Paste this into App Store Connect (your app, then **App Review Information**, then **Notes**: https://appstoreconnect.apple.com/apps) and into Google Play Console (your app, then **App content**, then **App access**: https://play.google.com/console):
+
+> The Get Together helps a group of friends find a date they're all free. Groups are private and invite only: people only see the names, photos, dates and parties of groups they've been invited to, and nothing is public.
+> Reporting and blocking (Guideline 1.2): in any group, tap People, then anyone's name, for **Report** (sends us a private safety report naming the person and group) and **Hide** (their photo is never shown, the titles and details of their parties are folded away, they can no longer invite your account, and they aren't told). Every party page has **Report this party**. Give feedback, then Report a safety concern, is on the home page and in Settings. We read every report and act within 24 hours, removing content and accounts that break our rules.
+> Account deletion: Settings, then Delete my account.
+> The Android app offers Google and email sign in (not Sign in with Apple).
 
 ## For developers
 

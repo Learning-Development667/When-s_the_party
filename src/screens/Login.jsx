@@ -5,7 +5,8 @@ import { previewInvite } from '../store/calendarOps.js';
 import { IPHONE_APP, onAppleWeb } from '../lib/appLinks.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { prepareAppleWeb } from '../lib/appleWeb.js';
-import { isNative } from '../native.js';
+import { isNative, nativePlatform } from '../native.js';
+import { appleOffered } from '../lib/appleWhere.js';
 import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
 import { Sheet, toast, useAction } from '../ui/kit.jsx';
 import { InstallHelp } from '../ui/install.jsx';
@@ -14,6 +15,7 @@ import {
 } from '../store/session.js';
 import { friendlyError, platform } from '../lib/util.js';
 import { authErrorField, loginProblem } from '../lib/forms.js';
+import { emailAuth } from '../lib/emailAuth.js';
 import { takeAccountDeleted } from '../lib/firstRun.js';
 import { VERSION, COPYRIGHT } from '../version.js';
 
@@ -68,7 +70,9 @@ export function Login({ joining, inviteToken = null, party = false }) {
   }, [busy, focusNext]);
   const fail = (err) => {
     if (err && err.code === 'gt/account-exists') { clearError(); return; }
-    const text = friendlyError(err);
+    // Already has an account (Create account on an invite page): Sign in, email kept (beta round 4).
+    if (err && err.code === 'gt/has-account') { setMode('signin'); setPassword(''); showError(err.userMessage, 'password'); return; }
+    const text = (err && err.userMessage) || friendlyError(err);
     if (text) showError(text, authErrorField(err)); else clearError();
   };
   // Apple and Google failures get their own wording, plus Firebase's own reason,
@@ -85,7 +89,7 @@ export function Login({ joining, inviteToken = null, party = false }) {
     authError.value = null;
     const problem = loginProblem(mode, email, password);
     if (problem) { showError(problem.text, problem.field); return; }
-    run(() => (mode === 'signup' ? signUpWithEmail(email, password) : signInWithEmail(email, password)), fail);
+    run(() => emailAuth(mode, email, password, { signUp: signUpWithEmail, signIn: signInWithEmail }), fail);
   };
   const ae = authError.value;
   const shownError = error || (ae && ae.code !== 'gt/account-exists' && !ae.gtProvider ? friendlyError(ae) : '');
@@ -128,11 +132,12 @@ export function Login({ joining, inviteToken = null, party = false }) {
           )}
           {joining && !deadInvite && (() => {
             const h = inviteHints(inviteToken);
-            // The group's real name once the invite has been checked; the link's own hint until then.
+            // The group's real name and owner once the invite has been checked; the link's own hint
+            // until then. Who sent the link is only what the link says, so it's put that way (beta round 4).
             const group = (invite && invite.calName) || h.group;
-            const owner = !h.by && invite && invite.ownerName;
+            const owner = invite && invite.ownerName;
             return (
-              <p class="notice" role="status"><strong>{h.by ? `${h.by} invited you` : 'You\'ve been invited'}{group ? ` to ${group}` : ' to a group'}{owner ? `, started by ${owner}` : ''}.</strong> Create a free account (or sign in) to join and help pick the date.
+              <p class="notice" role="status"><strong>You've been invited{group ? ` to ${group}` : ' to a group'}{owner ? `, started by ${owner}` : ''}.</strong>{h.by ? ` The link says ${h.by} sent it.` : ''} Create a free account (or sign in) to join and help pick the date.
                 {onAppleWeb() && <> Prefer the app? <a href={IPHONE_APP} target="_blank" rel="noopener">Get it for iPhone</a>, then tap Join a group in the app and paste this link.</>}</p>
             );
           })()}
@@ -159,8 +164,12 @@ export function Login({ joining, inviteToken = null, party = false }) {
             <button aria-pressed={!signup} onClick={() => { setMode('signin'); clearError(); }}>Sign in</button>
           </div>
           <div class="stack" ref={providerBox}>
-            <button class="btn apple block" onClick={() => provider('apple')} disabled={busy}><AppleLogo /> Continue with Apple</button>
+            {/* Not in the Android app: Apple can't sign in there (beta round 5). */}
+            {appleOffered(nativePlatform) && <button class="btn apple block" onClick={() => provider('apple')} disabled={busy}><AppleLogo /> Continue with Apple</button>}
             <button class="btn google block" onClick={() => provider('google')} disabled={busy}><GoogleLogo /> Continue with Google</button>
+            {!appleOffered(nativePlatform) && mode === 'signin' && (
+              <p class="tiny muted">Signed up with Apple on an iPhone? Sign in there (or on the website) and link Google in Settings, then use Continue with Google here.</p>
+            )}
             {shownProvider && shownProvider.text && (
               <div class="provider-error" role="alert">
                 <p>{shownProvider.text}</p>

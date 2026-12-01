@@ -4,7 +4,7 @@ import qrcode from 'qrcode-generator';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { Avatar, Sheet, toast, confirmDialog, useAction } from './kit.jsx';
-import { inviteEmail, inviteMember, looksLikeEmail, peopleIKnow, pendingFor } from '../store/directInvites.js';
+import { inviteEmail, inviteMember, looksLikeEmail, peopleIKnow, pendingFor, reissueMyInvites } from '../store/directInvites.js';
 import { resetInvite } from '../store/calendarOps.js';
 import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
@@ -69,12 +69,19 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
   const reset = async () => {
     const ok = await confirmDialog({
       title: 'Reset the invite?', danger: true, confirmLabel: 'Reset invite',
-      body: 'The current link and QR code will stop working straight away. People already in the group are not affected.',
+      body: 'The current link and QR code will stop working straight away. People already in the group are not affected. Invites you\'ve sent in the app go again with the new link.',
     });
     if (ok) {
       run(async () => {
-        const { saved } = await resetInvite(calId);
+        const { token, saved } = await resetInvite(calId);
         toast(savedText(saved, 'New invite link ready. The old one no longer works.', QUEUED.done), { duration: saved === 'queued' ? 6000 : 3800 });
+        // My in-app invites carried the old link: they go again with the new one (beta round 4),
+        // in the background. Only once the new link is on the server, or the rules would refuse them.
+        if (saved !== 'queued') {
+          reissueMyInvites(calId, token).then((n) => {
+            if (n) toast(n === 1 ? 'Your app invite has gone again with the new link.' : `Your ${n} app invites have gone again with the new link.`);
+          }).catch(() => {});
+        }
       });
     }
   };
@@ -86,12 +93,16 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
         <p class="muted">Show this code, or send the link. Anyone with it can join <strong>{cal.name}</strong>.</p>
         <div class="qr-wrap"><QR text={url} /></div>
         <p class="invite-link small" aria-label="Invite link">{url}</p>
-        <div class="row" style={{ justifyContent: 'center' }}>
-          <button class="btn primary" onClick={copy} data-autofocus><Icon name="copy" size={18} /> Copy link</button>
-          <a class="btn whatsapp" href={`https://wa.me/?text=${encodeURIComponent(inviteMessage({ group: cal.name, url, from: true }))}`} target="_blank" rel="noopener">
+        {/* WhatsApp across the top, Copy link and Share side by side below: fits the smallest
+            phone, and each one goes onto its own line with the biggest text (beta round 5). */}
+        <div class="invite-actions">
+          <a class="btn whatsapp block" href={`https://wa.me/?text=${encodeURIComponent(inviteMessage({ group: cal.name, url, from: true }))}`} target="_blank" rel="noopener">
             <Icon name="share" size={18} /> Send on WhatsApp
           </a>
-          {navigator.share && <button class="btn" onClick={share}><Icon name="share" size={18} /> Share</button>}
+          <div class="invite-actions-pair">
+            <button class="btn primary" onClick={copy}><Icon name="copy" size={18} /> Copy link</button>
+            {navigator.share && <button class="btn" onClick={share}><Icon name="share" size={18} /> Share</button>}
+          </div>
         </div>
         {isAdmin && (
           <button class="link-btn" onClick={reset} disabled={busy}><Icon name="refresh" size={16} /> Reset invite link</button>

@@ -6,7 +6,7 @@ import EventKitUI
 
 /// Reads busy times from the phone's calendar.
 ///
-/// Fields read from an event: start, end, all-day, "free", cancelled, the
+/// Fields read from an event: start, end, all-day, "show as free", cancelled, the
 /// person's own reply to an invitation (so declined ones are left out, as on
 /// Android), its title and which calendar it is in. The title and calendar are
 /// only ever shown to the person on their own phone (so they can check what a
@@ -67,8 +67,10 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
             var kind = "own"
             if cal.type == .birthday { kind = "birthdays" }
             else if cal.type == .subscription { kind = "subscribed" }
+            // Public holidays: only a calendar the person can't change. Their own calendar
+            // called "Holidays" (their trips) stays "own", so it counts (beta round 4).
             let name = cal.title.lowercased()
-            if name.contains("holiday") { kind = "holidays" }
+            if name.contains("holiday") && !cal.allowsContentModifications { kind = "holidays" }
             list.append(["id": cal.calendarIdentifier, "name": cal.title, "kind": kind, "source": cal.source?.title ?? ""])
         }
         call.resolve(["calendars": list])
@@ -106,7 +108,11 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
                 let next = min(calendar.date(byAdding: .year, value: 1, to: cursor) ?? to, to)
                 let predicate = self.store.predicateForEvents(withStart: cursor, end: next, calendars: nil)
                 for event in self.store.events(matching: predicate) {
-                    if event.availability == .free { continue }
+                    // A timed event shown as free doesn't make anyone busy. An all-day one is
+                    // brought in flagged ("f"), as calendar apps often make all-day events free,
+                    // trips and holidays included (beta round 4); the person checks them.
+                    let shownFree = event.availability == .free
+                    if shownFree && !event.isAllDay { continue }
                     if event.status == .canceled { continue }
                     // An invitation the person said No to doesn't make them busy.
                     // Only their own reply is used; nothing about other guests is kept.
@@ -117,7 +123,7 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
                     if event.isAllDay {
                         let lastDay = calendar.startOfDay(for: end)
                         let dayAfter = calendar.date(byAdding: .day, value: 1, to: lastDay) ?? end
-                        spans.append(["s": dayFormat.string(from: start), "e": dayFormat.string(from: dayAfter), "a": true, "t": title, "k": calId])
+                        spans.append(["s": dayFormat.string(from: start), "e": dayFormat.string(from: dayAfter), "a": true, "f": shownFree, "t": title, "k": calId])
                     } else {
                         spans.append(["s": timeFormat.string(from: start), "e": timeFormat.string(from: end), "a": false, "t": title, "k": calId])
                     }

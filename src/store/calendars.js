@@ -8,7 +8,8 @@ import { db } from '../firebase.js';
 import { user, profile } from './session.js';
 import { addDays, todayYmd, ukTodayYmd } from '../lib/dates.js';
 import { toast } from '../ui/kit.jsx';
-import { navigate } from '../router.js';
+import { navigate, route } from '../router.js';
+import { goneWording, leftElsewhere, resumeDeleteIn } from '../lib/groupGone.js';
 
 /**
  * Groups I've been taken out of (removed by an admin, or deleted by the owner), by id,
@@ -24,12 +25,15 @@ export function goneName(id) {
   const n = goneList()[id];
   return typeof n === 'string' ? n : n && typeof n.n === 'string' ? n.n : '';
 }
-/** 'deleted' when the group was deleted by its owner, otherwise '' (removed, or not sure which). */
-export function goneWhy(id) { const n = goneList()[id]; return n && n.w === 'deleted' ? 'deleted' : ''; }
+/**
+ * Why it went: 'deleted' (by its owner), 'deleted-mine' (I deleted it, on another device),
+ * 'left' (I left it on another device), or '' (removed by an admin, or not sure which).
+ */
+export function goneWhy(id) { const n = goneList()[id]; return n && typeof n.w === 'string' ? n.w : ''; }
 function rememberGone(id, name, why = '') {
   try {
     const clean = String(name).slice(0, 60);
-    const all = { ...goneList(), [id]: why === 'deleted' ? { n: clean, w: 'deleted' } : clean };
+    const all = { ...goneList(), [id]: why ? { n: clean, w: why } : clean };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete all[k];
     localStorage.setItem(GONE_KEY, JSON.stringify(all));
@@ -119,10 +123,17 @@ function subscribe(id) {
     const data = snap.data();
     if (data.deleting) {
       // Its owner has started deleting it. Members see it as gone straight away. If I'm the
-      // owner and it isn't being deleted on this phone right now, finish the job quietly.
+      // owner and it isn't being deleted on this phone right now, it's my other device (or this
+      // one, before the app was closed): say so, and finish the job if it has stopped part way.
       if (leaving.has(id)) return;
-      if (myUid() && data.ownerId === myUid()) { patch(id, { status: 'gone', data }); resumeDelete(id); }
-      else forget(id, data.name, 'deleted');
+      if (myUid() && data.ownerId === myUid()) {
+        patch(id, { status: 'gone', data });
+        goneMine(id, data.name, 'deleted-mine');
+        // Not while my other device is still at it, or the two get in each other's way (beta round 5).
+        const wait = resumeDeleteIn(data.updatedAt && data.updatedAt.toMillis ? data.updatedAt.toMillis() : 0);
+        if (!wait) resumeDelete(id);
+        else setTimeout(() => { if (subs.get(id) === entry) resumeDelete(id); }, wait);
+      } else forget(id, data.name, 'deleted');
       return;
     }
     noticeOwner(id, data);
@@ -138,16 +149,22 @@ function subscribe(id) {
     } else if (entry.bgV !== null) { entry.bgV = null; patch(id, { bg: null }); }
   }, async (err) => {
     if (err.code !== 'permission-denied') return;
+    entry.refused = true;
     // Either I was removed, or my own join has not reached the server yet.
     if (!entry.retried) {
       entry.retried = true;
       try {
         await waitForPendingWrites(db);
         await getDocFromServer(doc(db, 'calendars', id));
+        entry.refused = false;
         if (subs.get(id) === entry) entry.stops.push(listenDoc());
         return;
       } catch (e) { if (e.code !== 'permission-denied') return; }
     }
+    // Or I left it on my other device: leaving takes it off my list in the same save, while an
+    // admin removing me can't touch my list (beta round 5).
+    const name = (calendars.value[id] && calendars.value[id].data && calendars.value[id].data.name) || '';
+    if (!leaving.has(id) && await leftOnMyOtherDevice(id)) { goneMine(id, name, 'left'); patch(id, { status: 'gone' }); return; }
     forget(id);
   });
 
@@ -163,9 +180,16 @@ function subscribe(id) {
   ));
 }
 
-function unsubscribe(id) {
+function unsubscribe(id, { profileHere = false } = {}) {
   const entry = subs.get(id);
   if (!entry) return;
+  // Taken off my list while it was open and fine here, and not by this phone: I left it on my
+  // other device (beta round 5). Not when my whole profile has gone, nor while a refusal is
+  // being looked into (that works out for itself whether I left or was removed).
+  const prev = calendars.value[id];
+  if (profileHere && leftElsewhere({ status: prev && prev.status, refused: !!entry.refused, leavingHere: leaving.has(id) })) {
+    goneMine(id, (prev.data && prev.data.name) || '', 'left');
+  }
   entry.stops.forEach((s) => s());
   if (entry.stopBg) entry.stopBg();
   subs.delete(id);
@@ -199,17 +223,46 @@ function forget(id, knownName, why = '') {
   leaving.delete(id);
   if (!byMe && name && myCalendarIds().includes(id) && !(prev && prev.status === 'gone')) {
     rememberGone(id, name, why);
-    toast(why === 'deleted' ? `${name} was deleted by its owner.` : `You're no longer in ${name}.`, { duration: 6000 });
+    toast(goneWording(why, name).toast, { duration: 6000 });
   }
   patch(id, { status: 'gone' });
+  // Taken off my list a few seconds later, so my other devices find out for themselves that I
+  // was removed (and don't take a list change from this phone for me leaving, beta round 5).
   const u = user.value;
-  if (u) updateDoc(doc(db, 'users', u.uid), { calendarIds: arrayRemove(id) }).catch(() => {});
+  if (u) setTimeout(() => { if (user.value === u) updateDoc(doc(db, 'users', u.uid), { calendarIds: arrayRemove(id) }).catch(() => {}); }, FORGET_MS);
+}
+const FORGET_MS = 4000;
+
+/** Is this group off my list on the server? Only asked once the group has refused me. */
+async function leftOnMyOtherDevice(id) {
+  const u = user.value;
+  if (!u) return false;
+  try {
+    const snap = await getDocFromServer(doc(db, 'users', u.uid));
+    return snap.exists() && !(snap.data().calendarIds || []).includes(id);
+  } catch { return false; }
+}
+
+/**
+ * A group of mine went because of something I did on another device (deleted it, or left it):
+ * said once, plainly, and if it's open on this phone, back to Home (beta round 5).
+ */
+const announced = new Set();
+function goneMine(id, name, why) {
+  if (announced.has(id)) return;
+  announced.add(id);
+  if (name) rememberGone(id, name, why);
+  if (name) toast(goneWording(why, name).toast, { duration: 7000 });
+  const r = route.value;
+  if (r.params && r.params.calId === id) navigate('/', { replace: true });
 }
 
 export function startCalendars() {
   effect(() => {
-    const ids = user.value && profile.value ? (profile.value.calendarIds || []) : [];
-    for (const id of [...subs.keys()]) if (!ids.includes(id)) unsubscribe(id);
+    // My profile has gone (signing out, or the account deleted elsewhere): not "you left" for each.
+    const profileHere = !!(user.value && profile.value);
+    const ids = profileHere ? (profile.value.calendarIds || []) : [];
+    for (const id of [...subs.keys()]) if (!ids.includes(id)) unsubscribe(id, { profileHere });
     for (const id of ids) if (!subs.has(id)) subscribe(id);
   });
 }
@@ -242,6 +295,10 @@ function makeDetail() {
     photos: signal({}),         // uid -> data URL
     availability: signal(null), // uid -> { days, repeat } once loaded
     parties: signal(null),      // array once loaded
+    // Has the server confirmed the parties list (not just the phone's own copy)? A party missing
+    // from a list that only came from the phone may simply be too new to be on it (beta round 5).
+    partiesSynced: signal(false),
+    seenParties: new Set(),     // party ids this list has had: one that goes was really deleted
     stops: [],
   };
 }
@@ -283,6 +340,7 @@ function failDetail(calId, d) {
   if (d.members.value === null) d.members.value = [];
   if (d.availability.value === null) d.availability.value = {};
   if (d.parties.value === null) d.parties.value = [];
+  d.partiesSynced.value = true;
 }
 
 /** Exported for the unit tests. */
@@ -321,8 +379,14 @@ export function getDetail(calId) {
     d.availability.value = out;
   }, fail));
   // Parties from the last six months onwards: older ones aren't worth the reads.
-  d.stops.push(onSnapshot(query(collection(db, ...base, 'parties'), where('date', '>=', addDays(todayYmd(), -183)), orderBy('date')), (snap) => {
-    d.parties.value = snap.docs.map((x) => ({ id: x.id, ...x.data() }));
+  // With metadata changes, so the moment the server confirms the list is known even when
+  // nothing in it changed (partiesSynced); the list itself only changes when a party does.
+  d.stops.push(onSnapshot(query(collection(db, ...base, 'parties'), where('date', '>=', addDays(todayYmd(), -183)), orderBy('date')), { includeMetadataChanges: true }, (snap) => {
+    if (d.parties.value === null || snap.docChanges().length) {
+      d.parties.value = snap.docs.map((x) => ({ id: x.id, ...x.data() }));
+      for (const x of snap.docs) d.seenParties.add(x.id);
+    }
+    d.partiesSynced.value = !snap.metadata.fromCache;
   }, fail));
   details.set(calId, d);
   scheduleClose(calId, d);

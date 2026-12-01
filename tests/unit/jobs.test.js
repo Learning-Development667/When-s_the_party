@@ -14,7 +14,7 @@ describe('notification wording', () => {
   it('reads well', () => {
     expect(all[0]).toEqual({ title: 'New party idea: Summer barbecue', body: "Mark suggested Saturday 12 Jun in When's the Party. Vote by Saturday 5 Jun." });
     expect(all[1].title).toBe("It's on! Summer barbecue");
-    expect(all[1].body).toBe("Saturday 12 June at 7pm, Our garden. Tap to add it to your calendar. (When's the Party)");
+    expect(all[1].body).toBe("Saturday 12 June at 7pm UK time, Our garden. Tap to add it to your calendar. (When's the Party)");
     expect(all[3].title).toBe("Sam's birthday is a week away");
     expect(datesNudge({ calNames: ['A', 'B', 'C'] }).body).toContain('your groups');
   });

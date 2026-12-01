@@ -100,3 +100,44 @@ export function partyEdits(base, form, baseDeadline = '') {
   if (form.deadline && ('date' in out || form.deadline !== baseDeadline)) out.deadline = form.deadline;
   return out;
 }
+
+const deadlineMs = (party) => (party.voteDeadline && party.voteDeadline.toMillis ? party.voteDeadline.toMillis()
+  : party.voteDeadline && party.voteDeadline.toDate ? party.voteDeadline.toDate().getTime() : Infinity);
+
+/**
+ * The votes waiting for me across my groups, the one closing soonest first (then the earliest
+ * party), so Home's "What's next" never chases a party weeks away while a sooner vote closes
+ * (beta round 4). items: [{ party, cal }]. Returns the same items, filtered and sorted.
+ */
+export function votesWaiting(items, me, today) {
+  return items.filter(({ party }) => needsMyVote(party, me, today))
+    .sort((a, b) => deadlineMs(a.party) - deadlineMs(b.party) || String(a.party.date).localeCompare(String(b.party.date)));
+}
+
+/**
+ * Has the Suggest or Edit party form been changed from how it opened? start: the form's values
+ * as it opened ({ title, date, time, place, details, deadline }). The date and time count as
+ * much as the name (beta round 4); the voting deadline counts once it has been changed by hand.
+ */
+export function partyFormChanged(start, form, { touchedDeadline = false } = {}) {
+  const now = { ...form, deadline: touchedDeadline ? form.deadline : start.deadline };
+  return Object.keys(partyEdits(start, now, start.deadline || '')).length > 0;
+}
+
+/**
+ * A party that isn't in the group's list: what the party page should say (beta round 5).
+ * 'gone' (called off) only once the server has confirmed the list, or this list had the party
+ * and lost it. Otherwise the list is only the phone's own copy and the party may be too new
+ * for it: 'loading' while there's hope, 'not-here' with no signal (or after a long wait).
+ */
+export function missingParty({ synced, seen = false, online = true, waitedLong = false }) {
+  if (synced || seen) return 'gone';
+  return !online || waitedLong ? 'not-here' : 'loading';
+}
+
+/**
+ * Is deleting this party tidying up rather than calling it off? True once its UK day has gone
+ * (today: the UK date): nobody is told, and the screen asks "Remove this party?" (beta rounds
+ * 4 and 5).
+ */
+export const isTidyUp = (party, today) => !!party && typeof party.date === 'string' && !!today && party.date < today;

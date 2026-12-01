@@ -2,6 +2,7 @@
 // Parties are UK events: times are UK times, written so a phone abroad files them right.
 import { addDays, fmtDay, fmtLong, fmtTime, londonMoment } from './dates.js';
 import { firstName, looksLikeInviteToken } from './links.js';
+import { shortNames } from './remindText.js';
 
 export const PARTY_HOURS = 3;
 const pad = (n) => String(n).padStart(2, '0');
@@ -70,10 +71,11 @@ export function partyShareText(party, url, { joinUrl = '', group = '', joins = f
 
 /**
  * The nudge to the people who haven't replied to a party, sent by the person themselves
- * (share sheet or WhatsApp). names: their first names (up to 3 are named).
+ * (share sheet or WhatsApp). names: their names (up to 3 are named, by first name, or in full
+ * where two share a first name).
  */
 export function partyRemindText(party, url, { names = [], deadline = '' } = {}) {
-  const n = names.filter(Boolean);
+  const n = shortNames(names);
   const who = n.length && n.length <= 3 ? (n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`) : '';
   const day = fmtDay(party.date, { weekday: 'long', month: 'long' });
   if (party.status === 'confirmed') {

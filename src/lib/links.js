@@ -58,6 +58,13 @@ export function joinPathFromInput(text) {
 export const firstName = (name) => String(name || '').trim().split(/\s+/)[0] || '';
 
 /**
+ * The owner's name for a group's public invite: the first word of the name they go by in the
+ * group, worked out exactly as the security rules do (split at the first space), so the rules
+ * can check it really is the owner's (beta round 4). '' when there's none to give.
+ */
+export const inviteOwnerName = (displayName) => String(displayName || '').split(' ')[0];
+
+/**
  * The group's invite code carried on a shared party link (?j=CODE), or '' if there
  * isn't a proper one. It is the same code as the group's invite link, so the security
  * rules check it in the usual way: a reset code stops working here too.

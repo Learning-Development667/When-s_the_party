@@ -12,7 +12,8 @@ vi.mock('firebase/firestore', () => ({
   query: (c) => ({ path: c.path }),
   where: () => ({}),
   orderBy: () => ({}),
-  onSnapshot: (ref, next, error) => {
+  onSnapshot: (ref, a, b, c) => {
+    const [next, error] = typeof a === "function" ? [a, b] : [b, c];
     const l = { path: ref.path, next, error, live: true };
     fs.listeners.push(l);
     return () => { l.live = false; fs.stopped += 1; };
@@ -83,8 +84,28 @@ describe('the open group detail', () => {
     const fresh = getDetail('d');
     expect(fresh).not.toBe(d);
     expect(live('d')).toHaveLength(3);
-    live('d')[2].next({ docs: [{ id: 'p1', data: () => ({ title: 'Brunch', date: '2027-01-09' }) }] });
+    live('d')[2].next({ docs: [{ id: 'p1', data: () => ({ title: 'Brunch', date: '2027-01-09' }) }], docChanges: () => [{}], metadata: { fromCache: false } });
     expect(fresh.parties.value.map((p) => p.id)).toEqual(['p1']);
+  });
+
+  // Beta round 5: a party link opened on poor signal said "called off" because the first list
+  // came from the phone's own copy, before the new party was on it.
+  it('knows whether the server has confirmed the parties list', () => {
+    setList(['e']);
+    const d = getDetail('e');
+    const parties = live('e')[2];
+    const p1 = { id: 'p1', data: () => ({ title: 'Brunch', date: '2027-01-09' }) };
+    parties.next({ docs: [], docChanges: () => [], metadata: { fromCache: true } });
+    expect(d.parties.value).toEqual([]);
+    expect(d.partiesSynced.value).toBe(false);
+    // The server's answer, with the new party on it.
+    parties.next({ docs: [p1], docChanges: () => [{}], metadata: { fromCache: false } });
+    expect(d.partiesSynced.value).toBe(true);
+    expect(d.seenParties.has('p1')).toBe(true);
+    // Signal lost: back to "only the phone's copy", but the party it had is remembered.
+    parties.next({ docs: [p1], docChanges: () => [], metadata: { fromCache: true } });
+    expect(d.partiesSynced.value).toBe(false);
+    expect(d.parties.value.map((p) => p.id)).toEqual(['p1']);
   });
 });
 

@@ -5,6 +5,7 @@
 //   'repeat.2'        -> 'm'      every Tuesday
 //   'cycle.2'         -> {...}    some Tuesdays (always written whole)
 //   'mode'            -> 'free'   marking free days (null = marking busy days)
+//   'thru'            -> '2027-03' checked up to the end of March (null = not said)
 // The "at a party" layer (auto) is never part of a change: it is written on its own,
 // whole, from the parties themselves.
 import { addDays } from './dates.js';
@@ -23,7 +24,7 @@ export function availDiff(a, b) {
       if (!same(from[k], to[k])) out[`${map}.${k}`] = orNull(to[k]);
     }
   }
-  if ((x.mode || null) !== (y.mode || null)) out.mode = y.mode || null;
+  for (const key of ['mode', 'thru']) if ((x[key] || null) !== (y[key] || null)) out[key] = y[key] || null;
   return out;
 }
 
@@ -77,6 +78,7 @@ export function staleChanges(raw, today) {
   for (const [k, c] of Object.entries(raw.cycle || {})) {
     if (c && typeof c.until === 'string' && c.until < keepFrom) out[`cycle.${k}`] = null;
   }
+  if (typeof raw.thru === 'string' && raw.thru < keepFrom.slice(0, 7)) out.thru = null;
   return out;
 }
 

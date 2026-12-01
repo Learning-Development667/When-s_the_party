@@ -65,7 +65,7 @@ describe('wording', () => {
     partyCalledOff({ calName: "When's the Party", partyTitle: "Fred's 40th", date: '2026-12-12' }),
   ];
   it('reads well', () => {
-    expect(all[0]).toEqual({ title: "Moved: Fred's 40th", body: "Now suggested for Saturday 12 December at 7.30pm, so replies were cleared. Tap to say if you can make it. (When's the Party)" });
+    expect(all[0]).toEqual({ title: "Moved: Fred's 40th", body: "Now suggested for Saturday 12 December at 7.30pm UK time, so replies were cleared. Tap to say if you can make it. (When's the Party)" });
     expect(all[1].body).toBe("It's now on Saturday 12 December. Update your calendar if you added it. (When's the Party)");
     expect(all[3].title).toBe("Called off: Fred's 40th");
   });

@@ -9,14 +9,12 @@ import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { DAYS, WEEK_ORDER, addDays, daysBetween, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd, ukTodayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, countParts, topDates, applyBrush, withOwnParties, dayLabel, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, withoutDates, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
+  activeFilterCount, countParts, topDates, applyBrush, withOwnParties, dayLabel, peopleLine, cleanAvailability, cycleOnFor, familyDayNote, filtersOnText, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, withoutDates, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { RemindLink } from '../ui/remind.jsx';
 import { haptic, reducedMotion } from '../lib/util.js';
-import { statusesFromImport, busyDaysFromSpans } from '../lib/icsImport.js';
-import { defaultCalendarChoice, spansInCalendars, eventsByDay, countByCalendar } from '../lib/phoneCalendar.js';
+import { startingChoice, importPicture, eventsByDay, countByCalendar, IMPORT_KINDS } from '../lib/phoneCalendar.js';
 import { isNative, readPhoneCalendar, readPhoneDay } from '../native.js';
-import { reimportPlan } from '../lib/reimport.js';
 import { loadImported } from '../store/importMemory.js';
 import { navigate } from '../router.js';
 import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
@@ -26,6 +24,8 @@ import { remindMonth } from '../lib/remindText.js';
 import { useStickyArea } from '../lib/useSticky.js';
 import { openForVotes } from '../lib/parties.js';
 import { dayMarkLine } from '../lib/dayMark.js';
+import { ThruSheet, monthWords } from '../ui/thruSheet.jsx';
+import { saveAvailabilityChanges } from '../store/calendarOps.js';
 
 const brushOf = (id) => [id, STATUS_LABEL[id === 'clear' ? 'f' : id], STATUS_FULL[id === 'clear' ? 'f' : id]];
 const BRUSHES = ['b', 'm', 'a', 'e', 'clear'].map(brushOf);
@@ -155,6 +155,11 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const noDatesYet = scored.counted === 0;
   // Until I've added my own dates, a lasting welcome (not just a toast) says what to do first.
   const mineEmpty = !hasAnyDates(remote[me]);
+  // Free most days? Marking busy days, they can say so straight away (beta rounds 4 and 5).
+  const canThru = mineEmpty && markingMode(remote[me]) === 'busy';
+  const saveThru = (month) => saveAvailabilityChanges({ thru: month })
+    .then(() => toast(`Your groups now see you're free on the other days up to the end of ${monthWords(month, today.slice(0, 7))}.`, { duration: 5000 }))
+    .catch(() => toast('Couldn\'t save that. Try again.', { bad: true }));
   // Days that already have a party (not cancelled) aren't offered as new suggestions.
   const partyDays = (partyList || []).filter((p) => p.status !== 'cancelled' && p.date > today).map((p) => p.date);
   const notice = filters.from ? 0 : 7; // a date range chosen on purpose can start right away
@@ -179,8 +184,12 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
       {mineEmpty && (
         <section class="notice welcome-dates" aria-labelledby="wd-title">
           <h2 id="wd-title">{cal.ownerId === me ? 'Start with your own dates' : `Welcome to ${cal.name}!`}</h2>
-          <p>Add your dates so everyone can see when you're free. {noDatesYet ? 'Nobody has added any yet, so every day looks free for now.' : 'Until you do, you count as free every day.'}</p>
-          <button class="btn primary sm" onClick={() => editMine()}><Icon name="edit" size={16} /> Add my dates</button>
+          {/* Not "you count as free every day": the group sees that they haven't added dates (beta round 5). */}
+          <p>Add your dates so everyone can see when you're free. {noDatesYet ? 'Nobody has added any yet, so every day looks free for now.' : 'Until you do, the group sees that you haven\'t added dates (the +1? on each day).'}</p>
+          <div class="row wrap" style={{ gap: '8px' }}>
+            <button class="btn primary sm" onClick={() => editMine()}><Icon name="edit" size={16} /> Add my dates</button>
+            {canThru && <button class="btn outline sm" onClick={() => setSheet('thru')}>Free most days?</button>}
+          </div>
         </section>
       )}
       {scored.counted > 0 && (
@@ -191,7 +200,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
         {/* The welcome card above already offers "Add my dates": one button, not two. */}
         {!mineEmpty && <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>}
         <button class="tool-btn opts" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('options')}
-          aria-label={`Options: filters, what to show and the view${activeFilterCount(filters) ? `. ${activeFilterCount(filters)} filters on` : ''}`}>
+          aria-label={`Options: filters, what to show and the view${activeFilterCount(filters) ? `. ${filtersOnText(activeFilterCount(filters))}` : ''}`}>
           <Icon name="filter" size={18} /> <span class="tool-label">Options</span>
           {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
         </button>
@@ -247,8 +256,11 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
           minDate={today} maxDate={lastDay} onClose={() => setSheet(null)} />
       )}
       {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
+      {sheet === 'thru' && (
+        <ThruSheet today={today} answered={null} suggest={null} onSave={saveThru} onClose={() => setSheet(null)} />
+      )}
       {sheet === 'options' && (
-        <Sheet title="Options" onClose={() => setSheet(null)} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+        <Sheet title="Options" onClose={() => setSheet(null)} footer={(close) => <button class="btn primary" onClick={close}>Done</button>}>
           <div class="stack lg">
             <div class="field">
               <span class="label" id="opt-view">View</span>
@@ -292,7 +304,7 @@ export function LayerSwitches({ toggles }) {
 
 function LayersSheet({ toggles, onClose }) {
   return (
-    <Sheet title="Show on calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+    <Sheet title="Show on calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close}>Done</button>}>
       <div class="stack">
         <p class="muted">Small markers on the calendar for things worth planning around. This is just for you: everyone chooses their own.</p>
         <LayerSwitches toggles={toggles} />
@@ -308,10 +320,19 @@ function LayersSheet({ toggles, onClose }) {
  * times only. A website isn't allowed to read a phone's calendar at all, so in
  * a browser this is shown as coming soon.
  */
+const choiceKey = () => `gt.importChoice.${(user.value && user.value.uid) || ''}`;
+/** The switches chosen at the last import on this phone (calendar ids belong to this phone). */
+function savedChoice() {
+  try { return JSON.parse(localStorage.getItem(choiceKey()) || 'null'); } catch { return null; }
+}
+function saveChoice(on, use) {
+  try { localStorage.setItem(choiceKey(), JSON.stringify({ on, use })); } catch { /* not kept: the defaults come back */ }
+}
+
 export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const [found, setFound] = useState(null);
   const [error, setError] = useState('');
-  const [use, setUse] = useState({ allDay: true, evening: true, afternoon: true, daytime: true });
+  const [use, setUse] = useState({ ...IMPORT_KINDS });
   const [on, setOn] = useState({});
   const [skip, setSkip] = useState({});
   // Days brought in by an earlier import with nothing on them now: ticked to clear unless unticked.
@@ -321,7 +342,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
 
   if (!isNative) {
     return (
-      <Sheet title="Import from your calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Got it</button>}>
+      <Sheet title="Import from your calendar" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close}>Got it</button>}>
         <div class="empty" style={{ padding: '8px 0 0' }}>
           <div class="art" aria-hidden="true"><Icon name="calendar" size={44} /></div>
           <span class="tag sun">Coming soon</span>
@@ -339,27 +360,33 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const read = () => run(async () => {
     setError(''); setFound(null);
     const [got, rec] = await Promise.all([readPhoneCalendar(today, last), loadImported()]);
-    setOn(defaultCalendarChoice(got.calendars));
+    // As chosen last time (beta round 4), so a calendar or kind switched on before stays on.
+    const start = startingChoice(got.calendars, savedChoice());
+    setOn(start.on);
+    setUse(start.use);
     setRecord(rec);
     setFound(got);
   }, (err) => setError((err && err.userMessage) || 'We couldn\'t read your calendar. Please try again.'));
 
-  // Everything below is worked out on this phone from the events in memory.
-  const spans = found ? spansInCalendars(found.spans, on) : [];
-  const days = found ? busyDaysFromSpans(spans, { from: today, to: last }) : null;
-  const whatsOn = found ? eventsByDay(spans, { from: today, to: last }) : {};
-  const all = days ? statusesFromImport(days, use) : {};
-  // What's new, what changed since the last import, and what's no longer on (reimportPlan).
-  const plan = found ? reimportPlan(draft, record, all, { from: today, to: last }) : { add: {}, changed: {}, clear: [] };
+  // Everything below is worked out on this phone from the events in memory: what's new, what
+  // changed since the last import, and what's no longer on (importPicture, reimportPlan).
+  const pic = found ? importPicture({ spans: found.spans, on, use, av: draft, record, from: today, to: last }) : null;
+  const days = pic && pic.days;
+  const whatsOn = pic ? pic.whatsOn : {};
+  const plan = pic ? pic.plan : { add: {}, changed: {}, clear: [] };
   const freshDays = Object.keys(plan.add).sort();
   const statuses = Object.fromEntries(freshDays.filter((d) => !skip[d]).map((d) => [d, plan.add[d]]));
   const fresh = Object.keys(statuses).length;
+  // New days unticked: remembered as a no, so they aren't offered again (beta round 4).
+  const skipped = Object.fromEntries(freshDays.filter((d) => skip[d] && !plan.changed[d]).map((d) => [d, plan.add[d]]));
   const clearing = plan.clear.filter((d) => !keep[d]);
-  const total = days ? days.allDay.length + days.evening.length + days.afternoon.length + days.daytime.length : 0;
+  const total = pic ? pic.total : 0;
+  const shownFree = days && use.allDayFree ? freshDays.filter((d) => days.allDayFree.includes(d)).length : 0;
   const nameOf = (st) => (st === 'e' ? 'PM free' : st === 'a' ? 'AM free' : st === 'm' ? 'Maybe' : 'Busy');
   const applyLabel = fresh && clearing.length ? `Mark ${fresh}, clear ${clearing.length}`
     : fresh ? `Mark ${fresh} ${fresh === 1 ? 'day' : 'days'}`
-      : clearing.length ? `Clear ${clearing.length} ${clearing.length === 1 ? 'day' : 'days'}` : 'Nothing new to add';
+      : clearing.length ? `Clear ${clearing.length} ${clearing.length === 1 ? 'day' : 'days'}`
+        : Object.keys(skipped).length ? `Leave ${Object.keys(skipped).length === 1 ? 'that day' : 'those days'} out` : 'Nothing new to add';
   const counts = found ? countByCalendar(found.spans) : {};
   const calName = Object.fromEntries(((found && found.calendars) || []).map((c) => [c.id, c.name]));
   const row = (key, label, hint, n) => (
@@ -372,7 +399,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
   return (
     <Sheet title="Import from your calendar" onClose={onClose}
       footer={found && (total > 0 || plan.clear.length > 0) ? (close) => (
-        <button class="btn primary" disabled={!fresh && !clearing.length} onClick={() => { onApply({ add: statuses, clear: clearing, record }); close(); }}>
+        <button class="btn primary" disabled={!fresh && !clearing.length && !Object.keys(skipped).length} onClick={() => { saveChoice(on, use); onApply({ add: statuses, clear: clearing, skipped, everything: pic.everything, record }); close(); }}>
           {applyLabel}
         </button>
       ) : null}>
@@ -404,7 +431,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
         {found && plan.clear.length > 0 && (
           <details class="import-review" open>
             <summary>Nothing on now: clear these? ({clearing.length} of {plan.clear.length} ticked)</summary>
-            <p class="small muted">You brought these days in from your calendar before, and there's nothing on them now (the plans moved or were cancelled). Ticked days have their mark taken off. Days you've changed yourself since aren't listed.</p>
+            <p class="small muted">You brought these days in from your calendar before, and there's nothing on them in your phone's calendar now, in any of its calendars (the plans moved or were cancelled). Ticked days have their mark taken off. Days you've changed yourself since aren't listed.</p>
             <ul class="import-days">
               {plan.clear.map((d) => (
                 <li key={d}>
@@ -422,14 +449,16 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
             <p><strong>{total} {total === 1 ? 'day has' : 'days have'} something on.</strong> Choose what to bring in:</p>
             <div class="list">
               {row('allDay', 'All-day events', 'Marked as Busy', days.allDay.length)}
-              {row('evening', 'Evening events', 'Anything running past 6pm. Marked as Busy', days.evening.length)}
+              {days.allDayFree.length > 0 && row('allDayFree', 'All-day, shown as free', 'Often trips and holidays, as many calendars show all-day events as free. Marked as Busy: untick reminders, such as bin day, in Check the days', days.allDayFree.length)}
+              {row('evening', 'Long days', 'Starting before 1pm and running past 6pm. Marked as Busy', days.evening.length)}
+              {row('late', 'Evening events', 'Starting from 1pm and running past 6pm, such as a night out or a late shift. Marked as AM free, as the morning is left', days.late.length)}
               {row('afternoon', 'Afternoon events', 'Finished by 6pm. Marked as Maybe, as only the evening is left', days.afternoon.length)}
               {row('daytime', 'Morning events', 'Finished by 1pm. Marked as PM free', days.daytime.length)}
             </div>
             {freshDays.length > 0 && (
               <details class="import-review">
-                <summary>Check the days ({fresh} of {freshDays.length} ticked)</summary>
-                <p class="small muted">Untick anything that isn't really busy, such as a reminder.</p>
+                <summary>Check the days ({fresh} of {freshDays.length} ticked{shownFree ? `, ${shownFree} shown as free` : ''})</summary>
+                <p class="small muted">Untick anything that isn't really busy, such as a reminder. Days you untick aren't offered again unless what's on them changes.</p>
                 <ul class="import-days">
                   {freshDays.map((d) => (
                     <li key={d}>
@@ -447,7 +476,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
               </details>
             )}
             {markingMode(draft) === 'free' && <p class="notice">You mark the days you're free, so in months where you've marked a day Free, blank days already count as busy. In other months, the days with something on are brought in as marks of their own (they don't fill in the month: only a Free mark does). Days you've marked Free yourself are left as they are: tap What's on in My dates to check them against your calendar.</p>}
-            <p class="small muted">Days you've marked yourself are left as they are. Import again whenever your calendar changes: days brought in before are updated, and any with nothing on now are offered for clearing. Tap What's on in My dates to see any day's events.</p>
+            <p class="small muted">Days you've marked yourself are left as they are, including imported days you've set back to Free. Import again whenever your calendar changes: days brought in before are updated, and any with nothing on now are offered for clearing. Tap What's on in My dates to see any day's events.</p>
           </div>
         )}
       </div>
@@ -459,7 +488,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
  * "What's on": what the phone calendar has on one day, shown only on this phone,
  * with buttons to mark the day. Used in My dates in the store apps.
  */
-export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onClose }) {
+export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onClose, onThru }) {
   const [state, setState] = useState(isNative ? { loading: true } : { web: true });
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -477,9 +506,15 @@ export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onCl
   return (
     <Sheet title={fmtDay(ymd, { weekday: 'long', month: 'long' })} onClose={onClose}>
       <div class="stack lg">
-        {source === 'unset'
-          ? <p class="notice">You haven't marked any free days in {fmtMonthKey(ymd.slice(0, 7)).split(' ')[0]} yet, so your groups see that you haven't added dates. Mark this day Free and the rest of the month counts as busy. Busy, Maybe or a part day changes only this day.</p>
-          : (() => { const [pre, word, post] = dayMarkLine(current, source); return <p>{pre}<strong>{word}</strong>{post}</p>; })()}
+        {source === 'unset' && way === 'free' && <p class="notice">You haven't marked any free days in {fmtMonthKey(ymd.slice(0, 7)).split(' ')[0]} yet, so your groups see that you haven't added dates. Mark this day Free and the rest of the month counts as busy. Busy, Maybe or a part day changes only this day.</p>}
+        {/* Marking busy days, past how far ahead I've answered (beta round 5). */}
+        {source === 'unset' && way !== 'free' && (
+          <div class="notice">
+            <p style={{ margin: 0 }}>You haven't filled in {fmtMonthKey(ymd.slice(0, 7)).split(' ')[0]} yet, so your groups see that you haven't added dates for it. Mark this day if you can't do it{onThru ? ', or tell them you\'re free on the other days.' : '.'}</p>
+            {onThru && <button type="button" class="btn outline sm" style={{ marginTop: '8px' }} onClick={() => { haptic(10); onThru(ymd.slice(0, 7)); onClose(); }}>I'm free on the other days up to {fmtMonthKey(ymd.slice(0, 7)).split(' ')[0]}</button>}
+          </div>
+        )}
+        {source !== 'unset' && (() => { const [pre, word, post] = dayMarkLine(current, source); return <p>{pre}<strong>{word}</strong>{post}</p>; })()}
         <div class="stack">
           <p class="label">Mark this day as</p>
           <div class="chips" role="group" aria-label="Mark this day as">
@@ -565,7 +600,7 @@ export function RangeSheet({ today, last, brush, way, onApply, onClose }) {
 export function RepeatSheet({ draft, setDraft, way, onClose }) {
   const free = way === 'free';
   return (
-    <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
+    <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close}>Done</button>}>
       <div class="stack">
         <p class="muted">{free
           ? 'Free every Friday, or every other Friday? Set it once here, with an end date if it stops. You can still change a single day by tapping it.'
@@ -768,9 +803,9 @@ function Who({ title, kind, entries, byUid, photos, when, party, ymd }) {
           if (!m) return null;
           let note = '';
           const reply = party && party.votes ? party.votes[e.uid] : null;
-          // This group's party: the reply is what counts here (see withOwnParties). While it's
-          // still being voted on, only Going and Might go do.
-          const vote = party && (party.status === 'confirmed' || (party.status === 'proposed' && reply !== 'cant')) ? reply : null;
+          // This group's party: the reply is what counts here (see withOwnParties), Can't included,
+          // while it's still being voted on too (beta round 5).
+          const vote = party && (party.status === 'confirmed' || party.status === 'proposed') ? reply : null;
           if (vote === 'going' || vote === 'maybe' || vote === 'cant') note = `${vote === 'going' ? 'Going to' : vote === 'maybe' ? 'Might go to' : 'Can\'t make'} ${party.title}`;
           else if (kind === 'waiting') note = e.partial ? `Hasn't added dates for ${fmtMonthKey(ymd.slice(0, 7))} yet` : 'Hasn\'t added any dates yet';
           else note = halfDayNote(e.status, when);
@@ -835,7 +870,7 @@ export function DaySheet({ ymd, score, members, photos, when = 'any', marks, par
         </div>
       )}
       {family && (
-        <p class="notice small" style={{ marginTop: '10px' }}>Nobody has marked {family} busy, but most people have family plans. Check with everyone before suggesting it.</p>
+        <p class="notice small" style={{ marginTop: '10px' }}>{familyDayNote(score, family)}</p>
       )}
       {party && (
         <button class="list-item card flat" style={{ marginTop: '10px', borderRadius: 'var(--radius)' }} onClick={() => onParty(party)}>

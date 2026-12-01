@@ -2,7 +2,7 @@
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Sheet } from '../ui/kit.jsx';
 import { fmtDay, relativeDay } from '../lib/dates.js';
-import { activeFilterCount, bestMonths, countParts, daysFilterName, peopleLine, shortLine, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
+import { activeFilterCount, bestMonths, countParts, daysFilterName, onlyDaysText, peopleLine, shortLine, someoneSure, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
 import { haptic, plural } from '../lib/util.js';
 import { RemindLink } from '../ui/remind.jsx';
 import { remindMonth } from '../lib/remindText.js';
@@ -154,12 +154,12 @@ export function FilterSheet({ filters, setFilters, members, photos, minDate, max
     <Sheet title="Filters" onClose={onClose}
       footer={(close) => (<>
         <button class="btn" onClick={() => setFilters({ ...DEFAULT_FILTERS })} disabled={!activeFilterCount(filters)}>Clear all</button>
-        <button class="btn primary" onClick={close} data-autofocus>Show results</button>
+        <button class="btn primary" onClick={close}>Show results</button>
       </>)}>
       <div class="stack lg">
         <div class="field">
           <span class="label" id="f-days">Days of the week</span>
-          <span class="hint">{days.length ? `Only ${daysFilterName(days)}` : 'Every day. Tap the days to keep, to compare Saturdays, say.'}</span>
+          <span class="hint">{days.length ? onlyDaysText(days) : 'Every day. Tap the days to keep, to compare Saturdays, say.'}</span>
           <div class="chips weekday-chips" role="group" aria-labelledby="f-days">
             {WEEK.map(([d, letter, name]) => (
               <button key={d} type="button" class="chip day-chip" role="checkbox" aria-checked={days.includes(d)} aria-label={name} onClick={() => toggleDay(d)}>{letter}</button>
@@ -221,7 +221,9 @@ export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, excl
   // Only call it "Best date" when it really is good: everyone, or all but one.
   // "Nobody busy so far" counts when at least some of the group have said they're free.
   const strong = dates[0].level === 'best' || dates[0].level === 'good' || (dates[0].level === 'open' && countParts(dates[0]).sure > 0);
-  const [top, ...rest] = strong ? dates : dates.slice(0, 1);
+  const [top, ...more] = strong ? dates : dates.slice(0, 1);
+  // "Also good" never offers a day nobody has said they're free on (beta round 3 leftover).
+  const rest = more.filter(someoneSure);
   const who = (s) => (s.count === 1 && s.level === 'best' ? 'You\'re free' : peopleLine(s, { forDay: true }));
   const name = (ymd) => { const n = dayNames(marksFor, ymd); return n ? n.slice(3) : ''; };
   return (

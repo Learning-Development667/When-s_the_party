@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
-import { TopBar, Sheet, Avatar, Switch, Spinner, toast, confirmDialog, useAction } from '../ui/kit.jsx';
+import { TopBar, Sheet, Avatar, Switch, Spinner, toast, confirmDialog, useAction, afterSheetClosed } from '../ui/kit.jsx';
 import { ProfileForm } from '../ui/profileForm.jsx';
 import { InstallHelp } from '../ui/install.jsx';
 import { tourReplay } from '../ui/tour.jsx';
@@ -14,11 +14,13 @@ import {
   deletionPlan, deleteAccount, needsFreshSignIn, needsAppleConfirm, signInMethods, confirmWithPassword, confirmWithProvider,
 } from '../store/account.js';
 import { prepareAppleWeb } from '../lib/appleWeb.js';
-import { isNative } from '../native.js';
+import { isNative, nativePlatform, publicOrigin } from '../native.js';
+import { appleOffered, deleteWithoutApple } from '../lib/appleWhere.js';
 import { LayerSwitches } from './DatesTab.jsx';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { AppFooter } from '../ui/footer.jsx';
 import { friendlyError, platform } from '../lib/util.js';
+import { passwordConfirmError } from '../lib/accountText.js';
 import { navigate } from '../router.js';
 import { VERSION, COPYRIGHT } from '../version.js';
 
@@ -104,7 +106,8 @@ function SignInMethods() {
           <span class="grow"><span class="label">You can sign in with</span>
             <span class="sub" style={{ display: 'block' }}>{linked.map(providerName).join(', ') || 'Your account'}</span></span>
         </div>
-        {!linked.includes('apple.com') && (
+        {/* No Apple in the Android app: it can't sign in with Apple there (beta round 5). */}
+        {!linked.includes('apple.com') && appleOffered(nativePlatform) && (
           <button class="list-item" disabled={busy} onClick={() => link('apple', 'Apple')}><AppleLogo /><span class="grow label">Link Apple</span><Icon name="plus" class="chev" /></button>
         )}
         {!linked.includes('google.com') && (
@@ -130,6 +133,8 @@ function DeleteAccount({ onClose }) {
   const [appleNeeded, setAppleNeeded] = useState(needsAppleConfirm());
   const [appleTrouble, setAppleTrouble] = useState(false);
   const [skipApple, setSkipApple] = useState(false);
+  // A wrong password here is about this sheet, not the sign in page's buttons (beta round 4).
+  const [wrongPassword, setWrongPassword] = useState(false);
   const [busy, run] = useAction();
   const methods = signInMethods();
   useEffect(() => { if (!isNative && methods.includes('apple.com')) prepareAppleWeb().catch(() => {}); }, []);
@@ -140,8 +145,19 @@ function DeleteAccount({ onClose }) {
     return () => { alive = false; };
   }, []);
 
-  const fail = (err) => setError((err && err.userMessage) || friendlyError(err) || 'That didn\'t work. Please try again.');
-  const confirmPassword = () => run(async () => { setError(''); await confirmWithPassword(password); setFresh(true); }, fail);
+  const fail = (err) => { setWrongPassword(false); setError((err && err.userMessage) || friendlyError(err) || 'That didn\'t work. Please try again.'); };
+  const confirmPassword = () => run(async () => { setError(''); await confirmWithPassword(password); setFresh(true); setWrongPassword(false); }, (err) => {
+    const text = passwordConfirmError(err);
+    if (text) { setWrongPassword(true); setError(text); return; }
+    fail(err);
+  });
+  const emailReset = () => run(async () => {
+    const mail = user.value && user.value.email;
+    if (!mail) return;
+    await resetPassword(mail);
+    setError('');
+    toast(`We've emailed a link to ${mail}. Choose a new password, then sign in with it and come back here.`, { duration: 9000 });
+  }, fail);
   const confirmProvider = (id) => run(async () => {
     setError('');
     if (await confirmWithProvider(id) === false) return; // closed Apple's window
@@ -154,7 +170,13 @@ function DeleteAccount({ onClose }) {
   });
   const go = () => run(async () => {
     setError('');
-    await deleteAccount(plan, setStep, { skipApple });
+    // Worked out again now, not when the sheet opened: my other device may have deleted or left
+    // a group since, or someone may have joined one (beta round 5).
+    setStep('Checking your groups');
+    const now = await deletionPlan();
+    setPlan(now);
+    if (now.some((p) => p.action === 'blocked')) { setStep(''); return; }
+    await deleteAccount(now, setStep, { skipApple });
   }, (err) => {
     setStep('');
     if (err && err.code === 'gt/almost') { toast(err.userMessage, { duration: 9000 }); return; }
@@ -163,6 +185,13 @@ function DeleteAccount({ onClose }) {
     fail(err);
   });
 
+  // Close this sheet, then open the group once the sheet's own Back step is done, or that step
+  // lands afterwards and brings the person straight back here (beta round 4).
+  const openGroup = (e, calId) => {
+    e.preventDefault();
+    onClose();
+    afterSheetClosed(() => navigate(`/c/${calId}`));
+  };
   const blocked = plan ? plan.filter((p) => p.action === 'blocked') : [];
   const solo = plan ? plan.filter((p) => p.action === 'delete') : [];
   const handover = plan ? plan.filter((p) => p.action === 'handover') : [];
@@ -176,7 +205,7 @@ function DeleteAccount({ onClose }) {
             <p class="notice bad" role="alert"><strong>One thing first.</strong> You're the only admin of {blocked.length === 1 ? 'this group' : 'these groups'}. Make someone else an admin, or delete {blocked.length === 1 ? 'it' : 'them'}, then come back.</p>
             <ul class="list">
               {blocked.map((b) => (
-                <li key={b.calId}><a class="list-item" href={`/c/${b.calId}`} onClick={onClose}><Icon name="calendar" /><span class="grow label">{b.name}</span><Icon name="chevR" class="chev" /></a></li>
+                <li key={b.calId}><a class="list-item" href={`/c/${b.calId}`} onClick={(e) => openGroup(e, b.calId)}><Icon name="calendar" /><span class="grow label">{b.name}</span><Icon name="chevR" class="chev" /></a></li>
               ))}
             </ul>
             <p class="small muted">To make someone an admin: open the group, tap People, tap their name, then "Make admin".</p>
@@ -199,13 +228,22 @@ function DeleteAccount({ onClose }) {
                   <div class="field">
                     <label for="del-pw">Your password</label>
                     <div class="row">
-                      <input id="del-pw" class="input" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)} />
+                      <input id="del-pw" class="input" type="password" autoComplete="current-password" value={password} onInput={(e) => setPassword(e.currentTarget.value)}
+                        aria-invalid={wrongPassword ? 'true' : undefined} aria-describedby={wrongPassword ? 'del-pw-error' : undefined} />
                       <button class="btn primary" disabled={busy || !password} onClick={confirmPassword}>Confirm</button>
                     </div>
+                    {wrongPassword && error && <p class="error-text" id="del-pw-error" role="alert">{error}</p>}
+                    {wrongPassword && user.value && user.value.email && (
+                      <button class="link-btn small" style={{ alignSelf: 'flex-start' }} disabled={busy} onClick={emailReset}>Forgot it? We'll email you a reset link</button>
+                    )}
                   </div>
                 )}
-                {methods.includes('apple.com') && <button class="btn apple block" disabled={busy} onClick={() => confirmProvider('apple.com')}><AppleLogo /> Confirm with Apple</button>}
+                {methods.includes('apple.com') && appleOffered(nativePlatform) && <button class="btn apple block" disabled={busy} onClick={() => confirmProvider('apple.com')}><AppleLogo /> Confirm with Apple</button>}
                 {methods.includes('google.com') && <button class="btn google block" disabled={busy} onClick={() => confirmProvider('google.com')}><GoogleLogo /> Confirm with Google</button>}
+                {/* Only Apple, in the Android app: there's no way to confirm here, so it says where there is. */}
+                {!appleOffered(nativePlatform) && !methods.includes('password') && !methods.includes('google.com') && (
+                  <p class="small">Apple can't confirm it's you in the Android app. Please delete your account on the website instead: sign in at <a href={`${publicOrigin()}/settings`} target="_blank" rel="noopener noreferrer">{publicOrigin().replace(/^https:\/\//, '')}</a> with Apple, then go to Settings.</p>
+                )}
               </div>
             )}
             {fresh && appleNeeded && !skipApple && (
@@ -221,11 +259,14 @@ function DeleteAccount({ onClose }) {
                 )}
               </div>
             )}
+            {deleteWithoutApple(nativePlatform, methods) && (
+              <p class="small muted">Apple is linked to your account. Afterwards, to remove The Get Together from your Apple ID too, go to <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a>, then Sign-In and Security, then Sign in with Apple.</p>
+            )}
             {step && <p class="row" role="status"><Spinner /> {step}…</p>}
             <button class="btn danger block" disabled={busy || !fresh || (appleNeeded && !skipApple)} onClick={go}><Icon name="trash" size={18} /> Delete my account for good</button>
           </>
         )}
-        {error && <p class="error-text" role="alert">{error}</p>}
+        {error && !wrongPassword && <p class="error-text" role="alert">{error}</p>}
       </div>
     </Sheet>
   );

@@ -5,10 +5,10 @@ import { answeredForAll } from './scoring.js';
 /** "has" for one, "have" for any other number: "1 of 2 has added dates". */
 export const hasHave = (n) => (n === 1 ? 'has' : 'have');
 
-/** The Dates tab's line: "All 4 have added dates", "1 of 2 has added dates", or just me. */
+/** The Dates tab's line: "All 4 have added dates", "Both have added dates", "1 of 2 has added dates", or just me. */
 export function addedDatesLine(total, added) {
   if (total === 1) return added ? 'You\'ve added your dates' : 'You haven\'t added dates yet';
-  if (added >= total) return `All ${total} have added dates`;
+  if (added >= total) return total === 2 ? 'Both have added dates' : `All ${total} have added dates`;
   if (added === 0) return 'Nobody has added dates yet';
   return `${added} of ${total} ${hasHave(added)} added dates`;
 }
@@ -23,7 +23,7 @@ export const topTitle = (n) => (n === 5 ? 'Top 5 best dates' : n === 1 ? 'Best d
 export function basedOnLine(scores, total) {
   const n = answeredForAll(scores);
   if (total === 1) return n ? 'Based on your dates' : 'You haven\'t added dates for these days yet';
-  if (n >= total) return `Based on all ${total} people`;
+  if (n >= total) return total === 2 ? 'Based on both of you' : `Based on all ${total} people`;
   if (n === 0) return 'Nobody has added dates for all of these days yet';
   const k = total - n;
   return `Based on ${n} of ${total} people · ${k} ${k === 1 ? 'hasn\'t' : 'haven\'t'} added dates for these days`;

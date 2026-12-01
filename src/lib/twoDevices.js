@@ -126,3 +126,17 @@ export function partyChangeText(why, kind, live) {
   if (live.status === 'confirmed') return kind === 'confirm' ? 'Someone has just confirmed this party, so it\'s already on.' : `This party has just been confirmed. ${look}`;
   return kind === 'reopen' ? 'This party has just gone back to voting already.' : `This party has just gone back to voting. ${look}`;
 }
+
+/**
+ * Why a vote was refused, in plain words (beta round 5), or null if it isn't one of these:
+ * the party was called off, moved after the vote was cast (shown.date), or voting closed
+ * before the vote reached the group. live is the party now (null if gone); now is in ms.
+ */
+export function voteRefusalText(shown, live, now) {
+  const why = partyChange({ date: shown && shown.date }, live);
+  if (why === 'gone') return 'This party has been called off.';
+  if (why === 'moved') return `This party moved to ${fmtDay(live.date, { weekday: 'long', month: 'long' })}. Please answer again.`;
+  const deadline = live && live.voteDeadline && live.voteDeadline.toMillis ? live.voteDeadline.toMillis() : null;
+  if (live && live.status !== 'confirmed' && deadline != null && deadline <= now) return 'Your vote didn\'t reach the group before voting closed.';
+  return null;
+}

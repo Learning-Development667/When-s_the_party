@@ -15,10 +15,13 @@ import { myInvites, acceptInvite, declineInvite } from '../store/directInvites.j
 import { collection, doc, getCountFromServer, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { hasAnyDates } from '../lib/scoring.js';
-import { needsMyVote, nextPartyFor, openForVotes } from '../lib/parties.js';
+import { nextPartyFor, openForVotes, votesWaiting } from '../lib/parties.js';
 import { useUkToday } from '../lib/useToday.js';
 import { isMine, orderGroups, startSteps } from '../lib/homeGroups.js';
 import { QUEUED, savedText } from '../lib/settle.js';
+import { inviteSender } from '../lib/inviteCheck.js';
+import { hiddenParty, hiddenUids, partyTitle } from '../lib/hiddenList.js';
+import { nextPartyLabel } from '../lib/srLabels.js';
 
 function Countdown({ next }) {
   const [, tick] = useState(0);
@@ -27,11 +30,17 @@ function Countdown({ next }) {
   if (!next) return null;
   const { party, cal, start } = next;
   const c = countdownParts(start);
+  const title = partyTitle(party, hiddenUids.value);
+  const day = fmtDay(party.date, { weekday: 'long', month: 'long' });
+  const time = party.time ? `${fmtTime(party.time)}${phoneOffUkTime(start) ? ' UK time' : ''}` : '';
+  // Its name carries the group, date and time too, not just the title (beta round 5).
+  const label = nextPartyLabel({ group: cal.data.name, title, day, time, when: ukRelativeDay(party.date, ukTodayYmd()), now: c.done });
   return (
-    <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={`Next party: ${party.title}, ${ukRelativeDay(party.date, ukTodayYmd())}`}>
+    <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={label}>
       <span class="kicker">Next party · {cal.data.name}</span>
-      <h2>{party.title}</h2>
-      <span>{fmtDay(party.date, { weekday: 'long', month: 'long' })}{party.time ? ` at ${fmtTime(party.time)}${phoneOffUkTime(start) ? ' UK time' : ''}` : ''}</span>
+      {/* From someone I've hidden: folded away (beta round 5). */}
+      <h2>{title}</h2>
+      <span>{day}{time ? ` at ${time}` : ''}</span>
       {c.done ? <strong>It's party time!</strong> : (
         <div class="count-units" aria-hidden="true">
           <div class="count-unit"><b>{c.days}</b><span>{c.days === 1 ? 'day' : 'days'}</span></div>
@@ -182,13 +191,22 @@ const COUNTS_KEY = 'gt.memberCounts';
  * How many people are in each of my groups: { ready, counts }. Remembered on this
  * device, so Home opens in the right order straight away and then checks.
  */
-function useMemberCounts(list) {
+function useMemberCounts(list, { me, homeCalId }) {
   const ids = list.map((c) => c.id).join(',');
   const [state, setState] = useState(() => {
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(COUNTS_KEY) || '{}') || {}; } catch { saved = {}; }
     return { ready: list.length > 0 && list.every((c) => typeof saved[c.id] === 'number'), counts: saved };
   });
+  const keep = (counts) => { try { localStorage.setItem(COUNTS_KEY, JSON.stringify(counts)); } catch { /* ignore */ } };
+  // Counted again whenever the app comes back to the front, so a friend who joined while the
+  // phone was in a pocket shows straight away (beta round 5).
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') setRound((n) => n + 1); };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, []);
   useEffect(() => {
     let gone = false;
     Promise.all(list.map((c) => getCountFromServer(collection(db, 'calendars', c.id, 'members'))
@@ -196,11 +214,28 @@ function useMemberCounts(list) {
       .then((rows) => {
         if (gone) return;
         const counts = Object.fromEntries(rows);
-        try { localStorage.setItem(COUNTS_KEY, JSON.stringify(counts)); } catch { /* ignore */ }
+        keep(counts);
         setState({ ready: true, counts });
       });
     return () => { gone = true; };
-  }, [ids]);
+  }, [ids, round]);
+  // My own groups that are still just me are watched live while Home is open (a group of one is
+  // a tiny read), so "Invite your group" ticks itself off the moment a friend joins, without
+  // leaving Home (beta round 5). A group stops being watched once someone else is in it.
+  const solo = list.filter((c) => isMine(c, { me, homeCalId }) && state.ready && (state.counts[c.id] || 0) <= 1).map((c) => c.id).join(',');
+  useEffect(() => {
+    if (!solo) return undefined;
+    const stops = solo.split(',').map((id) => onSnapshot(collection(db, 'calendars', id, 'members'), (snap) => {
+      if (snap.metadata.fromCache) return;
+      setState((was) => {
+        if (was.counts[id] === snap.size) return was;
+        const counts = { ...was.counts, [id]: snap.size };
+        keep(counts);
+        return { ...was, counts };
+      });
+    }, () => { /* left the group, or no signal: the count above stands */ }));
+    return () => stops.forEach((stop) => stop());
+  }, [solo]);
   return state;
 }
 
@@ -216,14 +251,16 @@ function WhatsNext({ homeCal, list, today, counts, countsReady }) {
   // The group that matters most: the one with the most people in it (my own if it's a tie).
   const busiest = list.reduce((best, c) => ((counts[c.id] || 0) > (counts[best && best.id] || 0) ? c : best), homeCal || list[0]);
   const parties = list.flatMap((c) => (c.parties || []).map((party) => ({ party, cal: c })));
-  const toVote = parties.find(({ party }) => needsMyVote(party, me, today));
+  // The vote that closes soonest, not whichever group comes first (beta round 4).
+  const waiting = votesWaiting(parties, me, today);
+  const toVote = waiting[0];
   const steps = startSteps(list, { me, homeCalId, counts, hasDates: dates, hasParty: parties.some(({ party }) => party.date >= today) });
   const next = steps.find((s) => !s.done);
   if (!toVote && !next) return null;
 
   let title; let text; let action; let go;
   if (toVote) {
-    title = `Vote on ${toVote.party.title}`; text = `${fmtDay(toVote.party.date, { weekday: 'long', month: 'long' })}, in ${toVote.cal.data ? toVote.cal.data.name : 'your group'}. Can you make it?`;
+    title = hiddenParty(toVote.party, hiddenUids.value) ? 'Vote on a party' : `Vote on ${toVote.party.title}`; text = `${fmtDay(toVote.party.date, { weekday: 'long', month: 'long' })}, in ${toVote.cal.data ? toVote.cal.data.name : 'your group'}. Can you make it?${waiting.length > 1 ? ` (${waiting.length - 1} more vote${waiting.length > 2 ? 's' : ''} waiting after this.)` : ''}`;
     action = 'Vote now'; go = () => navigate(`/c/${toVote.cal.id}/party/${toVote.party.id}`);
   } else if (next.key === 'dates') {
     title = 'Add your dates'; text = 'Mark the days you can\'t do. It takes a minute, and every group you\'re in uses it.';
@@ -268,7 +305,7 @@ export function Home() {
   const ids = myCalendarIds();
   const all = calendars.value;
   const list = ids.map((id) => all[id]).filter((c) => c && c.status !== 'gone');
-  const { ready: countsReady, counts } = useMemberCounts(list);
+  const { ready: countsReady, counts } = useMemberCounts(list, { me, homeCalId: p.homeCalId });
   const mine = list.filter((c) => isMine(c, { me, homeCalId: p.homeCalId }));
   // Mine first (my own Get Together at the top), then the ones I've been invited to,
   // then any of mine that are still just me (so a friend who joined sees that group first).
@@ -342,17 +379,23 @@ function Invitations() {
   const no = (inv) => run(async () => { await declineInvite(inv); toast('Invite declined.'); });
   return (
     <section class="invitations" aria-label="Invitations">
-      {list.map((inv) => (
-        <div key={inv.id} class="invitation" role="group" aria-label={`Invite from ${inv.fromName} to ${inv.calName}`}>
+      {list.map((inv) => {
+        // Who sent it, as they appear in a group I'm already in with them, never just the name
+        // they put on the invite (beta round 4).
+        const from = inviteSender(inv, inv.known);
+        return (
+        <div key={inv.id} class="invitation" role="group" aria-label={`Invite to ${inv.calName}`}>
           {/* The group's real name and who started it, from its own invite (what Join joins). */}
-          <p>{inv.fromName} invited you to join<strong>{inv.calName}</strong>
-            {inv.ownerName && <span class="invitation-owner">Started by {inv.ownerName}</span>}</p>
+          <p>{from.who} invited you to join<strong>{inv.calName}</strong>
+            {inv.ownerName && <span class="invitation-owner">Started by {inv.ownerName}</span>}
+            {from.note && <span class="invitation-owner">{from.note}</span>}</p>
           <div class="row">
             <button class="btn join grow" disabled={busy} onClick={() => join(inv)}><Icon name="party" size={18} /> Join</button>
             <button class="btn no" disabled={busy} onClick={() => no(inv)}>No thanks</button>
           </div>
         </div>
-      ))}
+        );
+      })}
     </section>
   );
 }

@@ -24,7 +24,16 @@ export function Join({ token, onDone }) {
     previewInvite(token)
       .then((data) => {
         if (!alive) return;
-        if (data && myCalendarIds().includes(data.calId)) { onDone(); navigate(afterJoin.take(data.calId) || `/c/${data.calId}`, { replace: true }); return; }
+        if (data && myCalendarIds().includes(data.calId)) {
+          // Already in it. On a shared iPad the link could be someone else's tap, so say whose
+          // account this is, with a way to switch (beta round 4). A toast, not a whole page,
+          // as it's usually someone opening their own link again.
+          const partyPath = afterJoin.peek(data.calId);
+          onDone();
+          navigate(afterJoin.take(data.calId) || `/c/${data.calId}`, { replace: true });
+          signedInAs({ token, invite: data, hints: inviteHints(token), partyPath });
+          return;
+        }
         setInvite(data);
       })
       .catch(() => { if (alive) setInvite('error'); });
@@ -45,17 +54,9 @@ export function Join({ token, onDone }) {
   const hints = inviteHints(token);
   const p = profile.value || {};
   // A shared phone or iPad: say whose account this is, and offer to switch before joining.
-  const switchAccount = async () => {
-    const who = firstName(p.displayName) || 'this account';
-    const unsent = unsentChanges(); // checked while the question is open (beta round 3)
-    const ok = await confirmDialog({
-      title: 'Use a different account?', confirmLabel: 'Sign out and switch',
-      body: `This signs ${who} out on this device. Then sign in or create your own free account, and this invite opens again.`,
-    });
-    if (!ok || !(await okToSignOut(unsent))) return;
-    const group = (invite && invite.calName) || hints.group;
-    const to = switchAccountPath(token, { group, by: hints.by, party: hints.party, partyPath: invite && invite.calId ? afterJoin.peek(invite.calId) : '' });
-    run(() => signOut({ to }));
+  const switchAccount = () => {
+    const partyPath = invite && invite.calId ? afterJoin.peek(invite.calId) : '';
+    return askToSwitch({ token, invite, hints, partyPath }, (to) => run(() => signOut({ to })));
   };
 
   return (
@@ -80,9 +81,13 @@ export function Join({ token, onDone }) {
               <div class="art" aria-hidden="true"><Icon name="party" size={44} /></div>
               <span class="tag purple">You're invited</span>
               <h1>{invite.calName}</h1>
-              <p>{hints.by ? `${hints.by} invited you. ` : invite.ownerName ? `${invite.ownerName} started this group. ` : ''}{hints.party
-                ? `Join to see "${hints.party}" and say if you're going.`
+              {/* Who started the group is checked (it's from the group's own invite). Anything else a
+                  link carries is only what whoever shared it typed, so it's never shown as a fact,
+                  and a party's name waits until the party itself can be read (beta round 4). */}
+              <p>{invite.ownerName ? `${invite.ownerName} started this group. ` : ''}{hints.party
+                ? 'Join to see the party and say if you\'re going.'
                 : 'Join to share when you\'re free and help pick the date.'}</p>
+              {hints.by && <p class="small muted">The link says {hints.by} sent it.</p>}
             </div>
             <p class="notice small" style={{ textAlign: 'left' }}>
               Members will see your name, photo, birthday (day and month) and which days you're busy. They never see why.
@@ -100,4 +105,29 @@ export function Join({ token, onDone }) {
       </main>
     </div>
   );
+}
+
+/**
+ * "Use a different account?": signs this account out (after checking nothing is still to send)
+ * and opens the invite again on the sign in page. leave(to) does the signing out.
+ */
+async function askToSwitch({ token, invite, hints, partyPath }, leave = (to) => signOut({ to })) {
+  const p = profile.value || {};
+  const who = firstName(p.displayName) || 'this account';
+  const unsent = unsentChanges(); // checked while the question is open (beta round 3)
+  const ok = await confirmDialog({
+    title: 'Use a different account?', confirmLabel: 'Sign out and switch',
+    body: `This signs ${who} out on this device. Then sign in or create your own free account, and this invite opens again.`,
+  });
+  if (!ok || !(await okToSignOut(unsent))) return;
+  const group = (invite && invite.calName) || hints.group;
+  const to = switchAccountPath(token, { group, by: hints.by, party: hints.party, partyPath: partyPath || '' });
+  await leave(to);
+}
+
+/** An invite opened by someone already in the group: whose account this is, and "Not you?". */
+function signedInAs(ctx) {
+  const name = firstName((profile.value || {}).displayName);
+  if (!name) return;
+  toast(`You're signed in as ${name}.`, { duration: 8000, action: { label: 'Not you?', run: () => { askToSwitch(ctx).catch(() => {}); } } });
 }

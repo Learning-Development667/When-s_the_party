@@ -4,6 +4,7 @@ import { Avatar, Empty, Busy } from '../ui/kit.jsx';
 import { InviteSheet } from '../ui/invite.jsx';
 import { user } from '../store/session.js';
 import { calendars, goneName, goneWhy, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
+import { goneWording } from '../lib/groupGone.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate, back, route } from '../router.js';
 import { afterJoin, pendingPath } from '../lib/pending.js';
@@ -130,14 +131,13 @@ export function NotInGroup({ calId, party = false }) {
   const home = () => navigate('/', { replace: true });
   if (joinPath) return <div class="screen"><Busy label="Checking your invite" /></div>;
   if (name) {
-    const deleted = goneWhy(calId) === 'deleted';
+    // Deleted, left on my other device, or removed: each says what happened (beta round 5).
+    const words = goneWording(goneWhy(calId), name);
     return (
       <div class="screen"><main class="page" id="main">
-        <Empty icon="lock" title={deleted ? `${name} was deleted` : `You're no longer in ${name}`}
+        <Empty icon="lock" title={words.title}
           action={<button class="btn primary" onClick={home}>Back to home</button>}>
-          {deleted
-            ? 'Its owner deleted the group, so it has gone for everyone, along with its dates and parties.'
-            : 'An admin removed you, or the group was deleted. If that\'s a mistake, ask them for a new invite link.'}
+          {words.body}
         </Empty>
       </main></div>
     );

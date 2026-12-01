@@ -4,14 +4,14 @@ import { Avatar, Busy, Empty, TopBar, toast, closeDialog, confirmDialog, useActi
 import { profile, user } from '../store/session.js';
 import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { castVote, confirmParty, deleteParty, reopenParty } from '../store/partyOps.js';
-import { focusWhenReady } from '../lib/focusLater.js';
+import { focusEl, focusWhenReady } from '../lib/focusLater.js';
 import { placeLink } from '../lib/a11yText.js';
 import { NominateSheet, voteCounts } from './PartiesTab.jsx';
 import { NotInGroup } from './Calendar.jsx';
-import { canVoteNow, votingOpen } from '../lib/parties.js';
+import { canVoteNow, isTidyUp, missingParty, votingOpen } from '../lib/parties.js';
 import { useUkToday } from '../lib/useToday.js';
 import { deadlineWords, fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, ukRelativeDay, ukTodayYmd } from '../lib/dates.js';
-import { scoreDay, dayLabel, countParts, peopleLine, withOwnParties } from '../lib/scoring.js';
+import { scoreDay, dayLabel, countParts, halfDayRule, peopleLine, whenOfTime, withOwnParties } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
@@ -19,8 +19,11 @@ import { navigate } from '../router.js';
 import { addPhoneEvent, isNative, publicOrigin } from '../native.js';
 import { googleCalendarUrl, partyRemindText, partyShareText, partyUrl, phoneEvent } from '../lib/partyLinks.js';
 import { RemindLink } from '../ui/remind.jsx';
+import { FeedbackSheet } from '../ui/feedback.jsx';
+import { HIDDEN_PARTY_TITLE, hiddenParty, hiddenUids } from '../lib/hiddenList.js';
 import { QUEUED, savedText } from '../lib/settle.js';
 import { partyChange, partyChangeText } from '../lib/twoDevices.js';
+import { voteSavedText } from '../lib/srLabels.js';
 
 const VOTES = [['going', 'Going', 'check'], ['maybe', 'Maybe', 'help'], ['cant', 'Can\'t', 'x']];
 const celebratedKey = (id) => `gt.celebrated.${id}`;
@@ -68,6 +71,11 @@ export function PartyScreen({ calId, partyId }) {
   const today = useUkToday();
   const detail = useCalendarDetail(calId);
   const [editing, setEditing] = useState(false);
+  // Report this party, and showing a party from someone I've hidden anyway (beta round 5).
+  const [reporting, setReporting] = useState(false);
+  const [unfolded, setUnfolded] = useState(false);
+  // Said to a screen reader once a vote has gone in (beta round 5).
+  const [voteNote, setVoteNote] = useState('');
   const [busy, run] = useAction();
   const parties = detail.parties.value;
   const members = detail.members.value || [];
@@ -118,13 +126,44 @@ export function PartyScreen({ calId, partyId }) {
   const score = useMemo(
     // The replies to this party are what count on its own day here (see withOwnParties), so
     // someone Going is never also counted busy because of it, and someone who said Can't is
-    // never counted free right under their reply (beta round 3).
-    () => (party && availability && members.length ? scoreDay(members, withOwnParties(availability, [party], { cantIsBusy: true }), party.date) : null),
+    // never counted free right under their reply (beta round 3). Half days go by the party's
+    // time: at a 7pm party someone PM free is free, not half there (beta round 4).
+    () => (party && availability && members.length
+      ? scoreDay(members, withOwnParties(availability, [party], { cantIsBusy: true }), party.date, { when: whenOfTime(party.time) }) : null),
     [party, availability, members],
   );
+  // Said under the summary only when someone's half day counted differently because of the time.
+  const halfNote = score && [...score.free, ...score.maybe, ...score.busy].some((e) => e.status === 'a' || e.status === 'e')
+    ? halfDayRule(whenOfTime(party && party.time)) : '';
+
+  // A party missing from a list that only came from the phone's own copy may just be too new
+  // for it (a link to a brand-new party on poor signal): never "called off" until the server
+  // says so (beta round 5). After 8 seconds, or with no signal, it says why it can't open yet.
+  const missing = parties !== null && !party;
+  const [online, setOnline] = useState(() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+  const [waitedLong, setWaitedLong] = useState(false);
+  useEffect(() => {
+    if (!missing) return undefined;
+    const on = () => setOnline(navigator.onLine !== false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', on);
+    const t = setTimeout(() => setWaitedLong(true), 8000);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', on); clearTimeout(t); };
+  }, [missing]);
 
   if (!myCalendarIds().includes(calId) || (entry && entry.status === 'gone')) return <NotInGroup calId={calId} party />;
   if (parties === null || !entry || !entry.data) return <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><Busy /></div>;
+  const why = party ? '' : missingParty({ synced: detail.partiesSynced.value, seen: detail.seenParties.has(partyId), online, waitedLong });
+  if (why === 'loading') return <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><Busy /></div>;
+  if (why === 'not-here') {
+    return (
+      <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><main id="main" class="page">
+        <Empty icon="party" title="This party isn't on your phone yet" action={<button class="btn primary" onClick={() => navigate(`/c/${calId}`, { replace: true })}>Back to the group</button>}>
+          {online ? 'It\'s taking a while to load. It will open by itself once your signal picks up.' : 'It will open by itself when you\'re back online.'}
+        </Empty>
+      </main></div>
+    );
+  }
   if (!party) {
     return (
       <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><main id="main" class="page">
@@ -161,7 +200,18 @@ export function PartyScreen({ calId, partyId }) {
 
   const vote = (value) => run(async () => {
     haptic(12);
-    await castVote(calId, partyId, myVote === value ? null : value);
+    setVoteNote('');
+    const next = myVote === value ? null : value;
+    // For the date on screen: if the party has moved meanwhile, the vote is refused and the
+    // person is told, rather than it landing on the new date (beta round 5).
+    const saved = await castVote(calId, partyId, next, party.date, {
+      // Kept on the phone with no signal, and refused once the signal was back.
+      onLateRefusal: (why) => toast(why, { bad: true, duration: 9000 }),
+    });
+    setVoteNote(voteSavedText(next, saved));
+    // Withdrawn after voting closed: every button is now off, so focus goes to the card's heading
+    // rather than falling to the top of the page.
+    if (!canVote && !next) focusEl(document.getElementById('pd-vote'), { preventScroll: true });
   });
   const confirm = async () => {
     const live = await askAbout('confirm', {
@@ -183,8 +233,13 @@ export function PartyScreen({ calId, partyId }) {
     });
   };
   const remove = async () => {
-    const live = await askAbout('remove', { title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: `The party and everyone's votes will be deleted${confirmed ? ', and everyone in ' + cal.name + ' will be told it\'s off' : ''}. This can't be undone.` });
-    if (live) run(async () => { await deleteParty(calId, live); toast('Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
+    // A party whose day has gone is tidied away, not called off: different words, and nobody
+    // is told (beta rounds 4 and 5).
+    const tidy = isTidyUp(party, today);
+    const live = await askAbout('remove', tidy
+      ? { title: 'Remove this party?', danger: true, confirmLabel: 'Remove', body: 'It will be taken off everyone\'s Parties list. Nobody will be notified. This can\'t be undone.' }
+      : { title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: `The party and everyone's votes will be deleted${confirmed ? ', and everyone in ' + cal.name + ' will be told it\'s off' : ''}. This can't be undone.` });
+    if (live) run(async () => { await deleteParty(calId, live); toast(tidy ? 'Party removed.' : 'Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
   };
   const reopen = async () => {
     // Everyone was told it's on, so one stray tap shouldn't quietly un-confirm it.
@@ -198,6 +253,8 @@ export function PartyScreen({ calId, partyId }) {
 
   // A pasted map link shows as "Open map" rather than a web address too long for a phone (beta round 3).
   const placeUrl = placeLink(party.place);
+  // Suggested by someone I've hidden: its title, place and details are folded away until I ask.
+  const folded = hiddenParty(party, hiddenUids.value) && !unfolded;
 
   return (
     <div class="screen">
@@ -206,11 +263,11 @@ export function PartyScreen({ calId, partyId }) {
         <div class="stack lg">
           <section class={`party-hero${confirmed ? ' confirmed' : ''}`}>
             <span class="kicker">{past ? (confirmed ? 'It happened' : 'This one has passed') : confirmed ? 'It\'s on!' : open ? 'Up for a vote' : 'Voting closed'}</span>
-            <h1 id="party-title" tabIndex={-1}>{party.title}</h1>
+            <h1 id="party-title" tabIndex={-1}>{folded ? HIDDEN_PARTY_TITLE : party.title}</h1>
             <ul class="party-facts">
               <li><Icon name="calendar" size={18} /> <span>{fmtLong(party.date)}{!past ? ` (${ukRelativeDay(party.date, today)})` : ''}</span></li>
               {party.time && <li><Icon name="clock" size={18} /> <span>{fmtTime(party.time)}{phoneOffUkTime(londonMoment(party.date, party.time).getTime()) ? ' UK time' : ''}</span></li>}
-              {party.place && <li><Icon name="pin" size={18} /> {placeUrl
+              {party.place && !folded && <li><Icon name="pin" size={18} /> {placeUrl
                 ? <span><a class="place-link" href={placeUrl.href} target="_blank" rel="noopener noreferrer">{placeUrl.label}</a> <span class="place-host">({placeUrl.host})</span></span>
                 : <span>{party.place}</span>}</li>}
             </ul>
@@ -224,7 +281,11 @@ export function PartyScreen({ calId, partyId }) {
             </div>
           )}
 
-          {party.details && (
+          {folded && (
+            <p class="notice" role="note">You've hidden the person who suggested this party, so its title and details are folded away.{' '}
+              <button class="link-btn" onClick={() => setUnfolded(true)}>Show them</button></p>
+          )}
+          {party.details && !folded && (
             <section class="card" aria-labelledby="pd-details">
               <h2 class="rec-title" id="pd-details">The details</h2>
               <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{party.details}</p>
@@ -232,21 +293,31 @@ export function PartyScreen({ calId, partyId }) {
           )}
 
           <section class="card" aria-labelledby="pd-vote">
-            <h2 class="rec-title" id="pd-vote">Are you in?</h2>
+            {/* A party that has happened only shows who replied: nothing to answer any more (beta round 5). */}
+            <h2 class="rec-title" id="pd-vote">{past ? (confirmed ? 'Who was going' : 'Replies') : 'Are you in?'}</h2>
+            {!past && (
             <p class="small muted" style={{ marginBottom: '10px' }}>
-              {!deadline || confirmed || past ? '' : open
+              {!deadline || confirmed ? '' : open
                 // Abroad, the UK closing time and the phone's own come too (beta round 3).
                 ? `Voting closes ${deadlineWords(deadline, { ukToday: today })}.`
                 : `Voting closed on ${deadlineWords(deadline, { ukToday: today, withDay: false })}.`}
             </p>
+            )}
+            {!past && (
             <div class="vote-row" role="group" aria-label="Your vote">
               {VOTES.map(([id, label, icon]) => (
-                <button key={id} class={`vote-btn v-${id}`} aria-pressed={myVote === id} disabled={busy || (!canVote && myVote !== id)} onClick={() => vote(id)}>
+                // While a vote saves, the buttons say so with aria-disabled rather than disabled, so
+                // keyboard and switch focus stays on the button just pressed (beta round 5).
+                <button key={id} class={`vote-btn v-${id}`} aria-pressed={myVote === id} disabled={!canVote && myVote !== id}
+                  aria-disabled={busy ? 'true' : undefined} onClick={() => { if (!busy) vote(id); }}>
                   <Icon name={icon} size={20} /><span>{label}</span><b aria-label={`${counts[id].length} so far`}>{counts[id].length}</b>
                 </button>
               ))}
             </div>
-            {!canVote && !past && <p class="tiny muted" style={{ marginTop: '8px' }}>Voting has closed. You can still withdraw your vote by tapping it.</p>}
+            )}
+            {!past && <p class="sr-only" role="status">{voteNote}</p>}
+            {/* Only when there's a vote to withdraw (beta round 5). */}
+            {!canVote && !past && myVote && <p class="tiny muted" style={{ marginTop: '8px' }}>Voting has closed. You can still withdraw your vote by tapping it.</p>}
             <div class="who">
               {VOTES.map(([id, label]) => counts[id].length > 0 && (
                 <section key={id}>
@@ -258,7 +329,7 @@ export function PartyScreen({ calId, partyId }) {
               ))}
               {counts.none.length > 0 && (
                 <section>
-                  <h3>No reply yet <span class="count">{counts.none.length}</span></h3>
+                  <h3>{past ? 'Didn\'t reply' : 'No reply yet'} <span class="count">{counts.none.length}</span></h3>
                   <ul class="who-chips quiet">
                     {counts.none.map((m) => <li key={m.uid}><Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={28} /> {m.displayName}</li>)}
                   </ul>
@@ -278,7 +349,8 @@ export function PartyScreen({ calId, partyId }) {
               {/* The same count as the calendar: "2/3 +1?" when 1 hasn't added dates for this day. */}
               <span class="big" aria-hidden="true">{countParts(score).sure}<small>/{score.count}</small>{score.unanswered > 0 && <small class="waiting">+{score.unanswered}?</small>}</span>
               <span><strong style={{ display: 'block' }}>{dayLabel(score)} on this date</strong>
-                <span class="small">From everyone's dates and replies: {peopleLine(score)}</span></span>
+                <span class="small">From everyone's dates and replies: {peopleLine(score)}</span>
+                {halfNote && <span class="small" style={{ display: 'block' }}>{halfNote}</span>}</span>
             </p>
           )}
 
@@ -288,7 +360,9 @@ export function PartyScreen({ calId, partyId }) {
               <a class="btn whatsapp" style={{ gridColumn: '1 / -1' }} href={whatsapp} target="_blank" rel="noopener noreferrer"><WhatsAppLogo /> Share to WhatsApp</a>
             </div>
           )}
-          <p class="small muted">Suggested by {organiser ? organiser.displayName : 'someone who has left'}.</p>
+          <p class="small muted">Suggested by {organiser ? organiser.displayName : 'someone who has left'}.
+            {/* Report it privately (Apple's rule for apps where people share things, beta round 5). */}
+            {party.createdBy !== me && <>{' '}<button class="link-btn small" onClick={() => setReporting(true)}><Icon name="flag" size={14} /> Report this party</button></>}</p>
 
           {canManage && (
             <section class="stack" aria-label="Organiser tools">
@@ -303,6 +377,7 @@ export function PartyScreen({ calId, partyId }) {
         </div>
       </main>
       {editing && <NominateSheet calId={calId} detail={detail} party={party} onClose={() => setEditing(false)} />}
+      {reporting && <FeedbackSheet about={{ calId, partyId, uid: party.createdBy }} onClose={() => setReporting(false)} />}
     </div>
   );
 }

@@ -154,6 +154,11 @@
 .qr-wrap { display: inline-flex; padding: 12px; background: #fff; border-radius: 22px; box-shadow: var(--shadow-1); margin: 0 auto; }
 .qr { display: block; border-radius: 8px; max-width: 60vw; height: auto; }
 .invite-link { word-break: break-all; background: var(--surface-2); padding: 10px 12px; border-radius: var(--radius-sm); user-select: all; -webkit-user-select: all; }
+/* The invite sheet's buttons: WhatsApp across the top, Copy link and Share side by side below,
+   each going onto its own line when the text is very big (beta round 5). */
+.invite-actions { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.invite-actions-pair { display: flex; flex-wrap: wrap; gap: 10px; }
+.invite-actions-pair .btn { flex: 1 1 auto; }
 
 /* ---------- Calendar screen ---------- */
 .cal-hero { position: relative; min-height: 176px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; padding-top: var(--safe-t); background-size: cover; background-position: center; }

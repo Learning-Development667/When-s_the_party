@@ -1,9 +1,9 @@
 import { useEffect } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { route, navigate } from './router.js';
-import { authReady, user, profile } from './store/session.js';
+import { authReady, user, profile, profileChecking } from './store/session.js';
 import { applyTheme } from './store/profile.js';
-import { Toasts, Dialogs, Empty } from './ui/kit.jsx';
+import { Toasts, Dialogs, Empty, Busy } from './ui/kit.jsx';
 import { Login } from './screens/Login.jsx';
 import { ProfileSetup } from './screens/ProfileSetup.jsx';
 import { Home } from './screens/Home.jsx';
@@ -37,7 +37,7 @@ function Screen() {
     return <Login joining={joining} inviteToken={joining ? (r.name === 'join' ? r.params.token : pendingJoin.get()) : null}
       party={!joining && (r.name === 'party' || !!pendingPath.get())} />;
   }
-  if (profile.value === undefined) return null;
+  if (profile.value === undefined) return profileChecking.value ? <div class="screen"><Busy label="One moment" /></div> : null;
   if (profile.value === null || !profile.value.displayName) return <ProfileSetup />;
   // An invite opened before signing in is picked up again here.
   const waiting = pendingJoin.get();

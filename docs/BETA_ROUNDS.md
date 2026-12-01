@@ -8,8 +8,8 @@ Each round, six tester personas (from the pool in .claude/workflows/beta-test.js
 | 1 | 1 Dec 2026 | organiser, reluctant, shifts, parent, access, smallphone | 22 (31 raw, 6 dropped) | v1.12.62 |
 | 2 | 1 Dec 2026 | twophones, abroad, importer, admin, parties, privacy, plus shifts and parent again | 28 (35 raw, 7 dropped) | v1.12.65 |
 | 3 | 1 Dec 2026 | reviewer, copy, organiser, reluctant, access, smallphone, plus abroad and twophones again | 27 (39 raw, 9 dropped) | v1.12.67 |
-| 4 | 1 Dec 2026 | admin, parties, privacy, importer, shifts, parent, plus reluctant and abroad again | 24 (30 raw, 3 dropped) | fixed with round 5 |
-| 5 | 1 Dec 2026 | organiser, twophones, smallphone, access, copy, reviewer | 28 (30 raw, 2 dropped) | fixed with round 4 |
+| 4 | 1 Dec 2026 | admin, parties, privacy, importer, shifts, parent, plus reluctant and abroad again | 24 (30 raw, 3 dropped) | v1.12.70 |
+| 5 | 1 Dec 2026 | organiser, twophones, smallphone, access, copy, reviewer | 28 (30 raw, 2 dropped) | v1.12.70 |
 
 Round 1 headlines: days where people hadn't answered still showed as "Everyone free" in most places; best dates and months favoured months nobody had filled in; a party didn't make you busy elsewhere if you'd marked the day Free; joining as whoever is signed in on a shared phone; several offline moments with no message.
 

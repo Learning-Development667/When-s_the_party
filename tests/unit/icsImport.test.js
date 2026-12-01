@@ -22,7 +22,9 @@ describe('reading busy days from a calendar file', () => {
     ), WINDOW);
     expect(r.daytime).toEqual(['2027-03-02']);
     expect(r.afternoon).toEqual(['2027-03-04']);
-    expect(r.evening).toEqual(['2027-03-03', '2027-03-05']);
+    // Nothing before 1pm on either: the morning is left free (beta round 4).
+    expect(r.late).toEqual(['2027-03-03', '2027-03-05']);
+    expect(r.evening).toEqual([]);
   });
   it('an afternoon event is Maybe, not "free in the afternoon", and a reminder takes no day', () => {
     const r = busyDaysFromIcs(cal(
@@ -36,7 +38,7 @@ describe('reading busy days from a calendar file', () => {
       ['DTSTART:20270410T200000', 'DTEND:20270411T010000'],
       ['DTSTART:20270417T180000', 'DTEND:20270418T110000'],
     ), WINDOW);
-    expect(r.evening).toEqual(['2027-04-10', '2027-04-17']);
+    expect(r.late).toEqual(['2027-04-10', '2027-04-17']);
     expect(r.daytime).toEqual(['2027-04-18']);
   });
   it('all-day beats evening beats daytime on the same day', () => {
@@ -62,7 +64,7 @@ describe('reading busy days from a calendar file', () => {
     const r = busyDaysFromIcs(cal(
       ['SUMMARY:Football', 'DTSTART:20270105T190000', 'DTEND:20270105T210000', 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270121T235959Z', 'EXDATE:20270112T190000'],
     ), WINDOW);
-    expect(r.evening).toEqual(['2027-01-05', '2027-01-07', '2027-01-14', '2027-01-19', '2027-01-21']);
+    expect(r.late).toEqual(['2027-01-05', '2027-01-07', '2027-01-14', '2027-01-19', '2027-01-21']);
     expect(r.events).toBe(1);
   });
   it('repeats a set number of times, and every other week', () => {
@@ -87,12 +89,12 @@ describe('reading busy days from a calendar file', () => {
       ['DTSTART:20190107T180000', 'DTEND:20190107T200000', 'RRULE:FREQ=WEEKLY'],
     ), { from: '2027-01-01', to: '2027-01-14' });
     expect(r.allDay).toEqual(['2027-01-01', '2027-01-02']);
-    expect(r.evening).toEqual(['2027-01-04', '2027-01-11']);
+    expect(r.late).toEqual(['2027-01-04', '2027-01-11']);
   });
   it('copes with folded lines, durations and universal time', () => {
     const text = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:A very long title that has been fol\r\n ded across two lines\r\nDTSTART:2027091\r\n 5T190000\r\nDURATION:PT2H30M\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nDTSTART:20270916T120000Z\r\nDTEND:20270916T130000Z\r\nEND:VEVENT\r\nEND:VCALENDAR';
     const r = busyDaysFromIcs(text, WINDOW);
-    expect(r.evening).toEqual(['2027-09-15']);
+    expect(r.late).toEqual(['2027-09-15']);
     expect(r.daytime).toEqual(['2027-09-16']);
   });
   it('never carries any diary information: only dates come out', () => {
@@ -101,7 +103,7 @@ describe('reading busy days from a calendar file', () => {
     ), WINDOW);
     const everything = JSON.stringify(r) + JSON.stringify(statusesFromImport(r));
     for (const secret of ['Secret', 'hospital', 'Elsewhere', 'letter', 'Jones', 'example.com']) expect(everything).not.toContain(secret);
-    expect(Object.keys(r).sort()).toEqual(['afternoon', 'allDay', 'daytime', 'evening', 'events']);
+    expect(Object.keys(r).sort()).toEqual(['afternoon', 'allDay', 'allDayFree', 'daytime', 'evening', 'events', 'late']);
     expect(everything).toMatch(/^[\[\]{}",:a-zA-Z0-9-]*$/);
   });
   it('turns the lists into statuses, with each kind optional', () => {
@@ -113,7 +115,7 @@ describe('reading busy days from a calendar file', () => {
   it('recognises a calendar file and survives rubbish', () => {
     expect(looksLikeIcs('BEGIN:VCALENDAR\r\nVERSION:2.0')).toBe(true);
     expect(looksLikeIcs('<html>')).toBe(false);
-    expect(busyDaysFromIcs('not a calendar at all', WINDOW)).toEqual({ allDay: [], evening: [], afternoon: [], daytime: [], events: 0 });
+    expect(busyDaysFromIcs('not a calendar at all', WINDOW)).toEqual({ allDay: [], evening: [], late: [], afternoon: [], daytime: [], allDayFree: [], events: 0 });
     expect(busyDaysFromIcs(cal(['DTSTART:garbage'], ['RRULE:FREQ=WEEKLY']), WINDOW).events).toBe(0);
   });
 });
@@ -131,6 +133,56 @@ describe('sorting busy spans from the phone calendar', () => {
       { start: 'not a date', end: at(2027, 1, 1), allDay: false },
       { start: at(2027, 5, 2, 12), end: at(2027, 5, 2, 9), allDay: false },
     ], WINDOW);
-    expect(r).toEqual({ allDay: ['2027-07-10', '2027-07-11', '2027-07-12'], evening: ['2027-03-03', '2027-04-10'], afternoon: [], daytime: ['2027-03-02'], events: 4 });
+    expect(r).toEqual({ allDay: ['2027-07-10', '2027-07-11', '2027-07-12'], evening: [], late: ['2027-03-03', '2027-04-10'], afternoon: [], daytime: ['2027-03-02'], allDayFree: [], events: 4 });
+  });
+
+  // Beta round 4: late and night shifts leave the morning free.
+  it('a late shift, a twilight shift and the first night of a night shift come in as AM free', async () => {
+    const { busyDaysFromSpans } = await import('../../src/lib/icsImport.js');
+    const r = busyDaysFromSpans([
+      { start: at(2026, 12, 7, 14), end: at(2026, 12, 7, 22), allDay: false }, // late shift
+      { start: at(2026, 12, 8, 17), end: at(2026, 12, 8, 21), allDay: false }, // twilight shift
+      { start: at(2026, 12, 11, 19, 30), end: at(2026, 12, 12, 8), allDay: false }, // a single night
+      { start: at(2026, 12, 14, 13), end: at(2026, 12, 14, 18, 30), allDay: false }, // from 1pm exactly
+      { start: at(2026, 12, 15, 12, 30), end: at(2026, 12, 15, 21), allDay: false }, // lunchtime start: busy
+    ], { from: '2026-12-01', to: '2027-11-30' });
+    expect(r.late).toEqual(['2026-12-07', '2026-12-08', '2026-12-11', '2026-12-14']);
+    expect(r.evening).toEqual(['2026-12-15']);
+    expect(r.daytime).toEqual(['2026-12-12']); // the morning after, home by 8am: PM free
+    expect(statusesFromImport(r)).toEqual({
+      '2026-12-07': 'a', '2026-12-08': 'a', '2026-12-11': 'a', '2026-12-12': 'e', '2026-12-14': 'a', '2026-12-15': 'b',
+    });
+    expect(statusesFromImport(r, { late: false })).toEqual({ '2026-12-12': 'e', '2026-12-15': 'b' });
+  });
+  it('a run of night shifts keeps the middle days busy, and anything before 1pm makes a long day', async () => {
+    const { busyDaysFromSpans } = await import('../../src/lib/icsImport.js');
+    const r = busyDaysFromSpans([
+      { start: at(2026, 12, 11, 19, 30), end: at(2026, 12, 12, 8), allDay: false },
+      { start: at(2026, 12, 12, 19, 30), end: at(2026, 12, 13, 8), allDay: false },
+      { start: at(2026, 12, 20, 9), end: at(2026, 12, 20, 10), allDay: false }, // dentist in the morning
+      { start: at(2026, 12, 20, 14), end: at(2026, 12, 20, 22), allDay: false }, // then a late shift
+    ], { from: '2026-12-01', to: '2027-11-30' });
+    expect(statusesFromImport(r)).toEqual({ '2026-12-11': 'a', '2026-12-12': 'b', '2026-12-13': 'e', '2026-12-20': 'b' });
+  });
+
+  // Beta round 4: calendar apps often make all-day events free, trips included.
+  it('brings in all-day events shown as free, flagged, but never timed ones', async () => {
+    const { busyDaysFromSpans, daysFound } = await import('../../src/lib/icsImport.js');
+    const r = busyDaysFromSpans([
+      { start: at(2027, 7, 10), end: at(2027, 7, 13), allDay: true, free: true }, // a week in Spain, shown as free
+      { start: at(2027, 7, 12, 19), end: at(2027, 7, 12, 22), allDay: false }, // and a dinner while there
+      { start: at(2027, 7, 20), end: at(2027, 7, 21), allDay: true, free: true }, // bin day
+      { start: at(2027, 7, 21), end: at(2027, 7, 22), allDay: true }, // a busy all-day event
+      { start: at(2027, 7, 21), end: at(2027, 7, 22), allDay: true, free: true }, // and a free one the same day
+      { start: at(2027, 7, 25, 10), end: at(2027, 7, 25, 12), allDay: false, free: true }, // a timed free slot
+    ], WINDOW);
+    expect(r.allDayFree).toEqual(['2027-07-10', '2027-07-11', '2027-07-12', '2027-07-20']);
+    expect(r.allDay).toEqual(['2027-07-21']);
+    expect(r.late).toEqual(['2027-07-12']);
+    expect(r.daytime).toEqual([]);
+    expect(daysFound(r)).toBe(5);
+    expect(statusesFromImport(r)).toEqual({ '2027-07-10': 'b', '2027-07-11': 'b', '2027-07-12': 'b', '2027-07-20': 'b', '2027-07-21': 'b' });
+    // Switched off, the dinner still counts on its own.
+    expect(statusesFromImport(r, { allDayFree: false })).toEqual({ '2027-07-12': 'a', '2027-07-21': 'b' });
   });
 });

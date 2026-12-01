@@ -1,7 +1,7 @@
 // Beta round 2 (item 14): importing the phone calendar again keeps days in step.
 import { describe, it, expect } from 'vitest';
 import { applyBrush, setMarkingMode, statusOn } from '../../src/lib/scoring.js';
-import { clearDays, nextRecord, reimportPlan, stillImported } from '../../src/lib/reimport.js';
+import { clearDays, nextRecord, reimportPlan, saidNo, stillImported } from '../../src/lib/reimport.js';
 
 const TODAY = '2026-12-01';
 const LAST = '2027-11-30';
@@ -67,5 +67,34 @@ describe('importing again', () => {
     // A Free pattern day can take an import; a blank day in a filled-in month can't.
     const after = importAll(av, { '2026-12-12': 'b' });
     expect(nextRecord(av, { days: {} }, after, { added: { '2026-12-12': 'b' }, today: TODAY })).toEqual({});
+  });
+
+  // Beta round 4 (R4-9): a day is only "nothing on now" if nothing at all is on it.
+  it('never offers to clear or change a day just because its calendar or kind is switched off', () => {
+    const everything = { ...first, '2027-01-08': 'm' };
+    const switchedOff = { '2027-01-08': 'm' }; // the trip's calendar is off this time
+    const plan = reimportPlan(after1, record1, switchedOff, { ...window, everything });
+    expect(plan.clear).toEqual([]);
+    expect(plan.add).toEqual({ '2027-01-08': 'm' });
+    // An evening switched off makes a busy day look like a morning one: not a change.
+    const plan2 = reimportPlan(after1, record1, { ...first, '2026-12-11': 'e' }, { ...window, everything: first });
+    expect(plan2.add).toEqual({});
+  });
+  // Beta round 4 (R4-10): a no is remembered.
+  it('remembers days set back to Free by hand, and days unticked, as capitals', () => {
+    const handFree = applyBrush(after1, '2026-12-11', 'clear');
+    expect(saidNo(handFree, record1, TODAY)).toEqual({ '2026-12-11': 'b' });
+    expect(reimportPlan(handFree, record1, first, window).add).toEqual({});
+    const record = nextRecord(handFree, record1, handFree, { skipped: { '2027-02-01': 'e' }, everything: first, today: TODAY });
+    expect(record).toEqual({ '2026-12-11': 'B', '2026-12-17': 'b', '2026-12-18': 'b', '2026-12-19': 'b', '2027-02-01': 'E' });
+    // A capital is read back as that status, and only offered again for a different one.
+    expect(saidNo(handFree, { days: record }, TODAY)).toEqual({ '2026-12-11': 'b', '2027-02-01': 'e' });
+    expect(reimportPlan(handFree, { days: record }, { '2027-02-01': 'e' }, window).add).toEqual({});
+    expect(reimportPlan(handFree, { days: record }, { '2027-02-01': 'b' }, window).add).toEqual({ '2027-02-01': 'b' });
+    // Ticked and brought in this time: a small letter again.
+    const again = importAll(handFree, { '2027-02-01': 'b' });
+    expect(nextRecord(handFree, { days: record }, again, { added: { '2027-02-01': 'b' }, today: TODAY })['2027-02-01']).toBe('b');
+    // Past days are forgotten.
+    expect(saidNo(handFree, { days: record }, '2027-01-01')).toEqual({ '2027-02-01': 'e' });
   });
 });

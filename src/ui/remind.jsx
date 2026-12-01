@@ -2,8 +2,7 @@
 // to the people in a group who haven't added their dates yet. No server, nothing paid.
 import { Icon } from './icons.jsx';
 import { haptic } from '../lib/util.js';
-import { firstName } from '../lib/links.js';
-import { remindMessage, remindWho } from '../lib/remindText.js';
+import { remindMessage, remindWho, shortNames } from '../lib/remindText.js';
 import { publicOrigin } from '../native.js';
 
 // The words live in lib/remindText.js (tested there); these stay here for older imports.
@@ -30,10 +29,11 @@ export function RemindLink({ ids, members, me, calId, group, class: cls = 'link-
   const others = (ids || []).filter((id) => id !== me);
   if (!others.length || !calId) return null;
   const names = others.map((id) => (members.find((m) => m.uid === id) || {}).displayName).filter(Boolean);
-  const text = message ? message(names.map(firstName)) : remindMessage({ names, group, url: groupUrl(calId), month });
+  // Full names in: the wording keeps to first names unless two are the same (beta round 5).
+  const text = message ? message(names) : remindMessage({ names, group, url: groupUrl(calId), month });
   // It always says who it chases: "Remind Mia", "Remind Mia and Ravi", "Remind the 5" (beta round 3).
   const label = fixed || `Remind ${names.length ? remindWho(names) : 'them'}${long ? tail : ''}`;
-  const spoken = names.length > 2 ? `: ${names.map(firstName).join(', ')} ${what}` : '';
+  const spoken = names.length > 2 ? `: ${shortNames(names).join(', ')} ${what}` : '';
   return (
     <button type="button" class={cls} onClick={() => sendReminder(text)}
       aria-label={`${label}${spoken}. Opens sharing`}>

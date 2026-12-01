@@ -82,6 +82,7 @@ async function start() {
   import('./store/calendarOps.js').then((m) => { m.startPartyDays(); m.startCopyCheck(); });
   import('./store/overlays.js').then((m) => m.startOverlays());
   import('./store/directInvites.js').then((m) => m.startDirectInvites());
+  import('./store/hidden.js').then((m) => m.startHidden());
   render(<App />, root);
 
   // The loading screen stays until we know who is signed in (or 6 seconds at most).

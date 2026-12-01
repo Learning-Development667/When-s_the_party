@@ -64,7 +64,8 @@ async function readCalendar(from, to) {
   const spans = [];
   for (const row of (result && result.spans) || []) {
     const start = parseLocal(row.s); const end = parseLocal(row.e);
-    if (start && end) spans.push({ start, end, allDay: !!row.a, title: row.t || '', calId: row.k || '' });
+    // f: an all-day event the calendar shows as free (often a trip): brought in, flagged (beta round 4).
+    if (start && end) spans.push({ start, end, allDay: !!row.a, free: !!row.a && !!row.f, title: row.t || '', calId: row.k || '' });
   }
   return { spans, calendars: (cals && cals.calendars) || [] };
 }

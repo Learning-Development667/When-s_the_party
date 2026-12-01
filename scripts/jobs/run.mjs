@@ -20,6 +20,7 @@ import { withKnownF1 } from '../../src/lib/f1Known.js';
 import { autoFromParties, cleanAvailability, sameMap } from '../../src/lib/scoring.js';
 import { partyLayerChanges } from '../../src/lib/partyFold.js';
 import { partyNews, reminderWanted } from './partyNews.mjs';
+import { sweepGoneAccounts } from './goneAccounts.mjs';
 
 const DRY = process.env.DRY_RUN === '1';
 const VERBOSE = DRY && process.env.VERBOSE === '1';
@@ -314,7 +315,7 @@ async function partyCalledOff({ calId, partyId, by, title, date }) {
   // Still gone (not a party that only just got the same id back), asked by someone still in the group.
   if (!calSnap.exists || partySnap.exists || !bySnap.exists || calSnap.get('deleting') === true) return 0;
   const logRef = db.doc(`notifyLog/${calId}_${partyId}`);
-  const news = partyNews({ type: 'party_cancelled', party: null, log: (await logRef.get()).data() || {} });
+  const news = partyNews({ type: 'party_cancelled', party: null, log: (await logRef.get()).data() || {}, date, ukToday: msg.londonToday() });
   let sent = 0;
   if (news) {
     const { users } = await memberUsers(calId);
@@ -546,6 +547,11 @@ async function runWeekly() {
 // document has gone, and owner slots left by deleted accounts.
 async function runSweep() {
   let removed = 0;
+  // First, profiles (and groups run alone) saved for an account whose sign in has been deleted:
+  // a phone still signed in elsewhere could do that (beta round 5). Their memberships of other
+  // groups go below, as their users doc has gone.
+  const gone = await sweepGoneAccounts(db, getAuth());
+  removed += gone.accounts + gone.groups;
   const members = await db.collectionGroup('members').select('uid').get();
   const calIds = [...new Set(members.docs.map((d) => d.ref.parent.parent.id))];
   const calExists = {};

@@ -118,27 +118,45 @@ function expand(start, rule, windowEnd, skip) {
  * Sorts busy spans into days. Used by the calendar file reader and by the
  * store apps, which read spans straight from the phone's calendar.
  *   spans: [{ start: Date, end: Date, allDay: boolean }]
- * Returns { allDay: [...], evening: [...], afternoon: [...], daytime: [...], events }.
- * daytime means a morning thing (done by 1pm); afternoon means done by 6pm.
- * A day appears in one list only: all-day beats evening beats afternoon beats daytime.
- * A zero-length event (a reminder) never takes a day.
+ *   (free: true on an all-day event the calendar shows as free; see below)
+ * Returns { allDay, evening, late, afternoon, daytime, allDayFree, events } (lists of days).
+ * daytime means a morning thing (done by 1pm); afternoon means done by 6pm. A day running
+ * past 6pm is evening, or late when nothing on it starts before 1pm (a late shift, the first
+ * night of a night shift, a night out), which leaves the morning free (beta round 4). 1pm is
+ * the same line as everywhere else: a morning thing is done by 1pm, a daytime party starts before it.
+ * A day appears in one of those lists only: all-day beats evening beats late beats afternoon
+ * beats daytime. A zero-length event (a reminder) never takes a day.
+ * allDayFree lists the days only an all-day event shown as free covers fully (and no busy
+ * all-day event does). Calendar apps often make all-day events free, trips included, so the
+ * store apps bring them in flagged rather than dropping them (beta round 4). They can also be
+ * in evening, late, afternoon or daytime, so switching them off leaves the rest of the day as it was.
  */
 export function busyDaysFromSpans(spans, { from, to }) {
   const windowStart = new Date(+from.slice(0, 4), +from.slice(5, 7) - 1, +from.slice(8));
   const windowEnd = new Date(+to.slice(0, 4), +to.slice(5, 7) - 1, +to.slice(8), 23, 59);
   const kind = {}; // ymd -> 'all' | 'evening' | 'afternoon' | 'daytime'
   const rank = { all: 4, evening: 3, afternoon: 2, daytime: 1 };
-  const mark = (ymd, k) => { if (ymd >= from && ymd <= to && (!kind[ymd] || rank[k] > rank[kind[ymd]])) kind[ymd] = k; };
+  const first = {}; // ymd -> the hour the day's first timed thing starts (0 if it runs on from the day before)
+  const freeAll = {}; // ymd -> true: an all-day event shown as free covers it
+  const mark = (ymd, k, beginsH) => {
+    if (ymd < from || ymd > to) return;
+    if (!kind[ymd] || rank[k] > rank[kind[ymd]]) kind[ymd] = k;
+    if (beginsH !== undefined && !(first[ymd] <= beginsH)) first[ymd] = beginsH;
+  };
   let events = 0;
   for (const span of spans || []) {
     const s = span.start; const end = span.end;
     if (!(s instanceof Date) || !(end instanceof Date) || isNaN(s) || isNaN(end) || end < s) continue;
     if (end < windowStart || s > windowEnd) continue;
     if (!span.allDay && end.getTime() === s.getTime()) continue; // a reminder, not a plan
+    if (span.free && !span.allDay) continue; // a timed event shown as free never makes anyone busy
     events += 1;
     if (span.allDay) {
       const days = Math.max(1, Math.round((end - s) / 86400000));
-      for (let i = 0; i < Math.min(days, 400); i++) mark(addDays(toYmd(s), i), 'all');
+      for (let i = 0; i < Math.min(days, 400); i++) {
+        const ymd = addDays(toYmd(s), i);
+        if (span.free) { if (ymd >= from && ymd <= to) freeAll[ymd] = true; } else mark(ymd, 'all');
+      }
       continue;
     }
     for (let day = toYmd(s), n = 0; n < 400; day = addDays(day, 1), n++) {
@@ -150,12 +168,23 @@ export function busyDaysFromSpans(spans, { from, to }) {
       // Only the tail of a late night: doesn't take the day.
       if (n > 0 && endsH <= NIGHT_ENDS) break;
       if (beginsH === 0 && endsH === 24) mark(day, 'all');
-      else mark(day, endsH > EVENING_STARTS ? 'evening' : endsH > MORNING_ENDS ? 'afternoon' : 'daytime');
+      else mark(day, endsH > EVENING_STARTS ? 'evening' : endsH > MORNING_ENDS ? 'afternoon' : 'daytime', beginsH);
       if (end <= nextDay) break;
     }
   }
+  // Running past 6pm, but nothing on before 1pm: the morning is free.
+  for (const d of Object.keys(kind)) if (kind[d] === 'evening' && first[d] >= MORNING_ENDS) kind[d] = 'late';
   const list = (k) => Object.keys(kind).filter((d) => kind[d] === k).sort();
-  return { allDay: list('all'), evening: list('evening'), afternoon: list('afternoon'), daytime: list('daytime'), events };
+  return {
+    allDay: list('all'), evening: list('evening'), late: list('late'), afternoon: list('afternoon'), daytime: list('daytime'),
+    allDayFree: Object.keys(freeAll).filter((d) => kind[d] !== 'all').sort(), events,
+  };
+}
+
+/** How many different days have something on, whichever lists they're in. */
+export function daysFound(found) {
+  if (!found) return 0;
+  return new Set(['allDay', 'evening', 'late', 'afternoon', 'daytime', 'allDayFree'].flatMap((k) => found[k] || [])).size;
 }
 
 /**
@@ -197,15 +226,19 @@ export function busyDaysFromIcs(text, { from, to }) {
 }
 
 /**
- * Turns the lists into statuses: all-day and evening events are Busy, afternoon
- * ones are Maybe (only the evening is left), morning ones leave the afternoon and evening free.
+ * Turns the lists into statuses: all-day and evening events are Busy, late ones (nothing
+ * before 1pm) are AM free, afternoon ones are Maybe (only the evening is left), morning ones
+ * leave the afternoon and evening free. An all-day event shown as free makes its days Busy
+ * (whatever else is on them) unless allDayFree is switched off.
  */
-export function statusesFromImport(found, { allDay = true, evening = true, afternoon = true, daytime = true } = {}) {
+export function statusesFromImport(found, { allDay = true, allDayFree = true, evening = true, late = true, afternoon = true, daytime = true } = {}) {
   const out = {};
   if (daytime) for (const d of found.daytime) out[d] = 'e';
   if (afternoon) for (const d of found.afternoon || []) out[d] = 'm';
+  if (late) for (const d of found.late || []) out[d] = 'a';
   if (evening) for (const d of found.evening) out[d] = 'b';
   if (allDay) for (const d of found.allDay) out[d] = 'b';
+  if (allDayFree) for (const d of found.allDayFree || []) out[d] = 'b';
   return out;
 }
 

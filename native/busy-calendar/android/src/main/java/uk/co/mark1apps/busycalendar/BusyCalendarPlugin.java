@@ -27,7 +27,7 @@ import java.util.TimeZone;
  * Reads busy times from the phone's calendar.
  *
  * The query below names the only columns ever read: start, end, all-day,
- * availability, status, my own reply, the title and which calendar. The title
+ * availability ("show as free"), status, my own reply, the title and which calendar. The title
  * and calendar are only shown to the person on their own phone, so they can
  * check what a busy day is; the app never saves or uploads them. Locations,
  * descriptions and attendees are not in the list.
@@ -54,7 +54,8 @@ public class BusyCalendarPlugin extends Plugin {
         CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
         CalendarContract.Calendars.OWNER_ACCOUNT,
         CalendarContract.Calendars.ACCOUNT_NAME,
-        CalendarContract.Calendars.VISIBLE
+        CalendarContract.Calendars.VISIBLE,
+        CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL
     };
 
     /** The phone's calendars, so the person can choose which ones count. */
@@ -70,9 +71,13 @@ public class BusyCalendarPlugin extends Plugin {
                 String name = cursor.isNull(1) ? "" : cursor.getString(1);
                 String owner = cursor.isNull(2) ? "" : cursor.getString(2).toLowerCase(Locale.ROOT);
                 String lower = name.toLowerCase(Locale.ROOT);
+                // Public holidays calendars are read only. The person's own calendar called
+                // "Holidays" (their trips) can be changed, so it stays "own" and counts (beta round 4).
+                int access = cursor.isNull(5) ? CalendarContract.Calendars.CAL_ACCESS_OWNER : cursor.getInt(5);
+                boolean readOnly = access < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR;
                 String kind = "own";
                 if (owner.contains("#contacts@") || lower.contains("birthday")) kind = "birthdays";
-                else if (owner.contains("#holiday@") || lower.contains("holiday")) kind = "holidays";
+                else if (owner.contains("#holiday@") || (lower.contains("holiday") && readOnly)) kind = "holidays";
                 else if (owner.contains("@group.v.calendar.google.com") || owner.contains("@import.calendar.google.com")) kind = "subscribed";
                 JSObject cal = new JSObject();
                 cal.put("id", String.valueOf(cursor.getLong(0)));
@@ -163,7 +168,11 @@ public class BusyCalendarPlugin extends Plugin {
                     int availability = cursor.isNull(3) ? CalendarContract.Instances.AVAILABILITY_BUSY : cursor.getInt(3);
                     int status = cursor.isNull(4) ? CalendarContract.Instances.STATUS_CONFIRMED : cursor.getInt(4);
                     int myReply = cursor.isNull(5) ? CalendarContract.Attendees.ATTENDEE_STATUS_NONE : cursor.getInt(5);
-                    if (availability == CalendarContract.Instances.AVAILABILITY_FREE) continue;
+                    // A timed event shown as free doesn't make anyone busy. An all-day one is
+                    // brought in flagged ("f"), as calendar apps often make all-day events free,
+                    // trips and holidays included (beta round 4); the person checks them.
+                    boolean shownFree = availability == CalendarContract.Instances.AVAILABILITY_FREE;
+                    if (shownFree && !allDay) continue;
                     if (status == CalendarContract.Instances.STATUS_CANCELED) continue;
                     if (myReply == CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED) continue;
                     JSObject span = new JSObject();
@@ -175,6 +184,7 @@ public class BusyCalendarPlugin extends Plugin {
                         span.put("e", localTime.format(new Date(end)));
                     }
                     span.put("a", allDay);
+                    span.put("f", shownFree && allDay);
                     span.put("t", cursor.isNull(6) ? "" : cursor.getString(6));
                     span.put("k", String.valueOf(cursor.getLong(7)));
                     spans.put(span);

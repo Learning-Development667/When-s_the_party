@@ -131,6 +131,9 @@ ul { margin: 0; padding: 0; list-style: none; }
 .btn.outline { background: transparent; box-shadow: inset 0 0 0 2px var(--line); }
 .btn.danger { background: var(--danger-bg); color: var(--danger); }
 .btn.block { display: flex; width: 100%; }
+/* A full width button, or one in a stack of them, wraps its words with Android's biggest text
+   rather than pushing the screen sideways (beta round 5). */
+.btn.block, .party-actions .btn, .invite-actions .btn, .sheet-foot .btn { white-space: normal; text-align: center; padding-top: 8px; padding-bottom: 8px; }
 .btn.sm { min-height: 44px; padding: 0 14px; font-size: 14px; }
 .btn.white { background: #fff; color: var(--night); }
 .btn.black { background: #000; color: #fff; }
@@ -235,6 +238,8 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 }
 .sheet-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 4px 20px; flex: none; }
 .sheet-head h2 { flex: 1 1 auto; font-size: 20px; min-width: 0; }
+/* The heading takes focus when a pop-up opens, so a screen reader starts there. It isn't a control, so no ring. */
+.sheet-head h2:focus { outline: none; }
 .sheet-grip { width: 44px; height: 5px; border-radius: 5px; background: var(--surface-3); margin: 8px auto 0; flex: none; }
 .sheet-body { padding: 8px 20px calc(24px + var(--safe-b)); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .sheet-foot { padding: 12px 20px calc(16px + var(--safe-b)); border-top: 1px solid var(--line); flex: none; display: flex; flex-wrap: wrap; gap: 10px; }

@@ -12,9 +12,12 @@ import { fieldEdited, followField } from '../lib/twoDevices.js';
 import { QUEUED, savedText } from '../lib/settle.js';
 
 /** One background choice. The chosen one has a tick as well as the outline. */
-function Swatch({ name, on, disabled, onClick, background }) {
+// busy: a choice is saving. Said with aria-disabled, not disabled, so keyboard and switch focus
+// stays on the swatch just pressed (beta round 5).
+function Swatch({ name, on, busy, onClick, background }) {
   return (
-    <button type="button" class="bg-swatch" aria-pressed={on ? 'true' : 'false'} disabled={disabled} onClick={onClick} style={{ background }}>
+    <button type="button" class="bg-swatch" aria-pressed={on ? 'true' : 'false'} aria-disabled={busy ? 'true' : undefined}
+      onClick={() => { if (!busy) onClick(); }} style={{ background }}>
       {on && <span class="bg-tick" aria-hidden="true"><Icon name="check" size={14} /></span>}
       <span class="bg-name">{name}</span>
     </button>
@@ -40,22 +43,24 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
   const others = members.filter((m) => m.uid !== me);
   const bg = cal.background || {};
 
+  // false, 'saved' (the server has it) or 'queued' (only on this phone so far, beta round 5).
   const [savedName, setSavedName] = useState(false);
-  // The confirmation is on the button itself: a message at the bottom of the screen hides behind the phone's keyboard.
+  // The confirmation is on the button itself (or right under the box when it's only on this
+  // phone): a message at the bottom of the screen hides behind the phone's keyboard.
   const saveName = () => run(async () => {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    await renameCalendar(calId, name);
+    const saved = await renameCalendar(calId, name);
     setStartName(name); // the box now holds the saved name, so it follows renames again
     haptic(10);
-    setSavedName(true);
-    setTimeout(() => setSavedName(false), 2500);
+    setSavedName(saved === 'queued' ? 'queued' : 'saved');
+    setTimeout(() => setSavedName(false), saved === 'queued' ? 7000 : 2500);
   });
   const choose = (background) => run(async () => {
     if (background.type === bg.type && background.id === bg.id) return; // already the background
     haptic(8);
-    await setBackground(calId, background);
+    const saved = await setBackground(calId, background);
     haptic(12);
-    toast('Background updated');
+    toast(savedText(saved, 'Background updated', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
   });
   const [camera, setCamera] = useState(false);
   const save = (source) => {
@@ -63,8 +68,8 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
       let data;
       try { data = await makeBackground(source); }
       catch { toast('That photo couldn\'t be used. Try a different one.', { bad: true }); return; }
-      await setBackground(calId, { type: 'custom', data });
-      toast('Background updated');
+      const saved = await setBackground(calId, { type: 'custom', data });
+      toast(savedText(saved, 'Background updated', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
     });
   };
   // The app's own camera where the phone allows it; otherwise the photo picker. Either way the
@@ -118,8 +123,10 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
             <div class="row">
               <input id="cs-name" class="input" value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} enterKeyHint="done"
                 onKeyDown={(e) => { if (e.key === 'Enter' && nameEdited) { e.preventDefault(); saveName(); } }} />
-              <button class={`btn primary${savedName ? ' saved' : ''}`} disabled={!savedName && (busy || !nameEdited)} onClick={saveName} aria-live="polite">{savedName ? <><Icon name="check" size={16} /> Saved</> : 'Save'}</button>
+              <button class={`btn primary${savedName === 'saved' ? ' saved' : ''}`} disabled={savedName !== 'saved' && (busy || !nameEdited)} onClick={saveName} aria-live="polite">{savedName === 'saved' ? <><Icon name="check" size={16} /> Saved</> : 'Save'}</button>
             </div>
+            {/* No signal: never the green tick, as nobody else can see the new name yet. */}
+            {savedName === 'queued' && <p class="hint" role="status">{QUEUED.party}</p>}
           </div>
         ) : (
           <p class="notice">Only admins can change the name, background and invite link.</p>
@@ -132,11 +139,11 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
               {/* A built-in image is only offered once its file is in the app. A group already set to one
                   that hasn't arrived yet still sees it as its (selected) choice, showing the brand gradient. */}
               {builtinImages().filter((b) => b.available || (bg.type === 'builtin' && bg.id === b.id)).map((b) => (
-                <Swatch key={b.id} name={b.name} on={bg.type === 'builtin' && bg.id === b.id} disabled={busy}
+                <Swatch key={b.id} name={b.name} on={bg.type === 'builtin' && bg.id === b.id} busy={busy}
                   onClick={() => choose({ type: 'builtin', id: b.id })} background={backgroundCss({ type: 'builtin', id: b.id })} />
               ))}
               {GRADIENTS.map((g) => (
-                <Swatch key={g.id} name={g.name} on={bg.type === 'gradient' && bg.id === g.id} disabled={busy}
+                <Swatch key={g.id} name={g.name} on={bg.type === 'gradient' && bg.id === g.id} busy={busy}
                   onClick={() => choose({ type: 'gradient', id: g.id })} background={g.css} />
               ))}
               {bg.type === 'custom' && customBg && (

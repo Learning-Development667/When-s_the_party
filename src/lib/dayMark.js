@@ -15,6 +15,8 @@ export function dayMarkLine(current, source) {
       ? ['', 'Not marked', ' (counts as busy, as you mark the days you\'re free)']
       : ['', 'Not marked', ' (counts as free)'];
   }
+  // Not answered for that month yet (the day panel adds its own notice): never "Marked as".
+  if (source === 'unset') return ['', 'Not filled in yet', ' (your groups see that you haven\'t added dates for this month)'];
   if (source === 'pattern') return ['Marked as ', word, ' by your weekly pattern'];
   if (source === 'party') return ['Marked as ', word, ' because you\'re going to a party'];
   return ['Marked as ', word, ''];

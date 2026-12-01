@@ -18,6 +18,9 @@ import { dowOf, addDays, todayYmd, daysBetween, isValidYmd } from './dates.js';
  *   mode    absent: I mark the days I'm busy, so a blank day is free.
  *           'free': I mark the days I'm free, so a blank day is busy
  *           (only once I've marked something, so choosing it never blanks out the group).
+ *   thru    'YYYY-MM': marking busy days, I've checked up to the end of that month, so my blank
+ *           days up to then are an answer ("I'm free on the other days up to March"), not just
+ *           days I haven't got to yet (beta rounds 4 and 5; see busyHorizon).
  */
 export const STATUSES = ['b', 'm', 'e', 'a'];
 // e = free in the afternoon and evening only (busy in the morning), a = free in the morning only.
@@ -75,24 +78,37 @@ export function cleanAvailability(av, today = todayYmd()) {
   const out = { days, repeat, auto };
   if (Object.keys(cycle).length) out.cycle = cycle;
   if (free) out.mode = 'free';
+  // How far ahead I've checked: kept in either way of marking (it only counts while marking
+  // busy days, and is back in force if I switch back), and dropped once its month has gone.
+  if (validThru(src.thru) && src.thru >= keepFrom.slice(0, 7)) out.thru = src.thru;
   return out;
 }
 
-export function hasAnyDates(av) {
+/** A 'checked up to' month as saved: 'YYYY-MM'. */
+export const validThru = (t) => typeof t === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(t);
+/** My 'checked up to' month, when it counts: marking busy days, and not over yet. */
+const thruOf = (av, month) => (av && !freeMode(av) && validThru(av.thru) && (!month || av.thru >= month) ? av.thru : null);
+
+export function hasAnyDates(av, today = todayYmd()) {
   if (!av) return false;
-  return Object.keys(av.days || {}).length > 0 || Object.keys(av.repeat || {}).length > 0 || Object.keys(av.cycle || {}).length > 0;
+  return Object.keys(av.days || {}).length > 0 || Object.keys(av.repeat || {}).length > 0 || Object.keys(av.cycle || {}).length > 0
+    || !!thruOf(av, today.slice(0, 7));
 }
 
 /**
  * The people who haven't added any dates yet (no day marked from today on, no weekly
  * pattern), in the group's order. One count for the Dates tab's "15 of 18 have added dates",
  * the People tab's "3 still to add dates" and its reminder, so the numbers always agree.
- * Replies to a party aren't dates: someone who has only voted still counts as not added.
+ * Replies to a party aren't dates: someone who has only voted still counts as not added, and
+ * so does someone whose only marks are party days (those are only folded into a group's copy
+ * inside the months they've answered themselves: see partyFold.js). Saying how far ahead
+ * they've checked ("free on the other days up to March") counts as adding dates.
  */
 export function withoutDates(members, availability, today = todayYmd()) {
   return (members || []).filter((m) => {
     const av = cleanAvailability(availability ? availability[m.uid] : null, today);
-    return !(Object.keys(av.days).some((k) => k >= today) || Object.keys(av.repeat).length || Object.keys(av.cycle || {}).length);
+    return !(Object.keys(av.days).some((k) => k >= today) || Object.keys(av.repeat).length || Object.keys(av.cycle || {}).length
+      || thruOf(av, today.slice(0, 7)));
   });
 }
 
@@ -203,8 +219,10 @@ const horizons = new WeakMap();
  * 'all', or null for nothing. People fill in the next few months, not the whole year, so one
  * busy mark in December doesn't mean they've looked at next summer. It runs to the end of the
  * latest month I've marked anything in (busy, maybe, a part day or a Free mark), or the month a
- * weekly pattern ends. A weekly pattern with no end answers every month. Party days don't
- * count: the app adds those, not me.
+ * weekly pattern ends, or the month I've said I'm free on the other days up to (thru), whichever
+ * is later. A weekly pattern with no end answers every month. Party days don't count: the app
+ * adds those, not me. (In a group's copy, party days only appear inside this horizon, so there
+ * they never stretch it either: see partyFold.js.)
  */
 export function busyHorizon(av) {
   if (!av) return null;
@@ -216,6 +234,7 @@ export function busyHorizon(av) {
     const later = (m) => { if (!out || m > out) out = m; };
     for (const k of Object.keys(av.days || {})) later(k.slice(0, 7));
     for (const c of cycles) later(c.until.slice(0, 7));
+    if (validThru(av.thru)) later(av.thru);
   }
   horizons.set(av, out);
   return out;
@@ -231,8 +250,7 @@ export function answeredOn(av, ymd) {
   if (!av) return false;
   if ((av.vote && av.vote[ymd]) || (av.days && av.days[ymd]) || (av.auto && av.auto[ymd]) || weeklyOn(av, ymd)) return true;
   if (freeMode(av)) return coveredOn(av, ymd);
-  const h = busyHorizon(av);
-  return h === 'all' || (!!h && ymd.slice(0, 7) <= h);
+  return inHorizon(av, ymd);
 }
 
 /** Which way I mark my dates: 'busy' (the default) or 'free'. */
@@ -267,6 +285,7 @@ export function setMarkingMode(av, mode) {
     next.cycle[k] = out;
   }
   if (free) next.mode = 'free';
+  if (av.thru) next.thru = av.thru;
   return cleanAvailability(next, '1970-01-02');
 }
 
@@ -294,13 +313,15 @@ export function rotaLines(av) {
  * party, not busy because of it), Might go is maybe, and Can't is busy, whatever else is marked.
  * Their "busy at a party" mark only matters to their other groups. Kept in a layer of its own
  * (vote), which is never saved, so it never changes which months someone has filled in.
- * Parties still being voted on count too (Going and Might go only), so a party sent back to a
- * vote never shows someone as Going and busy at once (beta round 2).
- * cantIsBusy: the party's own page, where a Can't is about that very day, so it counts as busy
- * there too: its summary must never call someone free right under their Can't (beta round 3).
+ * Parties still being voted on count too, so a party sent back to a vote never shows someone as
+ * Going and busy at once (beta round 2), and a Can't counts as busy on that day everywhere in the
+ * group (the party page, the Dates tab and its day panel, the Best date and the Suggest form),
+ * so nothing calls someone free right under their Can't (beta rounds 3 and 5). The vote layer
+ * is only ever worked out inside this group, so other groups never see it.
+ * cantIsBusy: false only to leave a Can't on a party still being voted on out (kept for tests).
  */
 const VOTE_STATUS = { going: 'f', maybe: 'm', cant: 'b' };
-export function withOwnParties(availability, parties, { cantIsBusy = false } = {}) {
+export function withOwnParties(availability, parties, { cantIsBusy = true } = {}) {
   const own = (parties || []).filter((p) => (p.status === 'confirmed' || p.status === 'proposed') && p.votes && p.date);
   if (!own.length) return availability;
   const out = { ...availability };
@@ -308,9 +329,8 @@ export function withOwnParties(availability, parties, { cantIsBusy = false } = {
   for (const p of [...own].sort((a, b) => (a.status === 'confirmed') - (b.status === 'confirmed'))) {
     for (const [uid, v] of Object.entries(p.votes)) {
       if (!VOTE_STATUS[v]) continue;
-      // A party still being voted on: Going and Might go say when someone can come (so a busy
-      // day left over from it being confirmed before can't show next to "Going"). Can't is
-      // only about this party, so their own marks stand.
+      // A party still being voted on: the reply says whether someone can come that day (so a
+      // busy day left over from it being confirmed before can't show next to "Going").
       if (p.status === 'proposed' && v === 'cant' && !cantIsBusy) continue;
       const av = out[uid] || { days: {} };
       out[uid] = { ...av, vote: { ...(av.vote || {}), [p.date]: VOTE_STATUS[v] } };
@@ -321,8 +341,10 @@ export function withOwnParties(availability, parties, { cantIsBusy = false } = {
 
 /**
  * Where my status on a day comes from: 'hand' (I marked it), 'party', 'pattern' (weekly or
- * cycle), 'blank', or 'unset': I mark free days and haven't marked any in that month yet,
- * so my groups see that I haven't added dates for it (not that I'm busy).
+ * cycle), 'blank', or 'unset': I haven't answered for that month yet, so my groups see that I
+ * haven't added dates for it. Marking free days, that's a month with no day marked Free;
+ * marking busy days, a month past how far ahead I've answered (busyHorizon), so My dates shows
+ * those days the way my groups see them, not as Free (beta round 5).
  */
 export function markSource(av, ymd) {
   if (!av) return 'blank';
@@ -330,8 +352,42 @@ export function markSource(av, ymd) {
   if (av.days && av.days[ymd]) return 'hand';
   if (av.auto && av.auto[ymd]) return 'party';
   if (weeklyOn(av, ymd)) return 'pattern';
-  if (freeMode(av) && !coveredOn(av, ymd)) return 'unset';
+  if (freeMode(av) ? !coveredOn(av, ymd) : !inHorizon(av, ymd)) return 'unset';
   return 'blank';
+}
+
+/** Marking busy days: is this day's month within how far ahead I've answered? */
+function inHorizon(av, ymd) {
+  const h = busyHorizon(av);
+  return h === 'all' || (!!h && ymd.slice(0, 7) <= h);
+}
+
+/**
+ * Marking busy days, the month I've answered up to as far as my groups can tell: 'all', a
+ * 'YYYY-MM', or null (nothing yet). Marking free days: null (they go by Free marks instead).
+ */
+export function answeredUpTo(av) {
+  return av && !freeMode(av) ? busyHorizon(av) : null;
+}
+
+/** The month `n` months after 'YYYY-MM'. */
+export function monthPlus(key, n) {
+  const [y, m] = key.split('-').map(Number);
+  const i = y * 12 + (m - 1) + n;
+  return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+}
+
+/**
+ * Marking busy days, when I tap Done: the month to offer for "I'm free on the other days up
+ * to ..." (`ahead` months after this one), or null when I've already answered that far (or I
+ * mark free days, where a Free mark fills in a month instead).
+ */
+export function thruOffer(av, thisMonth, ahead = 2) {
+  if (av && freeMode(av)) return null;
+  const h = busyHorizon(av);
+  const want = monthPlus(thisMonth, ahead);
+  if (h === 'all' || (h && h >= want)) return null;
+  return want;
 }
 
 /** True when a day is marked only because I'm going to a confirmed party. */
@@ -377,6 +433,17 @@ export function applyBrush(av, ymd, brush, { toggle = false } = {}) {
   const out = { days, repeat, auto };
   if (av.cycle) out.cycle = av.cycle;
   if (freeMode(av)) out.mode = 'free';
+  if (av.thru) out.thru = av.thru;
+  return out;
+}
+
+/**
+ * "I'm free on the other days up to March": how far ahead I've checked, while marking busy days.
+ * month 'YYYY-MM', or null to take it away. Only ever moves it, never any marks.
+ */
+export function setThru(av, month) {
+  const out = { ...(av || {}) };
+  if (validThru(month)) out.thru = month; else delete out.thru;
   return out;
 }
 
@@ -425,6 +492,7 @@ function tidyWeekday(av, dow, { repeat, cycle, auto, blank }) {
   const out = { days, repeat, auto };
   if (Object.keys(cycle).length) out.cycle = cycle;
   if (freeMode(av)) out.mode = 'free';
+  if (av.thru) out.thru = av.thru;
   return out;
 }
 
@@ -451,6 +519,31 @@ export function sameMap(a, b) {
 
 /** The time-of-day filter: 'any', 'day' (a brunch or daytime do) or 'evening'. `true` is the old Evening switch. */
 export const whenOf = (when) => (when === true ? 'evening' : when === 'day' || when === 'evening' ? when : 'any');
+
+/**
+ * What a party's start time means for half days (beta round 4): from 5pm it's an evening do
+ * (PM free counts as free, AM free as busy), starting before 1pm it's a daytime do (AM free
+ * counts as free, PM free as half), otherwise, or with no time, 'any' (both count as half).
+ */
+export function whenOfTime(time) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(time || ''));
+  if (!m) return 'any';
+  const mins = Number(m[1]) * 60 + Number(m[2]);
+  if (mins >= 17 * 60) return 'evening';
+  if (mins < 13 * 60) return 'day';
+  return 'any';
+}
+
+/** The time the Suggest form starts with: lunchtime when looking for daytime dates, otherwise 7pm. */
+export const defaultPartyTime = (when) => (whenOf(when) === 'day' ? '12:30' : '19:00');
+
+/** How half days were counted for a party's time, or '' when it doesn't matter. */
+export function halfDayRule(when) {
+  const w = whenOf(when);
+  if (w === 'evening') return 'For an evening party, PM free counts as free and AM free as busy.';
+  if (w === 'day') return 'For a daytime party, AM free counts as free and PM free as half.';
+  return '';
+}
 
 /**
  * free 1, maybe 0.5, busy 0. Half days count 0.5 at any time of day. Planning an evening
@@ -514,21 +607,27 @@ export function dayLabel(s) {
   if (s.level === 'best') return 'Everyone free';
   if (s.level === 'open') return waiting >= s.count ? 'No dates added yet' : 'Nobody busy so far';
   if (s.level === 'good') return waiting ? 'Nearly everyone free so far' : 'Nearly everyone free';
-  // Amber and grey from here.
+  // Amber and grey from here. The words describe the people, not just the colour (beta round
+  // 5): a day that is grey because of lots of Maybes says so, and "Many can't make it" needs at
+  // least a quarter of the group to be busy.
   const halves = s.maybe.filter((e) => e.status === 'a' || e.status === 'e').length;
   const maybes = s.maybe.length - halves;
-  if (!s.busy.length) {
+  const busy = s.busy.length;
+  if (!busy) {
     // Nobody busy, but nobody sure either: everyone is a maybe or only free for part of the day.
     if (!s.free.length) return maybes ? 'Nobody sure yet' : 'Only free for part of the day';
     if (!maybes) return 'Some free for part of the day';
-    return s.level === 'low' ? 'Nobody sure yet' : 'Nobody busy, some maybes';
+    return s.level === 'low' ? 'Lots of maybes' : 'Nobody busy, some maybes';
   }
-  if (s.busy.length * 2 > s.count) return 'Most can\'t make it';
+  if (busy * 2 > s.count) return 'Most can\'t make it';
+  // More unsure than busy: the maybes are the story.
+  if (maybes && maybes >= busy) return s.level === 'low' ? 'Lots of maybes' : 'Some maybes';
   // "Half" only when exactly half have said they're free: people who haven't added dates are
   // never counted as free in the line under it (beta round 3: "Half can make it" over "1 of 4 free").
   if (s.level === 'low') {
     if ((s.free.length - waiting) * 2 === s.count) return 'Half can make it';
-    return s.busy.length * 2 === s.count ? 'Half can\'t make it' : 'Many can\'t make it';
+    if (busy * 2 === s.count) return 'Half can\'t make it';
+    return busy * 4 >= s.count ? 'Many can\'t make it' : 'Some can\'t make it';
   }
   return 'Some can\'t make it';
 }
@@ -584,7 +683,7 @@ export function peopleLine(s, { forDay = false } = {}) {
   const { sure, waiting } = countParts(s);
   if (waiting >= s.count) return s.count === 1 ? 'No dates added for this day yet' : 'Nobody has added dates for this day yet';
   if (s.count === 1) return dayLabel(s);
-  if (s.everyoneFree && !waiting) return `All ${s.count} can make it`;
+  if (s.everyoneFree && !waiting) return s.count === 2 ? 'Both can make it' : `All ${s.count} can make it`;
   const bits = [`${sure} of ${s.count} free`];
   const part = { m: 0, e: 0, a: 0 };
   for (const e of s.maybe) part[e.status in part ? e.status : 'm'] += 1;
@@ -596,10 +695,11 @@ export function peopleLine(s, { forDay = false } = {}) {
   return bits.join(', ');
 }
 
-/** Short label for a chip: "free" (just me), "all 4" (everyone has said they're free), or countLabel's "3/4" or "2/4 +1?". */
+/** Short label for a chip: "free" (just me), "all 4" or "both" (everyone has said they're free), or countLabel's "3/4" or "2/4 +1?". */
 export function shortLine(s) {
   if (s.count === 1) return s.unanswered ? 'no dates' : s.everyoneFree ? 'free' : s.busy.length ? 'busy' : 'maybe';
-  return s.level === 'best' ? `all ${s.count}` : countLabel(s);
+  if (s.level === 'best') return s.count === 2 ? 'both' : `all ${s.count}`;
+  return countLabel(s);
 }
 
 /**
@@ -641,6 +741,15 @@ export function daysFilterName(days) {
   const short = order.map((d) => names[d].slice(0, 3));
   return `${short.slice(0, -1).join(', ')} and ${short[short.length - 1]}`;
 }
+
+/** "Only weekends", "Only Saturdays", "Only Mon, Wed and Fri": the days filter after "Only" (beta round 5). */
+export function onlyDaysText(days) {
+  const name = daysFilterName(days);
+  return `Only ${name === 'Weekends' || name === 'Weekdays' || name === 'Every day' ? name.toLowerCase() : name}`;
+}
+
+/** "1 filter on", "2 filters on". */
+export const filtersOnText = (n) => `${n} ${n === 1 ? 'filter' : 'filters'} on`;
 
 /** Does this day survive the filters? `score` is the day's scoreDay result. */
 export function passesFilters(ymd, score, filters) {
@@ -721,6 +830,20 @@ export function quietFamilyDay(s) {
   const chosen = s.free.filter((e) => e.chosen).length;
   return chosen * 2 <= s.free.length;
 }
+/**
+ * The warning on a quiet family day, true whatever the counts (beta round 5): "Nobody has
+ * marked it busy" only when nobody has marked it busy or maybe.
+ * name: "Boxing Day", or null for "that day" (the Suggest form, where the date is just above).
+ */
+export function familyDayNote(s, name = null) {
+  const day = name || 'that day';
+  if (s && !s.busy.length && !s.maybe.length) {
+    return `Nobody has marked ${name || 'it'} busy, but most people have family plans ${name ? 'then' : 'that day'}. Check with everyone before suggesting it.`;
+  }
+  return `Most people have family plans on ${day}, even if they haven't marked it. Check with everyone before suggesting it.`;
+}
+/** Days someone has actually said they're free on (not just free because they haven't answered). */
+export const someoneSure = (s) => !!s && s.free.length - (s.unanswered || 0) > 0;
 /** Friday and Saturday are party nights, Sunday next, then weeknights; family days left blank come last. */
 const sureRank = (s) => LEVEL_RANK[s.sureLevel || s.level];
 const bandOf = (s) => `${s.sureLevel || s.level}|${s.level}`;

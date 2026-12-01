@@ -10,10 +10,14 @@ import { doc, onSnapshot, waitForPendingWrites } from 'firebase/firestore';
 import { auth, db, wipeLocalData } from '../firebase.js';
 import { platform } from '../lib/util.js';
 import { appleWebFailed, appleWebReady, appleWebSignIn, prepareAppleWeb } from '../lib/appleWeb.js';
-import { isNative, nativeCredential, nativeSignOut } from '../native.js';
+import { redirectOutcome } from '../lib/redirectStart.js';
+import { appleNotHere, appleOffered } from '../lib/appleWhere.js';
+import { isNative, nativeCredential, nativePlatform, nativeSignOut } from '../native.js';
 import { keepAppleGrant } from '../lib/appleAccount.js';
 import { confirmDialog, toast } from '../ui/kit.jsx';
 import { datesWaiting, finishesWithin, pendingDatesKey, UNSENT_DIALOG } from '../lib/unsent.js';
+import { checkAccount, missingProfileStep, watchAccount } from '../lib/accountGone.js';
+import { markAccountDeleted } from '../lib/firstRun.js';
 
 export const authReady = signal(false);
 export const user = signal(null);
@@ -26,6 +30,10 @@ export const userTick = signal(0);
 export const nameFromSignIn = signal('');
 /** Set when someone tries a sign in that matches an existing account. */
 export const pendingLink = signal(null);
+/** True while finding out why my profile has just disappeared (deleted on another device?). */
+export const profileChecking = signal(false);
+/** That check, while it runs: resolves 'gone', 'here' or 'unknown'. */
+let missingCheck = null;
 
 const LINK_KEY = 'gt.pendingLink';
 const PROVIDER_NAMES = { 'google.com': 'Google', 'apple.com': 'Apple', password: 'email and password' };
@@ -50,9 +58,32 @@ export function startSession() {
     if (!u) { profile.value = null; myPhoto.value = null; authReady.value = true; return; }
     try { localStorage.setItem('gt.hadAccount', '1'); } catch { /* ignore */ }
     profile.value = undefined;
+    let seen = 0;
     stopProfile = onSnapshot(doc(db, 'users', u.uid), (snap) => {
-      profile.value = snap.exists() ? snap.data() : null;
+      const n = ++seen;
       authReady.value = true;
+      if (snap.exists()) { profile.value = snap.data(); return; }
+      // No profile. If this phone had one a moment ago, the account may have been deleted on
+      // another device: find out before greeting them as someone new (beta round 5).
+      const step = missingProfileStep({ had: !!profile.value, fromCache: snap.metadata.fromCache });
+      if (step === 'wait') {
+        // "One moment" while it finds out (the other device closes the account a moment after
+        // removing the profile, so it asks a few times over the next 20 seconds).
+        profile.value = undefined;
+        profileChecking.value = true;
+        const check = watchAccount(() => u.reload(), { stop: () => n !== seen || user.value !== u });
+        missingCheck = check;
+        check.then((answer) => {
+          if (missingCheck === check) { missingCheck = null; profileChecking.value = false; }
+          if (answer === 'gone') { accountDeletedElsewhere(); return; }
+          if (n === seen && user.value === u) profile.value = null;
+        });
+        return;
+      }
+      profile.value = null;
+      if (snap.metadata.fromCache) return;
+      // A new account, or one whose deletion was interrupted: checked quietly in the background.
+      checkAccount(() => u.reload()).then((answer) => { if (answer === 'gone') accountDeletedElsewhere(); });
     }, (err) => {
       console.error('profile', err);
       if (profile.value === undefined) profile.value = null;
@@ -64,22 +95,17 @@ export function startSession() {
     completePendingLink(u);
   });
 
-  // Finishes a sign in that used a full page redirect (iPhone home screen app).
-  // If a sign in left for Apple or Google but came back with no answer, say so,
-  // rather than quietly showing the sign in page again (which feels like a loop).
-  const pending = takeRedirect();
-  getRedirectResult(auth)
-    .then((res) => {
-      if (res || !pending || auth.currentUser) return;
-      const e = new Error('The sign in page came back without an answer.');
-      e.code = 'gt/redirect-lost';
-      e.gtProvider = pending;
-      authError.value = e;
-    })
-    .catch((err) => {
-      if (err && pending) err.gtProvider = pending;
-      try { handleAuthError(err); } catch (e) { authError.value = e; }
-    });
+  // Finishes a sign in that used a full page redirect (iPhone home screen app). If one left
+  // for Apple or Google but came back with no answer, the sign in page says so. The store apps
+  // never sign in that way, so they skip this (it was a red error on their first screen, beta round 5).
+  if (!isNative) {
+    redirectOutcome({ native: isNative, pending: takeRedirect(), getResult: () => getRedirectResult(auth), signedIn: () => !!auth.currentUser })
+      .then((out) => {
+        if (!out) return;
+        if (out.show) { authError.value = out.show; return; }
+        try { handleAuthError(out.handle); } catch (e) { authError.value = e; }
+      });
+  }
 }
 
 /** An error from a redirect sign in, shown on the login screen. */
@@ -204,6 +230,7 @@ async function keepGivenName(u, name) {
 }
 
 export async function signInWith(name) {
+  if (name === 'apple' && !appleOffered(nativePlatform)) throw appleNotHere();
   if (isNative) {
     const got = await nativeTap(name);
     const cred = credentialFrom(got);
@@ -246,6 +273,7 @@ export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim(
 
 /** Links Apple or Google to this account. Resolves false if the person closed Apple's window. */
 export async function linkProvider(name) {
+  if (name === 'apple' && !appleOffered(nativePlatform)) throw appleNotHere();
   if (isNative) {
     await linkWithCredential(auth.currentUser, credentialFrom(await nativeTap(name)));
     userTick.value += 1;
@@ -306,10 +334,44 @@ export async function signOut(opts) {
   await leaveNoTrace(to);
 }
 
-/** After signing out or deleting the account: clear the device and start afresh. */
-export async function leaveNoTrace(to = '/') {
-  if (stopProfile) { stopProfile(); stopProfile = null; }
-  if (stopPhoto) { stopPhoto(); stopPhoto = null; }
-  await wipeLocalData();
-  location.replace(typeof to === 'string' && /^\/(?![/\\])/.test(to) ? to : '/');
+/** After signing out or deleting the account: clear the device and start afresh. Runs once. */
+let leavingNow = null;
+export function leaveNoTrace(to = '/', { deleted = false } = {}) {
+  if (leavingNow) return leavingNow;
+  leavingNow = (async () => {
+    if (stopProfile) { stopProfile(); stopProfile = null; }
+    if (stopPhoto) { stopPhoto(); stopPhoto = null; }
+    await wipeLocalData();
+    // Set last, so the sign in page still showing on this load can't take it first.
+    if (deleted) markAccountDeleted();
+    location.replace(typeof to === 'string' && /^\/(?![/\\])/.test(to) ? to : '/');
+  })();
+  return leavingNow;
+}
+
+/**
+ * The account was deleted on another device: nothing on this phone is worth keeping. Unsent
+ * dates are dropped (they belong to an account that no longer exists), the phone is cleared, and
+ * the sign in page says the account has been deleted, as it does on the device that deleted it.
+ */
+async function accountDeletedElsewhere() {
+  if (leavingNow) return leavingNow;
+  try { await fbSignOut(auth); } catch { /* it has gone anyway */ }
+  if (isNative) { try { await nativeSignOut(); } catch { /* ignore */ } }
+  return leaveNoTrace('/', { deleted: true });
+}
+
+/**
+ * Before writing something that only makes sense for a live account (the first profile, or
+ * dates kept while the profile has gone): checks the account still exists. If it was deleted on
+ * another device, says goodbye instead and resolves true (the page is then reloading).
+ */
+export async function goodbyeIfAccountGone() {
+  const u = auth.currentUser;
+  if (!u) return false;
+  // Already finding out (the profile has just gone): wait for that answer, not a quick one.
+  const answer = missingCheck ? await missingCheck : await checkAccount(() => u.reload());
+  if (answer !== 'gone') return false;
+  await accountDeletedElsewhere();
+  return true;
 }

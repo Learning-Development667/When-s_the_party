@@ -11,12 +11,14 @@ import { db } from '../firebase.js';
 import { Icon } from '../ui/icons.jsx';
 import { Busy, Sheet, confirmDialog, toast } from '../ui/kit.jsx';
 import { YearGrid } from '../ui/yearGrid.jsx';
-import { user, profile } from '../store/session.js';
+import { user, profile, goodbyeIfAccountGone } from '../store/session.js';
 import { f1Races, bankRows } from '../store/overlays.js';
 import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS } from '../store/profile.js';
 import { buildMarks } from '../lib/overlays.js';
 import { saveAvailabilityChanges } from '../store/calendarOps.js';
+import { calendars } from '../store/calendars.js';
+import { groupsRefusedText, isolateRefused, refusedText } from '../lib/refused.js';
 import { applyDiff, availDiff, mergeDiffs, pendingFrom, restorePaths, staleChanges } from '../lib/availDiff.js';
 import { switchedWay, undoChanges } from '../lib/twoDevices.js';
 import { pendingDatesKey } from '../lib/unsent.js';
@@ -24,8 +26,9 @@ import { addDays, fmtMonthKey, rollingMonths } from '../lib/dates.js';
 import { useToday } from '../lib/useToday.js';
 import { useStickyArea } from '../lib/useSticky.js';
 import {
-  applyBrush, markSource, cleanAvailability, freeCoverage, markingMode, rotaLines, setMarkingMode, statusOn, STATUS_ABOUT, STATUS_LABEL,
+  applyBrush, answeredUpTo, markSource, cleanAvailability, freeCoverage, markingMode, rotaLines, monthPlus, setMarkingMode, setThru, statusOn, thruOffer, STATUS_ABOUT, STATUS_LABEL,
 } from '../lib/scoring.js';
+import { ThruSheet, monthWords } from '../ui/thruSheet.jsx';
 import { clearDays, nextRecord } from '../lib/reimport.js';
 import { saveImported } from '../store/importMemory.js';
 import { haptic, reducedMotion } from '../lib/util.js';
@@ -96,23 +99,85 @@ function useMyDates(remote) {
       else localStorage.removeItem(pendingKey(uid));
     } catch { /* ignore */ }
   };
+  // Which save last sent each path, so a refused change that's sent again in parts never
+  // overwrites a newer change to the same day or pattern (beta round 4).
+  const seq = useRef(0);
+  const lastSent = useRef({});
+  // Groups I'm still in that refused my latest change: not "Saved" while there are any.
+  const groupsRefused = (ids) => {
+    const names = ids.map((id) => { const c = calendars.value[id]; return (c && c.data && c.data.name) || ''; });
+    setState('partly');
+    toast(groupsRefusedText(names), { bad: true, duration: 9000 });
+  };
+  /**
+   * The server refused a change (the security rules said no; never because of the signal).
+   * It's sent again in smaller parts so everything it can take is saved, the refused days or
+   * patterns are left out (so they go back to how they were on screen) and the person is told
+   * which. Later changes are never held back behind it (beta round 4).
+   */
+  const isolate = async (diff, mine, { known = true } = {}) => {
+    const save = (part) => {
+      // Not if it has been changed again since: the newer change is the one to keep.
+      const keys = Object.keys(part).filter((k) => lastSent.current[k] === mine && !(k in pending.current));
+      if (!keys.length) return 'saved';
+      return saveAvailabilityChanges(Object.fromEntries(keys.map((k) => [k, part[k]])), { onGroupsRefused: groupsRefused });
+    };
+    const out = await isolateRefused(diff, save, (e) => e && e.code === 'permission-denied', { known });
+    // Anything that couldn't be sent for another reason (no signal) waits for the next save.
+    const unsent = Object.fromEntries(out.unsent.filter((k) => !(k in pending.current)).map((k) => [k, diff[k]]));
+    pending.current = mergeDiffs(unsent, pending.current);
+    if (out.refused.length) toast(refusedText(out.refused), { bad: true, duration: 12000 });
+    return { ...out, unsent: Object.keys(unsent) };
+  };
   const flush = async () => {
     clearTimeout(timer.current);
     const diff = pending.current;
     if (!Object.keys(diff).length) return;
+    // My profile has gone (this screen is closing because of it): if the account was deleted on
+    // another device, these dates are dropped, never sent to an account nobody can sign in to (beta round 5).
+    if (!profile.value) {
+      if (await goodbyeIfAccountGone()) { pending.current = {}; return; }
+      if (pending.current !== diff) { flush(); return; } // changed while checking: send the lot
+    }
     sending.current = mergeDiffs(sending.current, diff);
     pending.current = {};
-    try {
-      const result = await saveAvailabilityChanges(diff);
-      // These changes are now in the app's own copy of the server, so they show from there.
+    const mine = ++seq.current;
+    for (const k of Object.keys(diff)) lastSent.current[k] = mine;
+    // These changes are now in the app's own copy of the server (or refused and left out),
+    // so they show from there.
+    const sent = () => {
       const left = { ...sending.current };
       for (const k of Object.keys(diff)) if (left[k] === diff[k]) delete left[k];
       sending.current = left;
       store();
       setTick((n) => n + 1);
-      if (!Object.keys(pending.current).length) setState(result === 'queued' ? 'queued' : 'saved');
+    };
+    try {
+      const result = await saveAvailabilityChanges(diff, {
+        onGroupsRefused: groupsRefused,
+        // Kept on this phone with no signal, then refused once it was back: the phone's copy
+        // has already gone back to how it was. Send again what can be saved, and say what can't.
+        onLateRefusal: () => {
+          setState('error');
+          isolate(diff, mine).then((out) => {
+            if (!Object.keys(pending.current).length) setState(out.unsent.length ? 'error' : out.result);
+          }).catch(() => setState('error'));
+        },
+      });
+      sent();
+      if (!Object.keys(pending.current).length) setState(result === 'partly' ? 'partly' : result === 'queued' ? 'queued' : 'saved');
     } catch (err) {
       console.error(err);
+      if (err && err.code === 'permission-denied') {
+        // Refused: find the part that was refused, save the rest, and don't hold later changes back.
+        try {
+          const out = await isolate(diff, mine);
+          sent();
+          if (!Object.keys(pending.current).length) setState(out.unsent.length ? 'error' : out.result);
+          if (out.unsent.length) { clearTimeout(timer.current); timer.current = setTimeout(flush, 5000); }
+        } catch { sent(); setState('error'); }
+        return;
+      }
       // Put them back in the queue (anything changed since stays newer).
       pending.current = mergeDiffs(diff, pending.current);
       const left = { ...sending.current };
@@ -145,14 +210,16 @@ function useMyDates(remote) {
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 700);
   };
+  /** Returns false when it changed nothing (so the screen can say why). */
   const setDraft = (next, { undoable = true } = {}) => {
     const before = current();
     const diff = availDiff(before, cleanAvailability(next, today));
-    if (!Object.keys(diff).length) return;
+    if (!Object.keys(diff).length) return false;
     // Undo remembers which days and patterns this change touched, and how they were.
     // It also remembers what it wrote, so Undo can tell if my other device has changed it since.
     if (undoable) setHistory((h) => [...h.slice(-39), { before, paths: Object.keys(diff), wrote: diff }]);
     change(diff);
+    return true;
   };
   const historyRef = useRef(history);
   historyRef.current = history;
@@ -234,7 +301,26 @@ function MyDatesEditor({ remote }) {
     return () => clearTimeout(t);
   }, []);
 
-  const done = () => { flush(); back(from ? `/c/${from}` : '/'); };
+  const leave = () => { flush(); back(from ? `/c/${from}` : '/'); };
+  // Marking busy days, Done asks once how far ahead they've checked when their groups would
+  // otherwise see later months (or everything) as not filled in (beta rounds 4 and 5).
+  const offered = useRef(false);
+  const [thru, setThruSheet] = useState(null); // null, or { finishing, suggest }
+  const done = () => {
+    const offer = !offered.current && way === 'busy' ? thruOffer(draft, today.slice(0, 7)) : null;
+    if (offer) { offered.current = true; flush(); setThruSheet({ finishing: true, suggest: offer }); return; }
+    leave();
+  };
+  const saveThru = (month, { finishing = false } = {}) => {
+    const changed = setDraft(setThru(latest(), month));
+    haptic(10);
+    if (changed) toast(`Your groups now see you're free on the other days up to the end of ${monthWords(month, today.slice(0, 7))}.`, { duration: 5000 });
+    if (finishing) setTimeout(leave, 250);
+  };
+  // A Free tap that changes nothing while marking busy days: say why, and offer the other way (beta round 4).
+  const freeHint = () => toast('These days already count as free. Prefer to mark only the days you can do?', {
+    duration: 8000, action: { label: 'Switch', run: () => chooseWay('free') },
+  });
   const changeZoom = (dir, key) => {
     const next = dir === 'in' ? 'month' : 'year';
     const apply = () => {
@@ -292,13 +378,15 @@ function MyDatesEditor({ remote }) {
     const before = draft;
     let next = draft;
     for (const d of days) next = applyBrush(next, d, status);
-    setDraft(next); haptic([10, 30, 10]);
+    if (!setDraft(next)) { if (status === 'clear' && way === 'busy') freeHint(); return; }
+    haptic([10, 30, 10]);
     if (days.length > 1) toast(`${days.length} days set to ${STATUS_LABEL[status]}.`, { duration: 6000, action: { label: 'Undo', run: () => undoTo(before) } });
   }; // days waiting for "morning or afternoon?"
   const onDay = (ymd) => {
     if (brush === 'look') { haptic(6); setCheckDay(ymd); return; }
     if (brush === 'part') { haptic(6); setPartFor([ymd]); return; }
-    haptic(10); setDraft(applyBrush(draft, ymd, brush, { toggle: true }));
+    haptic(10);
+    if (!setDraft(applyBrush(draft, ymd, brush, { toggle: true })) && brush === 'clear' && way === 'busy') freeHint();
   };
   const onRange = (days) => {
     if (!days.length) return;
@@ -313,7 +401,7 @@ function MyDatesEditor({ remote }) {
     const before = draft;
     let next = draft;
     for (const d of days) next = applyBrush(next, d, brush);
-    setDraft(next);
+    if (!setDraft(next)) { if (brush === 'clear' && way === 'busy') freeHint(); return; }
     haptic([10, 30, 10]);
     if (days.length > 1) toast(`${days.length} days set to ${brush === 'clear' ? 'Free' : STATUS_LABEL[brush]}.`, { duration: 6000, action: { label: 'Undo', run: () => undoTo(before) } });
   };
@@ -338,9 +426,9 @@ function MyDatesEditor({ remote }) {
   return (
     <div class={`screen mydates${way === 'free' ? ' free-way' : ''}`}>
       <header class="topbar mydates-top" data-sticky>
-        <button class="icon-btn" aria-label="Back" onClick={done}><Icon name="back" /></button>
+        <button class="icon-btn" aria-label="Back" onClick={leave}><Icon name="back" /></button>
         <h1>My dates</h1>
-        <span class="save-state" role="status" aria-live="polite">{SAVE_TEXT[state]}</span>
+        <span class="save-state" role="status" aria-live="polite">{state === 'partly' ? 'Not in every group' : SAVE_TEXT[state]}</span>
         <button class="icon-btn" aria-label={zoom === 'year' ? 'Show months' : 'Show the whole year'} onClick={() => changeZoom(zoom === 'year' ? 'in' : 'out', months[0].key)}>
           <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} />
         </button>
@@ -379,7 +467,7 @@ function MyDatesEditor({ remote }) {
             // Only a month with a day marked Free counts its blank days as busy: before that, the
             // month says "Not marked yet" (beta round 3: the intro used to say busy outright).
             ? 'Mark the days you can do. In a month where you\'ve marked a day Free, blank days count as busy.'
-            : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free or Part day below to mark lots of days quickly.</p>
+            : 'Mark the days you can\'t do. Blank days count as free in the months you\'ve filled in.'} Tap a day to see it and change it, or choose Busy, Free or Part day below to mark lots of days quickly.</p>
           {way === 'free' && (() => {
             const c = freeCoverage(draft);
             if (c === 'all') return null;
@@ -394,6 +482,24 @@ function MyDatesEditor({ remote }) {
               </p>
             );
           })()}
+          {way === 'busy' && (() => {
+            // How far ahead my groups count me as having answered (beta rounds 4 and 5).
+            const h = answeredUpTo(draft);
+            const last = months[months.length - 1].key;
+            if (h === 'all' || (h && h >= last)) return null;
+            const thisMonth = today.slice(0, 7);
+            const shownUpTo = h && h >= thisMonth ? h : null;
+            return (
+              <div class="notice small thru-notice" role="status">
+                <p style={{ margin: 0 }}>{shownUpTo
+                  ? <>Your groups see you've added dates up to the end of <strong>{monthWords(shownUpTo, thisMonth)}</strong>. After that they see "hasn't added dates yet" (the dashed days) until you mark something there or say you're free.</>
+                  : <>Your groups see that you haven't added dates yet (the dashed days). Mark the days you can't do, then say how far ahead you've checked.</>}</p>
+                <button type="button" class="btn outline sm" style={{ marginTop: '8px' }} onClick={() => setThruSheet({ finishing: false, suggest: thruOffer(draft, thisMonth) || (shownUpTo ? monthPlus(shownUpTo, 1) : thisMonth) })}>
+                  I'm free on the other days up to...
+                </button>
+              </div>
+            );
+          })()}
           <details class="mydates-how">
             <summary>How it works</summary>
             <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're AM free (free in the morning) or PM free (free in the afternoon and evening). Undo takes back the last change, and Add has repeating patterns{isNative ? ', date ranges and your phone calendar' : ' and date ranges'}.</p>
@@ -404,7 +510,7 @@ function MyDatesEditor({ remote }) {
               <li><i class="sw my-e" aria-hidden="true" />PM free: {STATUS_ABOUT.e} (green bottom-right half)</li>
               <li><i class="sw my-f" aria-hidden="true" />Free</li>
               <li><i class="sw my-b rep" aria-hidden="true" />A dark outline: it repeats (set with Add, then a repeating pattern)</li>
-              {way === 'free' && <li><i class="sw my-unset" aria-hidden="true" />A dashed outline: not marked yet (your groups see that you haven't added dates for that month)</li>}
+              <li><i class="sw my-unset" aria-hidden="true" />A dashed outline: not {way === 'free' ? 'marked' : 'filled in'} yet (your groups see that you haven't added dates for that month)</li>
             </ul>
             <p class="small">Busy days have fine stripes, so they stand out without relying on colour.</p>
             <p class="small" id="way-label" style={{ marginTop: '12px' }}>{way === 'free'
@@ -419,7 +525,7 @@ function MyDatesEditor({ remote }) {
 
         <div id="my-calendar">
           <YearGrid months={months} zoom={zoom} mode="mine" byDay={{}} mine={draft} today={today} marksFor={(ymd) => marks[ymd]}
-            partyFor={() => null} onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect />
+            partyFor={() => null} onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect onThru={way === 'busy' ? (m) => saveThru(m) : null} />
         </div>
         <div class="dock-spacer" aria-hidden="true" />
       </main>
@@ -454,8 +560,14 @@ function MyDatesEditor({ remote }) {
       )}
       {checkDay && (
         <DayCheckSheet ymd={checkDay} current={statusOn(draft, checkDay, { own: true })} source={markSource(draft, checkDay)} way={way}
-          onMark={(id) => setDraft(applyBrush(draft, checkDay, id))}
+          onMark={(id) => { if (!setDraft(applyBrush(draft, checkDay, id)) && id === 'clear' && way === 'busy') freeHint(); }}
+          onThru={way === 'busy' ? (m) => saveThru(m) : null}
           onClose={() => setCheckDay(null)} />
+      )}
+      {thru && (
+        <ThruSheet today={today} answered={answeredUpTo(draft)} suggest={thru.suggest} finishing={thru.finishing}
+          onSave={(m) => saveThru(m, { finishing: thru.finishing })} onSkip={() => setTimeout(leave, 200)}
+          onClose={() => setThruSheet(null)} />
       )}
       {sheet === 'repeat' && <RepeatSheet draft={draft} setDraft={setDraft} way={way} onClose={() => setSheet(null)} />}
       {sheet === 'range' && (
@@ -471,16 +583,23 @@ function MyDatesEditor({ remote }) {
       )}
       {sheet === 'import' && (
         <ImportSheet today={today} last={allDays[allDays.length - 1]} draft={draft}
-          onApply={({ add, clear, record }) => {
+          onApply={({ add, clear, skipped, everything, record }) => {
             // add: days to mark (new, or imported before and changed); clear: imported days with
             // nothing on now. The record of imported days is kept in step, so the next import can tidy up too.
             const before = draft;
             let next = clearDays(draft, clear);
             for (const [day, status] of Object.entries(add)) next = applyBrush(next, day, status);
             const n = Object.keys(add).length;
-            if (!n && !clear.length) { toast('Nothing new to add: those days were already marked.'); return; }
+            // Days unticked, or set back to Free since the last import, are remembered as a no (beta round 4).
+            const kept = nextRecord(before, record, next, { added: add, cleared: clear, skipped, everything, today });
+            if (!n && !clear.length) {
+              if (Object.keys(skipped || {}).length) {
+                saveImported(kept);
+                toast('Left out. Those days won\'t be offered again unless what\'s on them changes.');
+              } else toast('Nothing new to add: those days were already marked.');
+              return;
+            }
             setDraft(next);
-            const kept = nextRecord(before, record, next, { added: add, cleared: clear, today });
             saveImported(kept);
             const said = [n && `${n} ${n === 1 ? 'day' : 'days'} marked`, clear.length && `${clear.length} ${clear.length === 1 ? 'day' : 'days'} cleared`].filter(Boolean).join(' and ');
             toast(`${said} from your calendar.`, {

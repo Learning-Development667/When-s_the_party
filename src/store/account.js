@@ -9,7 +9,8 @@ import { calendars, myCalendarIds } from './calendars.js';
 import { leaveCalendar, deleteCalendar, userError } from './calendarOps.js';
 import { disablePush } from './push.js';
 import { credentialFrom, appleWebTap, appleWebCredential, nativeTap } from './session.js';
-import { isNative } from '../native.js';
+import { isNative, nativePlatform } from '../native.js';
+import { appleNotHere, appleOffered, deleteWithoutApple } from '../lib/appleWhere.js';
 import { hasAppleGrant, takeAppleGrant, revokeRequest } from '../lib/appleAccount.js';
 import { markAccountDeleted, setFinishDelete } from '../lib/firstRun.js';
 import { inTime, SLOW_TEXT } from '../lib/settle.js';
@@ -42,6 +43,7 @@ export async function confirmWithPassword(password) {
  * deleteAccount() tell Apple to forget the app.
  */
 export async function confirmWithProvider(providerId) {
+  if (providerId === 'apple.com' && !appleOffered(nativePlatform)) throw appleNotHere();
   if (isNative) {
     const cred = credentialFrom(await nativeTap(providerId === 'google.com' ? 'google' : 'apple'));
     await reauthenticateWithCredential(auth.currentUser, cred);
@@ -99,7 +101,8 @@ export async function deletionPlan() {
  * Apple asks apps that offer Sign in with Apple to tell Apple when an account is deleted, so
  * the app no longer appears under the person's Apple ID. That needs a fresh Apple code.
  */
-export const needsAppleConfirm = () => signInMethods().includes('apple.com') && !hasAppleGrant();
+// The Android app can't ask Apple (no Sign in with Apple there), so it deletes without it.
+export const needsAppleConfirm = () => signInMethods().includes('apple.com') && !deleteWithoutApple(nativePlatform, signInMethods()) && !hasAppleGrant();
 
 /**
  * Tells Apple to forget the app, with the code from confirming with Apple. Firebase swaps it

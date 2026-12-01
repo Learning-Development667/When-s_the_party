@@ -2,7 +2,7 @@
 // calendar I belong to, so other members can see them (and nobody else can).
 import { doc, writeBatch, updateDoc, serverTimestamp, getDoc } from 'firebase/firestore';
 import { db } from '../firebase.js';
-import { user, profile } from './session.js';
+import { user, profile, goodbyeIfAccountGone } from './session.js';
 import { settle } from '../lib/settle.js';
 
 export const DEFAULT_NOTIFY = { partyNew: true, voteClosing: true, partyConfirmed: true, birthdays: true, nudges: true };
@@ -41,6 +41,9 @@ export async function saveProfile({ displayName, birthday, photo }) {
   }
   if (!prev || photo !== undefined) change.photoV = photo === undefined ? 0 : photo === null ? 0 : Date.now();
   if (prev && !Object.keys(change).length) return 'saved';
+  // A first profile for an account deleted on another device would be data nobody can ever sign
+  // in to delete: check the account is still there, and say goodbye if not (beta round 5).
+  if (!prev && await goodbyeIfAccountGone()) return new Promise(() => {}); // the page is reloading
   const calIds = (prev && prev.calendarIds) || [];
 
   const batch = writeBatch(db);

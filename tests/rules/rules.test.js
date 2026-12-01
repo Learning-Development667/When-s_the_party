@@ -272,6 +272,19 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: 'Off to Spain' }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: true }));
   });
+  it('can say how far ahead they have checked, as a year and month only (beta rounds 4 and 5)', async () => {
+    const db = as('bob');
+    const copy = doc(db, 'calendars/cal1/availability/bob');
+    await assertSucceeds(setDoc(copy, { days: { '2027-01-01': 'b' }, repeat: {}, thru: '2027-03' }));
+    await assertSucceeds(setDoc(doc(db, 'users/bob/private/availability'), { thru: '2027-04' }, { mergeFields: ['thru'] }));
+    await assertSucceeds(setDoc(copy, { thru: '2027-04' }, { mergeFields: ['thru'] }));
+    await assertSucceeds(setDoc(copy, { thru: deleteField() }, { mergeFields: ['thru'] }));
+    await assertFails(setDoc(copy, { thru: '2027-03 at Gran\'s' }, { mergeFields: ['thru'] }));
+    await assertFails(setDoc(copy, { thru: '2027-13' }, { mergeFields: ['thru'] }));
+    await assertFails(setDoc(copy, { thru: '2027-03-31' }, { mergeFields: ['thru'] }));
+    await assertFails(setDoc(copy, { thru: 202703 }, { mergeFields: ['thru'] }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/alice'), { thru: '2027-03' }, { mergeFields: ['thru'] }));
+  });
   it('half days are a status letter too', async () => {
     const db = as('bob');
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: { '2027-01-01': 'a', '2027-01-02': 'e' }, repeat: { 3: 'a' }, cycle: { 2: { s: 'a', on: 1, off: 1, from: '2026-12-01' } } }));
@@ -297,6 +310,10 @@ describe('availability', () => {
     await assertSucceeds(setDoc(mine, { days: { '2027-01-08': 'b', '2027-01-09': 'm' } }));
     await assertSucceeds(getDoc(mine));
     await assertSucceeds(setDoc(mine, { days: {} }));
+    // Capitals are days I said no to (beta round 4).
+    await assertSucceeds(setDoc(mine, { days: { '2027-01-08': 'b', '2027-01-15': 'B', '2027-01-16': 'E' } }));
+    await assertFails(setDoc(mine, { days: { '2027-01-08': 'X' } }));
+    await assertFails(setDoc(mine, { days: { '2027-01-08': 'F' } }));
     await assertFails(setDoc(mine, { days: { '2027-01-08': 'Edinburgh' } }));
     await assertFails(setDoc(mine, { days: { '2027-01-08': 'b' }, titles: { '2027-01-08': 'Edinburgh' } }));
     await assertFails(setDoc(mine, { days: { Edinburgh: 'b' } }));
@@ -310,7 +327,8 @@ describe('availability', () => {
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' } } }));
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 3, off: 1, from: '2026-12-01', until: '2027-03-30' } } }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: 'Easter' } } }));
-    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2026-11-03' } } }));
+    // An end date before the start isn't checked here any more (beta round 4: it cost too much
+    // of the rules' allowance). The app reads such a pattern as having no end date.
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: 20270330 } } }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: -1, from: '2026-12-01' } } }));
   });
@@ -337,6 +355,77 @@ describe('availability', () => {
     });
     await assertFails(setDoc(copy, { days: { '2027-06-14': 'b' } }, { mergeFields: ['days.2027-06-14'] }));
     await assertSucceeds(setDoc(copy, { days: { '2027-06-12': 'b', '2027-06-14': 'b' }, auto: deleteField() }, { mergeFields: ['days.2027-06-12', 'days.2027-06-14', 'auto'] }));
+  });
+});
+
+// Rules may only evaluate 1,000 expressions per write. A shift worker with a pattern on all seven
+// days was refused (beta round 4), so the biggest writes the app really makes are tried here.
+describe('the biggest real writes fit within the rules\' limits (beta round 4)', () => {
+  const ymd = (i) => new Date(Date.UTC(2026, 11, 1) + i * 86400000).toISOString().slice(0, 10);
+  const fullDays = () => Object.fromEntries(Array.from({ length: 420 }, (_, i) => [ymd(i), 'bmeaf'[i % 5]]));
+  const fullAuto = () => Object.fromEntries(Array.from({ length: 60 }, (_, i) => [ymd(i + 30), i % 2 ? 'b' : 'm']));
+  // A pattern on every weekday, each with an end date and its off weeks spelled out, the
+  // biggest numbers allowed, and every weekday repeating too.
+  const fullCycles = () => Object.fromEntries(Array.from({ length: 7 }, (_, i) => [String(i), { s: 'f', on: 12, off: 12, from: ymd(i), until: '2027-11-30', o: 'b' }]));
+  const fullRepeat = { 0: 'b', 1: 'm', 2: 'e', 3: 'a', 4: 'f', 5: 'b', 6: 'm' };
+  const fullDates = (extra = {}) => ({ days: fullDays(), repeat: fullRepeat, cycle: fullCycles(), mode: 'free', updatedAt: serverTimestamp(), ...extra });
+
+  it('my own copy, with every day, pattern and party day there can be', async () => {
+    const db = as('bob');
+    const b = writeBatch(db);
+    b.set(doc(db, 'users/bob/private/availability'), fullDates({ auto: fullAuto() }));
+    b.update(doc(db, 'users/bob'), { datesUpdatedAt: serverTimestamp() });
+    await assertSucceeds(b.commit());
+    // A change to one pattern still checks the whole result, and still fits.
+    await assertSucceeds(setDoc(doc(db, 'users/bob/private/availability'), { cycle: { 3: { s: 'e', on: 3, off: 1, from: '2026-12-03', until: '2027-02-04', o: 'f' } } }, { mergeFields: ['cycle.3'] }));
+  });
+  it("a group's copy, saved, and sent whole when joining", async () => {
+    await assertSucceeds(setDoc(doc(as('bob'), 'calendars/cal1/availability/bob'), fullDates()));
+    await assertSucceeds(setDoc(doc(as('bob'), 'calendars/cal1/availability/bob'), { cycle: { 3: { s: 'b', on: 1, off: 2, from: '2026-12-03', until: '2027-02-04', o: 'm' } } }, { mergeFields: ['cycle.3'] }));
+    const db = as('erin');
+    const b = writeBatch(db);
+    b.set(doc(db, 'calendars/cal1/members/erin'), joining('erin', 'member', { birthday: { d: 14, m: 6 } }));
+    b.set(doc(db, 'calendars/cal1/availability/erin'), fullDates());
+    b.set(doc(db, 'calendars/cal1/photos/erin'), { data: PHOTO, v: 1 });
+    b.update(doc(db, 'users/erin'), { calendarIds: arrayUnion('cal1') });
+    await assertSucceeds(b.commit());
+  });
+  it('the patterns are still checked: nothing but a letter, two week counts and dates gets in', async () => {
+    const db = as('bob');
+    const ref = doc(db, 'users/bob/private/availability');
+    const ok = { s: 'b', on: 3, off: 1, from: '2026-12-01', until: '2027-03-30', o: 'f' };
+    await assertSucceeds(setDoc(ref, { cycle: { 2: ok } }, { mergeFields: ['cycle.2'] }));
+    const bad = [
+      { s: 'bb' }, { s: '' }, { s: 'x' }, { s: 1 }, { o: 'bf' }, { o: 'Night shift' }, { o: true }, { o: 'b|' },
+      { on: 0 }, { on: 13 }, { on: 3.5 }, { on: '3' }, { on: -1 }, { off: 13 }, { off: -1 }, { off: -90 }, { off: '1' }, { off: 1.5 },
+      { from: '2026-1-01' }, { from: '2026-12-01|' }, { from: 20261201 }, { from: 'Dentist at 3' },
+      { until: '2027-03-30x' }, { until: 'Easter' }, { until: null }, { why: 'Pub quiz' },
+    ];
+    for (const change of bad) {
+      await assertFails(setDoc(ref, { cycle: { 2: { ...ok, ...change } } }, { mergeFields: ['cycle.2'] }));
+    }
+    // Each part is required.
+    for (const key of ['s', 'on', 'off', 'from']) {
+      const c = { ...ok }; delete c[key];
+      await assertFails(setDoc(ref, { cycle: { 2: c } }, { mergeFields: ['cycle.2'] }));
+    }
+  });
+  it('a party with 30 replies: voting, moving and confirming', async () => {
+    const votes = Object.fromEntries(Array.from({ length: 29 }, (_, i) => [`friend${i}`, ['going', 'maybe', 'cant'][i % 3]]));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/parties/big'), party('bob', { votes: { ...votes, bob: 'going' }, details: 'x'.repeat(2000) }));
+    });
+    const ref = (uid) => doc(as(uid), 'calendars/cal1/parties/big');
+    await assertSucceeds(updateDoc(ref('alice'), { 'votes.alice': 'maybe', date: '2027-06-12' }));
+    await assertSucceeds(updateDoc(ref('dave'), { status: 'confirmed', confirmedBy: 'dave', confirmedAt: serverTimestamp(), date: '2027-06-12' }));
+    await assertSucceeds(updateDoc(ref('bob'), { date: '2027-07-03', votes: { bob: 'going' }, status: 'proposed', confirmedBy: null, confirmedAt: null, updatedAt: serverTimestamp() }));
+  });
+  it('a full update of my profile copy in a group', async () => {
+    const db = as('bob');
+    const b = writeBatch(db);
+    b.update(doc(db, 'calendars/cal1/members/bob'), { displayName: 'Bob the Builder', birthday: { d: 29, m: 2 }, photoV: Date.now() });
+    b.set(doc(db, 'calendars/cal1/photos/bob'), { data: PHOTO, v: Date.now() });
+    await assertSucceeds(b.commit());
   });
 });
 
@@ -370,7 +459,7 @@ describe('invites and joining', () => {
     const b = writeBatch(db);
     b.update(doc(db, 'calendars/cal1'), { inviteToken: NEW });
     b.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', revoked: true });
-    b.set(doc(db, `invites/${NEW}`), { calId: 'cal1', calName: "When's the Party", ownerName: 'Alice', createdAt: serverTimestamp() });
+    b.set(doc(db, `invites/${NEW}`), { calId: 'cal1', calName: "When's the Party", ownerName: 'alice', createdAt: serverTimestamp() });
     await assertSucceeds(b.commit());
     await assertFails(joinBatch('erin', TOKEN));
     await assertSucceeds(joinBatch('erin', NEW));
@@ -386,8 +475,37 @@ describe('invites and joining', () => {
     };
     await assertFails(reset('tooLongOwnerNameToken1234', { ownerName: 'x'.repeat(31) }));
     await assertFails(reset('numberOwnerNameToken12345', { ownerName: 42 }));
-    await assertFails(reset('extraFieldInviteToken1234', { ownerName: 'Alice', email: 'alice@example.com' }));
-    await assertSucceeds(reset('goodOwnerNameInviteToken1', { ownerName: 'Alice' }));
+    await assertFails(reset('extraFieldInviteToken1234', { ownerName: 'alice', email: 'alice@example.com' }));
+    await assertSucceeds(reset('goodOwnerNameInviteToken1', { ownerName: 'alice' }));
+  });
+  it("the owner's name on an invite is the first word of the name the owner really goes by in the group (beta round 4)", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'calendars/cal1/members/alice'), { displayName: 'Alice Jones' });
+    });
+    const reset = (token, ownerName, by = 'alice') => {
+      const db = as(by);
+      const b = writeBatch(db);
+      b.update(doc(db, 'calendars/cal1'), { inviteToken: token });
+      b.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', revoked: true });
+      b.set(doc(db, `invites/${token}`), { calId: 'cal1', calName: "When's the Party", ownerName, createdAt: serverTimestamp() });
+      return b.commit();
+    };
+    // Nobody can say the group was started by someone else: not the owner, not another admin.
+    await assertFails(reset('spoofOwnerNameToken123456', 'Bob'));
+    await assertFails(reset('spoofOwnerNameToken654321', 'dave', 'dave'));
+    await assertFails(reset('fullOwnerNameToken1234567', 'Alice Jones'));
+    // Another admin can name the real owner.
+    await assertSucceeds(reset('realOwnerNameToken1234567', 'Alice', 'dave'));
+    // Renaming the group keeps the same rule.
+    const rename = (ownerName) => {
+      const db = as('dave');
+      const b = writeBatch(db);
+      b.update(doc(db, 'calendars/cal1'), { name: 'Big night out' });
+      b.set(doc(db, 'invites/realOwnerNameToken1234567'), { calId: 'cal1', calName: 'Big night out', ownerName, createdAt: serverTimestamp() });
+      return b.commit();
+    };
+    await assertFails(rename('Dave'));
+    await assertSucceeds(rename('Alice'));
   });
   it('a used token can never be claimed by another calendar', async () => {
     // Carol runs cal2 and knows cal1's old and current tokens.
@@ -552,7 +670,7 @@ describe('admins and the owner', () => {
     const hand = writeBatch(db);
     hand.update(doc(db, 'calendars/cal1/members/bob'), { role: 'admin' });
     hand.update(doc(db, 'calendars/cal1'), { ownerId: 'bob' });
-    hand.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', calName: "When's the Party", ownerName: 'Bob', createdAt: serverTimestamp() });
+    hand.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', calName: "When's the Party", ownerName: 'bob', createdAt: serverTimestamp() });
     await assertSucceeds(hand.commit());
     const leave = writeBatch(db);
     leave.delete(doc(db, 'calendars/cal1/members/alice'));
@@ -766,6 +884,37 @@ describe('parties and votes', () => {
     // Once confirmed, moving it still works (it goes back to a vote), as before.
     await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { date: '2027-09-18', votes: { bob: 'going' }, status: 'proposed', confirmedBy: null, confirmedAt: null, updatedAt: serverTimestamp() }));
   });
+  it('moving a party always clears the replies: nobody stays Going for a date they never answered (beta round 4)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/parties/p1'), party('bob', { votes: { bob: 'going', alice: 'going' } }));
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/parties/on'), party('bob', { status: 'confirmed', confirmedBy: 'bob', confirmedAt: Timestamp.now(), votes: { bob: 'going', alice: 'going' } }));
+    });
+    const move = { date: '2027-03-06', updatedAt: serverTimestamp() };
+    // A tampered app moving it and keeping Alice down as Going, by the organiser or an admin.
+    await assertFails(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), move));
+    await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), move));
+    await assertFails(updateDoc(doc(as('bob'), 'calendars/cal1/parties/on'), move));
+    await assertFails(updateDoc(doc(as('bob'), 'calendars/cal1/parties/on'), { ...move, status: 'proposed', confirmedBy: null, confirmedAt: null }));
+    // The app's own move clears them.
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/on'), { ...move, votes: { bob: 'going' }, status: 'proposed', confirmedBy: null, confirmedAt: null }));
+  });
+  it('a vote carries the date it was cast for: one that arrives after the party moved is refused (beta round 5)', async () => {
+    // Moved from 12 June to 11 September while Alice's phone (and Bob's other phone) had no signal.
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { date: '2027-09-11', votes: { bob: 'going' }, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1/parties/p1'), { 'votes.alice': 'going', date: '2027-06-12' }));
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1/parties/p1'), { 'votes.alice': deleteField(), date: '2027-06-12' }));
+    // The organiser's own old vote can't move it back to the date it was cast for, nor can an admin's.
+    await assertFails(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { 'votes.bob': 'maybe', date: '2027-06-12' }));
+    await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { 'votes.dave': 'going', date: '2027-06-12' }));
+    // Answering for the date it's on now works.
+    await assertSucceeds(updateDoc(doc(as('alice'), 'calendars/cal1/parties/p1'), { 'votes.alice': 'going', date: '2027-09-11' }));
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { 'votes.bob': 'maybe', date: '2027-09-11' }));
+    await assertSucceeds(updateDoc(doc(as('dave'), 'calendars/cal1/parties/p1'), { 'votes.dave': 'cant', date: '2027-09-11' }));
+  });
+  it('a vote that reaches the server after voting closed is refused, but withdrawing still works (beta round 5)', async () => {
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1/parties/closed'), { 'votes.alice': 'going', date: '2027-06-12' }));
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/closed'), { 'votes.bob': deleteField(), date: '2027-06-12' }));
+  });
   it('a member who does not run a party cannot move it keeping the organiser', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'calendars/cal1/members/erin'), member('erin'));
@@ -900,6 +1049,46 @@ describe('feedback', () => {
   });
   it('nobody can read it through the app', async () => {
     await assertFails(getDocs(collection(as('bob'), 'feedback')));
+  });
+  it('a report names the group and the person or party, as a safety report only (beta round 5)', async () => {
+    const report = (extra) => fb('bob', { topic: 'safety', calId: 'cal1', ...extra });
+    await assertSucceeds(addDoc(collection(as('bob'), 'feedback'), report({ aboutUid: 'alice' })));
+    await assertSucceeds(addDoc(collection(as('bob'), 'feedback'), report({ partyId: 'p1' })));
+    await assertSucceeds(addDoc(collection(as('bob'), 'feedback'), report({ partyId: 'p1', aboutUid: 'dave' })));
+    // Someone no longer in the group can still report it.
+    await assertSucceeds(addDoc(collection(as('carol'), 'feedback'), { ...report({ aboutUid: 'alice' }), uid: 'carol' }));
+    // Only as a safety report, always with a group and someone or something in it, never about themselves.
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), report({ aboutUid: 'alice', topic: 'idea' })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), report({})));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), fb('bob', { topic: 'safety', aboutUid: 'alice' })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), report({ aboutUid: 'bob' })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), report({ aboutUid: 'x'.repeat(129) })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), report({ partyId: 7 })));
+    await assertFails(addDoc(collection(as('bob'), 'feedback'), report({ aboutUid: 'alice', about: 'x' })));
+  });
+});
+
+describe('people I have hidden (beta round 5)', () => {
+  it('only I can keep and read my list, of ids only', async () => {
+    await assertSucceeds(setDoc(doc(as('bob'), 'users/bob/private/hidden'), { uids: ['alice', 'carol'] }));
+    await assertSucceeds(getDoc(doc(as('bob'), 'users/bob/private/hidden')));
+    await assertFails(getDoc(doc(as('alice'), 'users/bob/private/hidden')));
+    await assertFails(setDoc(doc(as('alice'), 'users/bob/private/hidden'), { uids: [] }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/hidden'), { uids: ['alice'], why: 'rude' }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/hidden'), { uids: ['alice is rude'] }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/hidden'), { uids: ['x'.repeat(129)] }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/hidden'), { uids: ['bob'] }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/hidden'), { uids: Array.from({ length: 201 }, (_, i) => `u${i}`) }));
+    await assertSucceeds(deleteDoc(doc(as('bob'), 'users/bob/private/hidden')));
+  });
+  it('someone I have hidden can no longer invite my account', async () => {
+    const inv = (by, extra) => ({ calId: 'cal1', calName: "When's the Party", token: TOKEN, fromUid: by, fromName: by, createdAt: serverTimestamp(), ...extra });
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'users/carol/private/hidden'), { uids: ['bob'] }));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_carol'), inv('bob', { toUid: 'carol' })));
+    // Anyone else in the group still can.
+    await assertSucceeds(setDoc(doc(as('alice'), 'directInvites/cal1_carol'), inv('alice', { toUid: 'carol' })));
+    // And bob can still invite people who haven't hidden him.
+    await assertSucceeds(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin' })));
   });
 });
 

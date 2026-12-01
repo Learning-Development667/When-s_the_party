@@ -29,8 +29,14 @@ export function partyNominated({ calName, partyTitle, date, deadline, by }) {
   };
 }
 
+/**
+ * A party's day and time for a push. The job can't know each phone's time zone, so the time
+ * always says UK time, as the app does for friends abroad (beta round 4). It reads fine in the UK.
+ */
+export const partyWhen = (date, time) => `${fmtDay(date, { weekday: 'long', month: 'long' })}${time ? ` at ${fmtTime(time)} UK time` : ''}`;
+
 export function partyConfirmed({ calName, partyTitle, date, time, place }) {
-  const when = `${fmtDay(date, { weekday: 'long', month: 'long' })}${time ? ` at ${fmtTime(time)}` : ''}`;
+  const when = partyWhen(date, time);
   return {
     title: trim(`It's on! ${partyTitle}`, 60),
     body: trim(`${when}${place ? `, ${place}` : ''}. Tap to add it to your calendar. (${calName})`, 170),
@@ -38,7 +44,7 @@ export function partyConfirmed({ calName, partyTitle, date, time, place }) {
 }
 
 export function partyMoved({ calName, partyTitle, date, time, confirmed }) {
-  const when = `${fmtDay(date, { weekday: 'long', month: 'long' })}${time ? ` at ${fmtTime(time)}` : ''}`;
+  const when = partyWhen(date, time);
   return {
     title: trim(`Moved: ${partyTitle}`, 60),
     body: trim(confirmed

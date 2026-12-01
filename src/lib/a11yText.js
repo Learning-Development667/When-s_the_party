@@ -1,6 +1,6 @@
 // Short labels that keep small screens tidy and tell screen readers what sighted people see
 // (beta round 3). Pure, covered by tests/unit/a11yText.test.js.
-import { firstName } from './links.js';
+import { shortNames } from './remindText.js';
 
 /**
  * The must-have filter's chip: at most two first names, then "and 2 more", so it always fits
@@ -10,8 +10,7 @@ import { firstName } from './links.js';
 export function mustHaveLabel(names) {
   const list = (names || []).map((n) => String(n || '').trim()).filter(Boolean);
   if (!list.length) return '';
-  const firsts = list.map(firstName);
-  const shown = list.map((n, i) => (firsts.filter((f) => f === firsts[i]).length > 1 ? n : firsts[i]));
+  const shown = shortNames(list);
   if (shown.length === 1) return `Must have: ${shown[0]}`;
   if (shown.length === 2) return `Must have: ${shown[0]} and ${shown[1]}`;
   return `Must have: ${shown[0]}, ${shown[1]} and ${shown.length - 2} more`;

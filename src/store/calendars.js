@@ -7,6 +7,29 @@ import {
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
 import { addDays, todayYmd } from '../lib/dates.js';
+import { toast } from '../ui/kit.jsx';
+
+/**
+ * Groups I've been taken out of (removed by an admin, or deleted by the owner), by id,
+ * with their name, so opening an old link says "You're no longer in Skidz" rather than
+ * a vague "not in this calendar". Kept on this device only, the last 20.
+ */
+const GONE_KEY = 'gt.goneGroups';
+function goneList() {
+  try { const v = JSON.parse(localStorage.getItem(GONE_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+export function goneName(id) { const n = goneList()[id]; return typeof n === 'string' ? n : ''; }
+function rememberGone(id, name) {
+  try {
+    const all = { ...goneList(), [id]: String(name).slice(0, 60) };
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete all[k];
+    localStorage.setItem(GONE_KEY, JSON.stringify(all));
+  } catch { /* ignore */ }
+}
+/** Leaving or deleting a group myself: no "you're no longer in" message for it. */
+const leaving = new Set();
+export function expectGone(id, on = true) { if (on) leaving.add(id); else leaving.delete(id); }
 
 /**
  * Photos and backgrounds are big, so they are not watched live. Each carries a
@@ -48,6 +71,14 @@ function subscribe(id) {
       return;
     }
     const data = snap.data();
+    if (data.deleting) {
+      // Its owner has started deleting it. Members see it as gone straight away. If I'm the
+      // owner and it isn't being deleted on this phone right now, finish the job quietly.
+      if (leaving.has(id)) return;
+      if (myUid() && data.ownerId === myUid()) { patch(id, { status: 'gone', data }); resumeDelete(id); }
+      else forget(id, data.name);
+      return;
+    }
     patch(id, { status: 'ok', data });
     const bg = data.background || {};
     if (bg.type === 'custom') {
@@ -92,8 +123,30 @@ function unsubscribe(id) {
   calendars.value = next;
 }
 
+const myUid = () => user.value && user.value.uid;
+/** A deletion of mine that stopped part way (the app closed, or the signal dropped): finish it. */
+const resuming = new Set();
+async function resumeDelete(id) {
+  if (resuming.has(id) || navigator.onLine === false) return;
+  resuming.add(id);
+  try {
+    const { deleteCalendar } = await import('./calendarOps.js');
+    await deleteCalendar(id);
+  } catch (err) {
+    console.warn('Group deletion not finished yet', err && (err.code || err.message));
+  } finally { resuming.delete(id); }
+}
+
 /** The calendar has gone, or I am no longer in it: tidy my list. */
-function forget(id) {
+function forget(id, knownName) {
+  const prev = calendars.value[id];
+  const name = (prev && prev.data && prev.data.name) || knownName;
+  const byMe = leaving.has(id);
+  leaving.delete(id);
+  if (!byMe && name && myCalendarIds().includes(id) && !(prev && prev.status === 'gone')) {
+    rememberGone(id, name);
+    toast(`You're no longer in ${name}.`, { duration: 6000 });
+  }
   patch(id, { status: 'gone' });
   const u = user.value;
   if (u) updateDoc(doc(db, 'users', u.uid), { calendarIds: arrayRemove(id) }).catch(() => {});

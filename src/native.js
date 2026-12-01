@@ -78,6 +78,35 @@ function parseLocal(text) {
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) : null;
 }
 
+/**
+ * "Add to my calendar" in the store apps: opens the phone's own New Event screen,
+ * filled in. Nothing is saved unless the person taps Add there.
+ * event: { title, location, notes, url, allDay, day, start, end, timeZone } (start/end in ms).
+ * Resolves { added } on iPhone, { opened } on Android. Throws gt/not-available when this
+ * app build has no such feature (the web route is used instead).
+ */
+export async function addPhoneEvent(event) {
+  if (!isNative) throw fail('', 'gt/not-available');
+  const { BusyCalendar } = await import('busy-calendar');
+  try {
+    // Wrapped, never returned bare (see calendarPlugin above).
+    const result = await BusyCalendar.addEvent({
+      ...event,
+      start: event.start != null ? String(Math.round(event.start)) : undefined,
+      end: event.end != null ? String(Math.round(event.end)) : undefined,
+    });
+    return { ...(result || {}) };
+  } catch (err) {
+    const text = `${(err && err.code) || ''} ${(err && err.message) || ''}`;
+    if (/UNIMPLEMENTED|not implemented/i.test(text)) throw fail('', 'gt/not-available');
+    if (/DENIED|not been allowed/i.test(text)) {
+      throw fail('Calendar access is switched off for The Get Together. You can allow it in your phone\'s Settings, or use Google Calendar instead.', 'gt/calendar-denied');
+    }
+    if (/NO_CALENDAR_APP/.test(text)) throw fail('There\'s no calendar app on this phone. Try Google Calendar instead.', 'gt/no-calendar-app');
+    throw fail('Your calendar couldn\'t be opened. Try Google Calendar instead.', 'gt/calendar-failed');
+  }
+}
+
 /* ---------- Sign in with Google or Apple ---------- */
 
 /**

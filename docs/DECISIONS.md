@@ -101,7 +101,7 @@ One line per decision: what was decided and why.
 - Delete my account first works out a plan per calendar: leave it, hand it over to another admin (if I own it and one exists), delete it (if I'm the only person in it), or stop (if I'm the only admin and others are still in it). The last case blocks deletion until I make someone admin or delete the calendar, as briefed.
 - A calendar I'm alone in is deleted with my account, because nobody else could ever open it again.
 - Firebase only allows an account to be closed shortly after signing in, so the app asks you to confirm with your password, Apple or Google before anything is deleted. That way it can never delete the data and then fail to close the account.
-- If closing the sign in still fails at the very end, the person is signed out and told to sign in once more to finish; the profile screen has a "Delete this account" link for exactly that case.
+- If closing the sign in still fails at the very end, the person is signed out and told to sign in once more to finish. The profile screen then offers "Finish deleting this account" (remembered on that device), or a small "Delete this account" link for any account that has been here before but has no profile. Brand new people never see either.
 - The tour is five short cards, shown once after the first sign in (and after any invite has been dealt with), skippable at any point and replayable from Settings.
 - The last tour card offers to turn on notifications, because asking at a moment the person understands gets far more yeses than asking on first load.
 - Sheets render straight into the page body so they always cover the whole screen, trap keyboard focus and close with Escape.
@@ -512,3 +512,20 @@ The v1.12.54 "soonest week first" change made things worse: with a normal group 
 - The Home countdown stays until the end of the party's day, so "It's party time!" shows. hr/hrs and min/mins. Group cards say "Party Fri 11 Dec" (or "today") instead of a day count that could disagree with the countdown, and never show a party that has passed.
 - "What's next" opens the group with the most people (not always your own empty one), and "Invite your group" only ticks once one of your groups has someone else in it.
 - Screens left open overnight move on to the new day at midnight and when the app comes back to the front (useToday).
+
+## Every open agent recommendation actioned (v1.12.60)
+Six check agents re-tested all 84 open points against the app (27 were already done), then fix agents worked through the other 57 area by area. Full notes per item: the fix agents' logs, summarised here.
+- Best dates: Christmas Eve, Christmas Day, Boxing Day and New Year's Day go to the back when they only look free because people left them blank (a day marked Free on purpose keeps its place; New Year's Eve is a real party night so it isn't moved). Best months rank by the share of days that work, and only show when at least half the group has added dates for them.
+- Honest counts: "Based on 3 of 4 people · 1 hasn't added dates for these days". A day where everyone who answered is free but some haven't says "1 of 2 free, 1 hasn't added dates", never "All 2 can make it".
+- Filters: Any time / Daytime / Evening (AM free counts for daytime, PM free for evening), and any mix of weekdays ("Fridays and Saturdays") instead of a weekends switch. Old saved filters still read correctly.
+- Repeats can have an end date, and the Repeat sheet says changes save as you go.
+- My dates in free-days marking: months you haven't touched show "Not marked yet" (dashed outline), matching what your groups see.
+- Two phones: My dates saves change by change, so two phones never overwrite each other's marks.
+- Deleting a group starts with one step that closes it (invite revoked, no new members or parties), so it can never be left half done; the daily job finishes any that stall.
+- App updates keep the previous version's files for one more version, so an open app can't break mid-use; a failed load offers Update now.
+- Party links in WhatsApp work for people signed out or not yet in the group (sign in, then land on the party; or join first). Invite pages say who started the group. A dead or garbled invite link says so before sign-up (invites can be read by anyone holding the 24 character code; they only hold the group name and the owner's first name).
+- Party countdowns use UK time and say "UK time" on phones set elsewhere.
+- "Add to my calendar" in the store apps opens the phone's own add-event screen (no calendar permission needed on recent iPhones and on Android).
+- Photos: move and zoom before using; what you frame is what people see. Closing a sheet with unsaved changes asks first.
+- Accessibility: arrow keys move between days (one Tab stop per month), the marking buttons come straight after the header, spoken names match the screen, controls are at least 44px, pinch zoom works, text contrast fixed, short or magnified screens keep the calendar visible, toasts never cover Done.
+- Smaller: shorter tour, show password, settings gear on Home, aligned headers on iPad and computer, bank holiday substitute days named properly, background picker feedback, goodbye message after deleting an account, removed people told which group, invite link re-share after removing someone.

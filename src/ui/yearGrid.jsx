@@ -2,7 +2,7 @@
 // Handles taps, press-and-drag range selection and pinch to zoom.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { DAYS, addDays, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
-import { dayLabel, LEVEL_LABEL, STATUS_LABEL, statusOn, isAutoDay, weeklyOn } from '../lib/scoring.js';
+import { dayLabel, STATUS_LABEL, statusOn, isAutoDay, weeklyOn, freeCoverage } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
 
@@ -124,7 +124,11 @@ function useRangeSelect(ref, enabled, onRange) {
   return sel;
 }
 
-/** Two-finger pinch: spread to zoom into a month, pinch to go back to the year. */
+/**
+ * Two-finger pinch in a month: pinching inwards at normal size goes back to the year.
+ * It never blocks the phone's own pinch to magnify (WCAG 1.4.4): in the year view a pinch
+ * is left to the phone, and months open with a tap on the month or its name.
+ */
 function usePinch(ref, zoomed, onPinch) {
   const cb = useRef(onPinch);
   cb.current = onPinch;
@@ -144,36 +148,57 @@ function usePinch(ref, zoomed, onPinch) {
     };
     const pageScale = () => (window.visualViewport ? window.visualViewport.scale : 1);
     const onMove = (e) => {
-      if (e.touches.length !== 2 || !start) return;
-      // In the year view a pinch is ours (it opens a month). Once zoomed in,
-      // pinching is left to the phone so anyone can magnify the page; only a
-      // pinch inwards at normal size takes you back to the year.
-      if (!isZoomed.current) e.preventDefault();
-      if (fired) return;
-      const ratio = dist(e.touches) / start;
-      if (isZoomed.current && (ratio > 0.8 || pageScale() > 1.02)) return;
-      if (ratio > 1.25 || ratio < 0.8) {
-        fired = true;
-        const el = document.elementFromPoint(midX, midY);
-        const month = el && el.closest ? el.closest('[data-month]') : null;
-        cb.current(ratio > 1 ? 'in' : 'out', month ? month.getAttribute('data-month') : null);
-      }
+      if (e.touches.length !== 2 || !start || fired || !isZoomed.current) return;
+      // Only a pinch inwards while the page isn't magnified; anything else is the phone's own zoom.
+      if (pageScale() > 1.02 || dist(e.touches) / start > 0.8) return;
+      fired = true;
+      const el = document.elementFromPoint(midX, midY);
+      const month = el && el.closest ? el.closest('[data-month]') : null;
+      cb.current('out', month ? month.getAttribute('data-month') : null); // the year view opens on that month
     };
     const onEnd = () => { start = 0; };
-    const stopNative = (e) => { if (!isZoomed.current) e.preventDefault(); }; // Safari's own page zoom, year view only
     node.addEventListener('touchstart', onStart, { passive: true });
-    node.addEventListener('touchmove', onMove, { passive: false });
+    node.addEventListener('touchmove', onMove, { passive: true });
     node.addEventListener('touchend', onEnd);
-    node.addEventListener('gesturestart', stopNative);
-    node.addEventListener('gesturechange', stopNative);
     return () => {
       node.removeEventListener('touchstart', onStart);
       node.removeEventListener('touchmove', onMove);
       node.removeEventListener('touchend', onEnd);
-      node.removeEventListener('gesturestart', stopNative);
-      node.removeEventListener('gesturechange', stopNative);
     };
   }, []);
+}
+
+/**
+ * Arrow keys in a month: Left and Right a day, Up and Down a week, Home and End the start
+ * and end of the week, Page Up and Page Down the same date a month earlier or later.
+ * Past days are skipped; the focus can move on into the next month.
+ */
+function moveFocus(e, today) {
+  const from = e.target && e.target.getAttribute && e.target.getAttribute('data-ymd');
+  if (!from) return;
+  const col = WEEK_ORDER.indexOf(dowOf(from));
+  let to = null;
+  if (e.key === 'ArrowLeft') to = addDays(from, -1);
+  else if (e.key === 'ArrowRight') to = addDays(from, 1);
+  else if (e.key === 'ArrowUp') to = addDays(from, -7);
+  else if (e.key === 'ArrowDown') to = addDays(from, 7);
+  else if (e.key === 'Home') to = addDays(from, -col);
+  else if (e.key === 'End') to = addDays(from, 6 - col);
+  else if (e.key === 'PageUp' || e.key === 'PageDown') {
+    let y = Number(from.slice(0, 4)); let m = Number(from.slice(5, 7)) + (e.key === 'PageUp' ? -1 : 1);
+    if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    to = `${y}-${String(m).padStart(2, '0')}-${String(Math.min(Number(from.slice(8)), last)).padStart(2, '0')}`;
+  } else return;
+  e.preventDefault();
+  if (to < today) to = today; // past days can't be changed, so they aren't stops
+  const grid = e.currentTarget.closest('.yg');
+  const btn = grid && grid.querySelector(`button[data-ymd="${to}"]`);
+  if (!btn || to === from) return;
+  btn.focus({ preventScroll: true });
+  // Keep it clear of the sticky header and the marking buttons at the bottom.
+  const r = btn.getBoundingClientRect();
+  if (r.top < 130 || r.bottom > window.innerHeight - 170) btn.scrollIntoView({ block: 'center' });
 }
 
 function describe(ymd, mode, score, status, marks, party) {
@@ -188,7 +213,7 @@ function describe(ymd, mode, score, status, marks, party) {
   return bits.join('. ');
 }
 
-function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom }) {
+function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFor, onDay, onZoom, active, onActive, picks }) {
   const selMin = sel ? (sel.a < sel.b ? sel.a : sel.b) : null;
   const selMax = sel ? (sel.a < sel.b ? sel.b : sel.a) : null;
   let best = 0; let good = 0;
@@ -196,6 +221,14 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
 
   const freeWay = mode === 'mine' && mine && mine.mode === 'free';
   const blank = freeWay ? 'b' : 'f';
+  // Marking free days, in a month with no free day marked: nothing said yet, so groups
+  // see "hasn't added dates" (not busy). Those days get a dashed outline, not the busy look.
+  const cover = freeWay ? freeCoverage(mine) : 'all';
+  const monthUnset = cover !== 'all' && !cover.has(month.key);
+  // Keyboard: one Tab stop per month (the last day used, else today, else the first day
+  // to come); the arrow keys move between days.
+  const tabDay = active && active.slice(0, 7) === month.key && active >= today ? active
+    : today.slice(0, 7) === month.key ? today : month.days.find((d) => d >= today);
   const cells = month.cells.map((ymd, i) => {
     if (!ymd) return <span key={`b${i}`} class="yg-cell blank" aria-hidden="true" />;
     const score = byDay[ymd];
@@ -204,15 +237,19 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     const marks = marksFor ? marksFor(ymd) : null;
     const party = partyFor ? partyFor(ymd) : null;
     let cls = 'yg-cell';
+    let unset = false;
     if (past) cls += ' past';
     else if (mode === 'mine') {
       // Marking free days: free days stand out, blank (busy) days step back.
       const blankBusy = freeWay && status === 'b' && !(mine.days && mine.days[ymd]) && !isAutoDay(mine, ymd) && !weeklyOn(mine, ymd);
-      cls += blankBusy ? ' my-off' : freeWay && status === 'f' ? ' my-yes' : ` my-${status}`;
+      unset = blankBusy && monthUnset;
+      cls += unset ? ' my-unset' : blankBusy ? ' my-off' : freeWay && status === 'f' ? ' my-yes' : ` my-${status}`;
       if (!(mine.days && mine.days[ymd]) && status !== blank && !blankBusy) cls += ' rep';
     } else if (score) cls += score.pass ? ` lv-${score.level}` : ' filtered';
     const partyDay = mode === 'mine' && !past && isAutoDay(mine, ymd);
     const label = mode === 'mine' && status !== blank ? (partyDay ? 'Party' : STATUS_LABEL[status]) : null;
+    const pick = zoomed && picks && picks.includes(ymd);
+    if (pick) cls += ' top-pick';
     if (ymd === today) cls += ' today';
     if (party) cls += party.status === 'confirmed' ? ' has-party' : ' has-vote';
     if (selMin && ymd >= selMin && ymd <= selMax) cls += ' sel';
@@ -234,7 +271,9 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     }
     return (
       <button key={ymd} type="button" class={cls} data-ymd={ymd} onClick={() => onDay(ymd)}
-        aria-label={describe(ymd, mode, score, status, marks, party) + (cls.includes(' rep') && !partyDay ? '. Repeats' : '') + (partyDay ? '. Marked because you are going to a party' : '')} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
+        tabIndex={ymd === tabDay ? 0 : -1} onFocus={() => onActive(ymd)}
+        aria-label={(unset ? `${fmtDay(ymd, { weekday: 'long', month: 'long' })}. Not marked yet: your groups see that you haven't added dates for this month`
+          : describe(ymd, mode, score, status, marks, party) + (pick ? '. One of the best dates' : '') + (cls.includes(' rep') && !partyDay ? '. Repeats' : '') + (partyDay ? '. Marked because you are going to a party' : ''))} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
         {inner}
       </button>
     );
@@ -244,7 +283,12 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
   return (
     <section class="yg-month" data-month={month.key} aria-label={head}>
       {zoomed ? (
-        <h3 class="yg-title">{month.name} <span>{month.y}</span></h3>
+        <>
+          <h2 class="yg-title">{month.name} <span>{month.y}</span></h2>
+          {monthUnset && month.days.some((d) => d >= today) && (
+            <p class="yg-unset-note small">Not marked yet. Your groups see that you haven't added dates for {month.name}. Mark a free day here and the rest of {month.name} counts as busy.</p>
+          )}
+        </>
       ) : (
         <button type="button" class="yg-title as-btn" onClick={() => onZoom(month.key)}
           aria-label={`${head}. ${mode === 'group' ? `${best} ${best === 1 ? 'day' : 'days'} when everyone is free, ${good} more when nearly everyone is. ` : ''}Zoom in to see each day`}>
@@ -254,7 +298,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
       <div class="yg-week" aria-hidden="true">{WEEK_LETTERS.map((l, i) => <span key={i}>{l}</span>)}</div>
       {zoomed ? (
         // Week by week, with named bars under the dates (F1 weekends, holidays, birthdays), like a diary.
-        <div class="yg-weeks">
+        <div class="yg-weeks" onKeyDown={(e) => moveFocus(e, today)}>
           {Array.from({ length: Math.ceil(cells.length / 7) }, (_, w) => {
             const bars = weekBars(month.cells.slice(w * 7, w * 7 + 7), marksFor);
             return (
@@ -264,10 +308,11 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
                   <div class="yg-lanes" aria-hidden="true">
                     {bars.map((b, i) => (
                       // One pill per event: it always covers the event's own days, and grows to fit
-                      // its name into any free days after it, so the name never spills off the pill.
-                      <span key={i} class={`ev ev-${b.type}${b.from ? ' cont' : ''}${b.to ? ' more' : ''}`}
-                        style={{ gridColumn: `${b.col + 1} / span ${b.span + b.room}`, gridRow: b.lane + 1, '--own': `${(b.span / (b.span + b.room)) * 100}%` }}>
-                        <span class="ev-name">{b.name}</span>
+                      // its name into any free days after it (or, at the end of the week, before it),
+                      // so the name never spills off the pill. The smallest phones get a short name.
+                      <span key={i} class={`ev ev-${b.type}${b.from ? ' cont' : ''}${b.to ? ' more' : ''}${b.left ? ' grow-left' : ''}`}
+                        style={{ gridColumn: `${b.col + 1 - b.left} / span ${b.span + b.room + b.left}`, gridRow: b.lane + 1, '--own': `${(b.span / (b.span + b.room + b.left)) * 100}%` }}>
+                        <span class="ev-name">{b.short ? <><span class="ev-full">{b.name}</span><span class="ev-short">{b.short}</span></> : b.name}</span>
                       </span>
                     ))}
                   </div>
@@ -300,7 +345,7 @@ function weekBars(ymds, marksFor) {
       seen.add(name);
       const prev = runs.find((r) => r.name === name && r.col + r.span === col);
       if (prev) prev.span += 1;
-      else runs.push({ type: m.type, name, col, span: 1, first: ymd });
+      else runs.push({ type: m.type, name, short: m.short || null, col, span: 1, first: ymd });
     }
   });
   const order = { f1: 0, bank: 1, special: 2, birthday: 3 };
@@ -320,11 +365,20 @@ function weekBars(ymds, marksFor) {
     const has = (ymd) => (marksFor(ymd) || []).some((m) => (m.bar || m.label) === r.name);
     out.push({ ...r, lane, from: r.col === 0 && has(addDays(r.first, -1)), to: r.col + r.span === 7 && has(addDays(lastYmd, 1)) });
   }
-  // A short bar's name may run on into empty space beside it, so it can be read.
+  // A short bar's name may run on into empty space beside it, so it can be read. A bar with
+  // no room after it (the end of the week) may grow back into empty days before it instead.
+  const taken = used.map((lane) => lane.slice());
   for (const b of out) {
     let room = 0;
-    for (let c = b.col + b.span; c < 7 && !used[b.lane][c] && room < 3; c++) room += 1;
+    for (let c = b.col + b.span; c < 7 && !used[b.lane][c] && room < 3; c++) { room += 1; taken[b.lane][c] = true; }
     b.room = room;
+    b.left = 0;
+  }
+  for (const b of out) {
+    if (b.room || b.span > 1 || b.from) continue;
+    let left = 0;
+    for (let c = b.col - 1; c >= 0 && !taken[b.lane][c] && left < 2; c--) { left += 1; taken[b.lane][c] = true; }
+    b.left = left;
   }
   return out;
 }
@@ -335,16 +389,17 @@ function weekBars(ymds, marksFor) {
  *  today, marksFor(ymd), partyFor(ymd), onDay(ymd), onZoom(dir, monthKey), onRange(a, b), canSelect
  */
 export function YearGrid(props) {
-  const { months, zoom, mode, byDay, mine, today, marksFor, partyFor, onDay, onZoom, onRange, canSelect } = props;
+  const { months, zoom, mode, byDay, mine, today, marksFor, partyFor, onDay, onZoom, onRange, canSelect, picks } = props;
   const ref = useRef(null);
   const sel = useRangeSelect(ref, !!canSelect, (a, b) => onRange(rangeOf(a, b).filter((d) => d >= today)));
   const zoomed = zoom === 'month';
   usePinch(ref, zoomed, (dir, key) => onZoom(dir, key));
+  const [active, setActive] = useState(null); // the day the keyboard was last on
   return (
     <div ref={ref} class={`yg ${zoomed ? 'zoomed' : 'mini'} mode-${mode}`}>
       {months.map((m) => (
         <Month key={m.key} month={m} zoomed={zoomed} mode={mode} byDay={byDay} mine={mine} sel={sel} today={today}
-          marksFor={marksFor} partyFor={partyFor} onDay={onDay} onZoom={(key) => onZoom('in', key)} />
+          marksFor={marksFor} partyFor={partyFor} onDay={onDay} onZoom={(key) => onZoom('in', key)} active={active} onActive={setActive} picks={picks} />
       ))}
     </div>
   );

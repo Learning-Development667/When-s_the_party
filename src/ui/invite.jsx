@@ -9,19 +9,19 @@ import { resetInvite } from '../store/calendarOps.js';
 import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
 import { inviteMessage } from '../lib/appLinks.js';
+import { linkHints } from '../lib/pending.js';
+import { firstName } from '../lib/links.js';
 
 // The link says who it's from and what it's for, so the sign in page can say so before anyone signs in.
 export const inviteUrl = (token, { name, by } = {}) => {
   const q = new URLSearchParams();
   if (name) q.set('g', String(name).slice(0, 60));
-  if (by) q.set('by', String(by).split(' ')[0].slice(0, 30));
+  if (by) q.set('by', firstName(by).slice(0, 30));
   const s = q.toString();
   return `${publicOrigin()}/join/${token}${s ? `?${s}` : ''}`;
 };
-/** What an invite link says about itself: { group, by } (may be empty). */
-export function inviteHints() {
-  try { const q = new URLSearchParams(location.search); return { group: q.get('g') || '', by: q.get('by') || '' }; } catch { return { group: '', by: '' }; }
-}
+/** What an invite link says about itself: { group, by } (may be empty), kept through sign in. */
+export const inviteHints = (token) => linkHints({ token });
 
 export function QR({ text, size = 220 }) {
   const { d, n } = useMemo(() => {
@@ -100,6 +100,7 @@ function AppInvites({ calId, cal }) {
   const [people, setPeople] = useState(null);
   const [sent, setSent] = useState(new Set());
   const [email, setEmail] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [busy, run] = useAction();
   useEffect(() => {
     let live = true;
@@ -116,7 +117,13 @@ function AppInvites({ calId, cal }) {
   });
   const byEmail = (e) => {
     e.preventDefault();
-    if (!looksLikeEmail(email)) { toast('That email address doesn\'t look right.', { bad: true }); return; }
+    if (!looksLikeEmail(email)) {
+      setEmailError(email.trim() ? 'That email address doesn\'t look right.' : 'Type their email address first.');
+      const el = document.getElementById('ai-email');
+      if (el) el.focus();
+      return;
+    }
+    setEmailError('');
     run(async () => {
       const r = await inviteEmail(calId, cal, email);
       haptic(10); mark(email.trim().toLowerCase()); setEmail('');
@@ -145,11 +152,14 @@ function AppInvites({ calId, cal }) {
         </ul>
       )}
       {people !== null && people.length === 0 && <p class="small muted">People you share another calendar with will show here.</p>}
-      <form class="row ai-email" onSubmit={byEmail}>
-        <input class="input grow" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellcheck={false}
-          placeholder="Their email address" aria-label="Their email address" value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
-        <button class="btn primary" type="submit" disabled={busy || !email.trim()}>Send</button>
+      <form class="row ai-email" onSubmit={byEmail} noValidate>
+        <input id="ai-email" class="input grow" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellcheck={false}
+          placeholder="Their email address" aria-label="Their email address" value={email}
+          aria-invalid={emailError ? 'true' : undefined} aria-describedby={emailError ? 'ai-email-error' : undefined}
+          onInput={(e) => { setEmail(e.currentTarget.value); if (emailError) setEmailError(''); }} />
+        <button class="btn primary" type="submit" disabled={busy}>Send</button>
       </form>
+      {emailError && <p class="error-text" id="ai-email-error" role="alert">{emailError}</p>}
     </section>
   );
 }

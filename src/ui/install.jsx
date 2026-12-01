@@ -9,7 +9,14 @@ export const installPrompt = signal(null);
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt.value = e; });
 window.addEventListener('appinstalled', () => { installPrompt.value = null; });
 
-export function InstallHelp({ compact = false }) {
+/**
+ * compact: the short version on the sign in page, where it is a section of its own (an h2
+ * under the page's h1). In Settings it sits in a sheet that has its own title, so h3.
+ */
+const DEVICES = [['iphone', 'iPhone'], ['android', 'Android'], ['computer', 'Computer']];
+
+export function InstallHelp({ compact = false, headingLevel = compact ? 2 : 3 }) {
+  const Heading = headingLevel === 2 ? 'h2' : 'h3';
   const p = platform();
   const [tab, setTab] = useState(p.iOS ? 'iphone' : p.android ? 'android' : 'computer');
   if (p.standalone) {
@@ -24,15 +31,24 @@ export function InstallHelp({ compact = false }) {
   };
   return (
     <section class="install" aria-labelledby="install-title">
-      <h3 id="install-title"><Icon name="phone" size={18} /> Put it on your home screen</h3>
+      <Heading id="install-title" class="install-title"><Icon name="phone" size={18} /> Put it on your home screen</Heading>
       <p class="small muted">It opens like a real app, full screen and fast.</p>
-      <div class="seg" role="tablist" aria-label="Choose your device">
-        {[['iphone', 'iPhone'], ['android', 'Android'], ['computer', 'Computer']].map(([id, label]) => (
-          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
+      <div class="seg" role="tablist" aria-label="Choose your device" onKeyDown={(e) => {
+        // Standard tab keys, as on the group page: Left and Right move, Home and End jump to the ends.
+        const ids = DEVICES.map(([id]) => id); const i = ids.indexOf(tab);
+        const to = e.key === 'ArrowRight' ? (i + 1) % ids.length : e.key === 'ArrowLeft' ? (i + ids.length - 1) % ids.length : e.key === 'Home' ? 0 : e.key === 'End' ? ids.length - 1 : -1;
+        if (to < 0) return;
+        e.preventDefault(); setTab(ids[to]);
+        requestAnimationFrame(() => { const el = document.getElementById(`inst-${ids[to]}`); if (el) el.focus(); });
+      }}>
+        {DEVICES.map(([id, label]) => (
+          <button key={id} type="button" role="tab" id={`inst-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+            aria-controls="inst-panel" onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
+      <div role="tabpanel" id="inst-panel" aria-labelledby={`inst-${tab}`}>
       {tab === 'iphone' && (
-        <div role="tabpanel">
+        <div>
           <ol class="steps">
             <li>Open this page in <strong>Safari</strong>.</li>
             <li>Tap the <strong>Share</strong> button <Icon name="share" size={16} />.</li>
@@ -43,7 +59,7 @@ export function InstallHelp({ compact = false }) {
         </div>
       )}
       {tab === 'android' && (
-        <div role="tabpanel">
+        <div>
           <ol class="steps">
             <li>Open this page in <strong>Chrome</strong>.</li>
             <li>Tap the menu <Icon name="more" size={16} /> at the top right.</li>
@@ -53,7 +69,7 @@ export function InstallHelp({ compact = false }) {
         </div>
       )}
       {tab === 'computer' && (
-        <div role="tabpanel">
+        <div>
           <ol class="steps">
             <li>Open this page in <strong>Chrome</strong> or <strong>Edge</strong>.</li>
             <li>Click the <strong>Install</strong> icon at the right of the address bar.</li>
@@ -63,6 +79,7 @@ export function InstallHelp({ compact = false }) {
           {installPrompt.value && <button class="btn primary block" onClick={install}><Icon name="download" size={18} /> Install app</button>}
         </div>
       )}
+      </div>
     </section>
   );
 }

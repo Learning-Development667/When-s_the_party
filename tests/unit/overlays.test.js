@@ -29,9 +29,36 @@ describe('bank holidays', () => {
     const rows = parseBankHolidays(json);
     expect(rows).toHaveLength(4);
     expect(bankHolidayLabel(rows[0])).toBe('Bank holiday: New Year’s Day (all of the UK)');
-    expect(bankHolidayLabel(rows[1])).toBe('Bank holiday: 2nd January (Scotland)');
+    // 2 January 2027 is a Saturday, so Monday the 4th is the substitute day.
+    expect(bankHolidayLabel(rows[1])).toBe('Bank holiday: 2nd January, substitute day (Scotland)');
     expect(bankHolidayLabel(rows[2])).toBe('Bank holiday: Summer bank holiday (Scotland)');
     expect(bankHolidayLabel(rows[3])).toBe('Bank holiday: Summer bank holiday (England and Wales and Northern Ireland)');
+  });
+});
+
+describe('substitute days and short names', () => {
+  const json = { 'england-and-wales': { events: [
+    { title: 'Christmas Day', date: '2026-12-25', notes: '' },
+    { title: 'Boxing Day', date: '2026-12-28', notes: 'Substitute day' },
+  ] } };
+  it('keeps GOV.UK\'s substitute note and shows that day as "Bank holiday", so Boxing Day isn\'t on two days', () => {
+    const rows = parseBankHolidays(json);
+    expect(rows[1].n).toBe('Substitute day');
+    expect(rows[0].n).toBe(undefined);
+    const marks = buildMarks({ from: '2026-12-01', to: '2026-12-31', bank: rows, toggles: {} });
+    expect(marks['2026-12-28'][0].bar).toBe('Bank holiday');
+    expect(marks['2026-12-28'][0].label).toBe('Bank holiday: Boxing Day, substitute day (England and Wales)');
+    expect(marks['2026-12-26'].map((m) => m.bar)).toEqual(['Boxing Day']);
+    expect(marks['2026-12-26'][0].short).toBe('Boxing');
+  });
+  it('rows saved before the note was kept are still recognised by their date', () => {
+    const marks = buildMarks({ from: '2026-12-01', to: '2026-12-31', bank: [{ d: '2026-12-28', t: 'Boxing Day', v: ['england-and-wales'] }], toggles: {} });
+    expect(marks['2026-12-28'][0].bar).toBe('Bank holiday');
+  });
+  it('short names for the smallest phones', () => {
+    const marks = buildMarks({ from: '2027-06-01', to: '2027-06-30', members: [{ displayName: 'Gina Smith', birthday: { d: 3, m: 6 } }], toggles: {} });
+    expect(marks['2027-06-20'][0].short).toBe('Father\'s');
+    expect(marks['2027-06-03'][0].short).toBe('Gina\'s');
   });
 });
 

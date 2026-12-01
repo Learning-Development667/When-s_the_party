@@ -1,5 +1,7 @@
 /* ---------- Year view ---------- */
-.dates-bar { position: sticky; top: calc(62px + var(--safe-t)); z-index: 14; display: flex; align-items: center; gap: 8px; margin: 0 -16px 10px; padding: 4px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+/* Sits right under the group's tabs, from their real height (--tabs-h, set by useStickyArea); the
+   tabs' bottom padding tucks under it. When the tabs scroll away (short screens), it sits at the top. */
+.dates-bar { position: sticky; top: max(var(--safe-t), calc(var(--tabs-h, 70px) - 8px + var(--safe-t))); z-index: 14; display: flex; align-items: center; gap: 8px; margin: 0 -16px 10px; padding: 4px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .dates-bar .seg { flex: 1 1 auto; max-width: 360px; min-width: 0; }
 .dates-bar .seg button { padding: 0 8px; }
 .dates-bar .tools { display: flex; gap: 6px; margin-left: auto; }
@@ -19,11 +21,12 @@
 @media (min-width: 1040px) { .yg { grid-template-columns: repeat(4, minmax(0, 1fr)); } .yg.zoomed { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; } }
 .yg.selecting { cursor: crosshair; }
 
-.yg-month { background: var(--surface); border-radius: 16px; padding: 10px 8px 8px; box-shadow: var(--shadow-1); align-self: start; scroll-margin-top: calc(132px + var(--safe-t)); min-width: 0; }
+/* No scroll margin of its own: html's scroll-padding-top already keeps it under the sticky bars. */
+.yg-month { background: var(--surface); border-radius: 16px; padding: 10px 8px 8px; box-shadow: var(--shadow-1); align-self: start; min-width: 0; }
 .yg.zoomed .yg-month { padding: 14px 10px 12px; border-radius: 22px; }
 .yg-title { display: block; width: 100%; text-align: left; font-family: var(--display); font-weight: 400; font-size: 14px; padding: 0 4px 6px; color: var(--text); margin: 0; }
 .yg-title span { font-family: var(--font); font-size: 11px; font-weight: 500; color: var(--text-3); margin-left: 2px; }
-.yg-title.as-btn { min-height: 36px; }
+.yg-title.as-btn { min-height: 44px; }
 .yg.zoomed .yg-title { font-size: 22px; padding: 0 6px 10px; }
 .yg.zoomed .yg-title span { font-size: 14px; }
 .yg-week, .yg-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
@@ -57,16 +60,36 @@ button.yg-cell:active { transform: scale(.9); }
   content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; background: #1E0B3A;
 }
 .lv-best::after { clip-path: polygon(50% 0, 63% 35%, 100% 38%, 71% 62%, 80% 100%, 50% 78%, 20% 100%, 29% 62%, 0 38%, 37% 35%); width: 6px; height: 6px; top: 1px; right: 1px; }
-.yg.mini .lv-good::after, .yg.mini .lv-ok::after { width: 4px; height: 4px; top: 1.5px; right: 1.5px; }
-.yg.mini .yg-cell .n { margin-top: 3px; }
-.yg.mini .yg-cell { font-size: 10.5px; }
+/* The whole year: the number at the top, the shape small at the bottom, so it never covers a digit. */
+.yg.mini .yg-cell { font-size: 10.5px; justify-content: flex-start; padding-top: 2px; }
+.yg.mini .lv-best::after, .yg.mini .lv-good::after, .yg.mini .lv-ok::after { top: auto; right: 50%; bottom: 1.5px; transform: translateX(50%); width: 4px; height: 4px; }
+.yg.mini .lv-best::after { width: 5px; height: 5px; bottom: 1px; }
+.yg.mini .lv-ok::after { box-shadow: inset 0 0 0 1px #1E0B3A; }
+/* The markers can't be read this small (the months have named bars): they stay off here. */
+.yg.mini .marks { display: none; }
+/* The smallest phones: no room for a shape under the number, so the textures carry it (dots for
+   nearly everyone, stripes for some); the month's button says the counts. */
+@media (max-width: 359px) {
+  .yg.mini .yg-cell { padding-top: 1px; }
+  .yg.mini .lv-best::after, .yg.mini .lv-good::after, .yg.mini .lv-ok::after { display: none; }
+}
 .lv-good::after { border-radius: 50%; }
 .lv-ok::after { border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 1.5px #1E0B3A; }
 .yg.zoomed .lv-best::after { width: 11px; height: 11px; top: 4px; right: 4px; }
 .yg.zoomed .lv-good::after, .yg.zoomed .lv-ok::after { width: 7px; height: 7px; top: 5px; right: 5px; }
+/* Phones: the number sits to the left, so the corner shape never covers a two-digit day. */
+@media (max-width: 519px) {
+  .yg.zoomed.mode-group .yg-cell:not(.blank) { align-items: flex-start; padding-left: 6px; }
+  .yg.zoomed .lv-best::after { width: 8px; height: 8px; top: 3px; right: 3px; }
+  .yg.zoomed .lv-good::after, .yg.zoomed .lv-ok::after { width: 6px; height: 6px; top: 4px; right: 4px; }
+}
+@media (max-width: 359px) {
+  .yg.zoomed.mode-group .yg-cell:not(.blank) { padding-left: 4px; font-size: 14px; }
+  .yg.zoomed .lv-best::after { width: 7px; height: 7px; top: 2px; right: 2px; }
+  .yg.zoomed .lv-good::after, .yg.zoomed .lv-ok::after { width: 5px; height: 5px; top: 3px; right: 3px; }
+}
 .legend .sw.lv-best::after { width: 9px; height: 9px; top: 2px; right: 2px; }
 .legend .sw.lv-good::after, .legend .sw.lv-ok::after { width: 6px; height: 6px; top: 3px; right: 3px; }
-@keyframes glow { 0%, 100% { box-shadow: inset 0 0 0 1.5px #1E0B3A, 0 0 0 1px rgba(34,225,165,.9), 0 0 8px rgba(34,225,165,.6); } 50% { box-shadow: inset 0 0 0 1.5px #1E0B3A, 0 0 0 1px rgba(34,225,165,1), 0 0 16px rgba(34,225,165,.95); } }
 
 
 /* My dates */
@@ -78,13 +101,18 @@ button.yg-cell:active { transform: scale(.9); }
 .yg-cell.rep { box-shadow: inset 0 0 0 2px rgba(30,11,58,.55); }
 /* Marking free days: a free day is mint, a blank day (counted as busy) is faded and faintly striped. */
 .my-yes { background: var(--mint); color: #1E0B3A; }
-.yg-cell.my-off { background: var(--cell) repeating-linear-gradient(135deg, transparent 0 5px, rgba(30,11,58,.07) 5px 7px); color: var(--text-3, var(--text-2)); opacity: .7; }
+.yg-cell.my-off { background: var(--cell) repeating-linear-gradient(135deg, transparent 0 5px, rgba(30,11,58,.07) 5px 7px); color: var(--text-2); }
+/* Marking free days, in a month with no free day marked yet: nothing said, so not busy. A dashed outline, no fill. */
+.yg-cell.my-unset, .sw.my-unset { background: transparent; border: 1.5px dashed var(--field-line); color: var(--text-2); }
+.yg.mini .yg-cell.my-unset { border-width: 1px; }
+.yg-unset-note { margin: -4px 4px 10px; padding: 8px 12px; border-radius: 12px; border: 1.5px dashed var(--field-line); color: var(--text-2); }
 .mark-way { margin-bottom: 10px; }
 .mark-way .seg { max-width: 420px; margin-bottom: 8px; }
 .mark-way .seg button { font-size: 13.5px; padding: 0 10px; }
 .mark-way .based-on { margin-bottom: 0; }
 .yg-cell.sel { outline: 3px solid var(--sky); outline-offset: -1px; z-index: 2; }
 .yg-cell.today .n { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 2px; }
+.yg.zoomed .yg-cell.top-pick { box-shadow: inset 0 0 0 2.5px var(--sun); }
 .yg-cell.has-party { box-shadow: 0 0 0 2px var(--purple-light), 0 0 0 3.5px var(--surface); z-index: 2; }
 .yg-cell.has-vote { box-shadow: 0 0 0 2px var(--purple-light); z-index: 2; }
 
@@ -100,7 +128,10 @@ button.yg-cell:active { transform: scale(.9); }
 .mk-birthday { background: var(--pink); border-radius: 50% 50% 1px 1px; }
 :root[data-theme="dark"] .mk { box-shadow: 0 0 0 1px #1E0B3A, 0 0 0 2px rgba(255,255,255,.35); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .mk { box-shadow: 0 0 0 1px #1E0B3A, 0 0 0 2px rgba(255,255,255,.35); } }
-.yg.mini .yg-cell:has(.marks) .n { margin-top: 0; transform: translateY(-1px); }
+/* A marker's own column in lists (the layers switches, a day's details), so every label starts in line. */
+.mk-col { flex: 0 0 24px; width: 24px; height: 20px; display: flex; align-items: center; justify-content: center; }
+.mk-col.sm { flex-basis: 18px; width: 18px; height: 18px; }
+.legend .legend-mk { gap: 4px; }
 
 /* Brush dock (My dates): a floating glass panel with a segmented picker and quiet tools. */
 .dock { position: fixed; left: calc(10px + var(--safe-l)); right: calc(10px + var(--safe-r)); bottom: calc(10px + var(--safe-b)); z-index: 40; animation: sheetIn .3s var(--ease) backwards; pointer-events: none; }
@@ -132,6 +163,33 @@ button.yg-cell:active { transform: scale(.9); }
 .tag.soon { padding: 1px 7px; font-size: 10px; }
 .dock-spacer { height: 150px; }
 @media (max-width: 359px) { .brush { font-size: 10px; } .done-btn { padding: 0 14px; } .tool { font-size: 10px; } }
+/* Toasts sit above the marking buttons, so they never cover Done (or Undo). */
+body:has(.dock) .toasts { bottom: calc(150px + var(--safe-b)); }
+.done-btn span { white-space: nowrap; }
+
+/* Short screens (a phone on its side, or the page magnified): the header scrolls away and
+   the marking buttons shrink to one row of icons, so the calendar keeps most of the screen. */
+@media (max-height: 500px) {
+  .topbar.mydates-top { position: static; }
+  .dock { bottom: calc(6px + var(--safe-b)); }
+  .dock-inner { flex-direction: row; align-items: center; padding: 4px; gap: 4px; border-radius: 22px; }
+  .brushes { flex: 1 1 auto; min-width: 0; }
+  .brush { min-height: 44px; padding: 2px 4px; min-width: 0; flex-direction: row; gap: 6px; }
+  .tool span { display: none; }
+  .dock-row { flex: none; padding: 0; gap: 2px; }
+  .dock-tools { flex: none; }
+  .tool { min-width: 42px; min-height: 44px; }
+  .done-btn { padding: 0 14px; }
+  .dock-spacer { height: 72px; }
+  body:has(.dock) .toasts { bottom: calc(70px + var(--safe-b)); }
+}
+@media (max-height: 500px) and (max-width: 520px) {
+  .brush span { display: none; }
+}
+@media (max-height: 500px) and (max-width: 440px) {
+  .done-btn { padding: 0; width: 44px; justify-content: center; }
+  .done-btn span { display: none; }
+}
 
 /* Day sheet */
 .day-score { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius); }
@@ -217,7 +275,12 @@ input[type="date"].input { min-width: 0; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .vote-btn[aria-pressed="true"] { box-shadow: inset 0 0 0 3px #fff; } }
 .who-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .who-chips li { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 3px; border-radius: 999px; background: var(--surface-2); font-size: 14px; font-weight: 500; }
-.who-chips.quiet li { opacity: .75; }
+/* No reply yet: quieter name text, but the avatar keeps full contrast. */
+.who-chips.quiet li { color: var(--text-2); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+/* A lasting welcome on the group's Dates tab until you've added your own dates. */
+.welcome-dates { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); }
+.welcome-dates h2 { font-family: var(--display); font-size: 17px; font-weight: 400; line-height: 1.2; margin: 0; }
+.welcome-dates p { margin: 0; }
 
 /* Birthdays stand out in the month view: a little cake in the corner. */
 .mk-cake { font-size: 11px; line-height: 8px; display: block; flex: none; }
@@ -235,8 +298,13 @@ input[type="date"].input { min-width: 0; }
 .repeat-row { flex-direction: column; align-items: stretch; gap: 10px; }
 .repeat-more { display: flex; flex-direction: column; gap: 10px; padding-left: 2px; }
 .repeat-more > .select { align-self: flex-start; }
+.repeat-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.repeat-until { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.repeat-until-label { font-weight: 600; }
+.repeat-until .input { width: auto; min-height: 44px; flex: 0 1 auto; }
+.repeat-until .small { flex-basis: 100%; }
 .repeat-sentence { line-height: 2.6; font-size: 15px; }
-.repeat-sentence .select { display: inline-block; vertical-align: middle; margin: 0 2px; }
+.repeat-sentence .select { display: inline-block; vertical-align: middle; margin: 3px 2px; }
 .repeat-preview { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .repeat-preview li { border-radius: 10px; padding: 6px 4px; text-align: center; font-size: 11px; line-height: 1.25; background: var(--cell); color: var(--text-2); }
 .repeat-preview li b { display: block; font-size: 12px; color: inherit; }
@@ -255,6 +323,9 @@ input[type="date"].input { min-width: 0; }
   box-shadow: inset 0 0 0 1px rgba(30, 11, 58, .12), inset 0 1px 0 rgba(255, 255, 255, .45); }
 .ev.cont { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .ev.more { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ev.grow-left { justify-self: end; }
+.ev-short { display: none; }
+@media (max-width: 359px) { .ev-full { display: none; } .ev-short { display: inline; } }
 .ev-name { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; font-weight: 700; line-height: 17px; padding: 0 7px; color: var(--text); pointer-events: none; }
 :root[data-theme="dark"] .ev { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 1px 0 rgba(255, 255, 255, .1); }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ev { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 1px 0 rgba(255, 255, 255, .1); } }
@@ -300,7 +371,7 @@ input[type="date"].input { min-width: 0; }
 .best-top strong { font-family: var(--display); font-weight: 400; font-size: 24px; line-height: 1.1; }
 .best-top span { font-size: 15px; opacity: .92; }
 .best-next { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .18); width: 100%; position: relative; z-index: 1; }
-.best-mini { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 13px;
+.best-mini { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .16); color: #fff; font-size: 13px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
 .best-mini span { opacity: .85; }
 .best-hero .wn-btn { position: relative; z-index: 1; }
@@ -326,3 +397,44 @@ input[type="date"].input { min-width: 0; }
 .my-a, .brush .sw.my-a, .repeat-preview li.on.my-a, .mydates-key .sw.my-a, .part-choice .sw.my-a {
   background: linear-gradient(135deg, var(--mint) 0 49.5%, transparent 50.5% 100%), repeating-linear-gradient(45deg, rgba(30,11,58,.2) 0 2px, transparent 2px 6px), var(--pink); }
 .sw.rep { box-shadow: inset 0 0 0 2px rgba(30,11,58,.55); }
+
+/* Short screens (small phones, Safari with its bars): only the Edit my dates / Options bar stays
+   stuck; the Dates / Parties / People tabs scroll away with the page. */
+@media (max-height: 700px) {
+  .cal-tabs { position: static; }
+}
+
+/* "Tap a month to see each day" / "Pinch to see the whole year", under the key. */
+.cal-hint { margin: -6px 2px 10px; }
+/* Skip to the best dates: hidden until a keyboard reaches it. */
+.skip-inline { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.skip-inline:focus { position: static; width: auto; height: auto; clip: auto; display: inline-flex; align-items: center; min-height: 44px; margin: 0 0 10px; padding: 0 14px;
+  border-radius: 12px; background: var(--purple); color: #fff; font-weight: 700; }
+
+/* A day's panel: step to the day before or after. */
+.day-score .grow { min-width: 0; }
+.day-step { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.day-step .btn { min-height: 44px; gap: 4px; padding: 0 12px; }
+.day-step .btn:disabled { opacity: .4; }
+.day-remind { margin: 4px 2px 0; }
+.day-remind .link-btn, .recs .link-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; vertical-align: middle; }
+
+/* Remind them, on the Best date card. */
+.best-remind { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-top: -4px; color: #fff; font-weight: 700; font-size: 14px;
+  text-decoration: underline; text-underline-offset: 3px; }
+
+/* Filters: the days of the week as round toggles. */
+.weekday-chips { gap: 6px; }
+.chip.day-chip { width: 44px; min-width: 44px; height: 44px; padding: 0; justify-content: center; font-weight: 700; }
+@media (max-width: 359px) { .weekday-chips { gap: 4px; } .chip.day-chip { width: 36px; min-width: 36px; } }
+
+/* Suggest a party: the date chosen, with who can make it. */
+.np-chosen { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 16px; margin-bottom: 8px; }
+.np-chosen strong { font-size: 16px; }
+.np-chosen span { font-size: 13px; }
+.np-chosen::after { display: none; }
+
+/* Filters: From and To side by side, never wider than the screen. */
+.date-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.date-pair > .field { min-width: 0; }
+.date-pair .input { width: 100%; }

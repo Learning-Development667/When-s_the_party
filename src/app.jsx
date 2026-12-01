@@ -16,26 +16,26 @@ import { ensureHomeCalendar } from './store/calendarOps.js';
 import { Join } from './screens/Join.jsx';
 import { CalendarScreen } from './screens/Calendar.jsx';
 import { PartyScreen } from './screens/Party.jsx';
+import { pendingJoin, pendingPath } from './lib/pending.js';
 
 export const online = signal(navigator.onLine !== false);
 window.addEventListener('online', () => { online.value = true; });
 window.addEventListener('offline', () => { online.value = false; });
 
-/** An invite that arrived before the person had signed in. */
-const JOIN_KEY = 'gt.pendingJoin';
-export const pendingJoin = {
-  get() { try { return localStorage.getItem(JOIN_KEY); } catch { return null; } },
-  set(token) { try { localStorage.setItem(JOIN_KEY, token); } catch { /* ignore */ } },
-  clear() { try { localStorage.removeItem(JOIN_KEY); } catch { /* ignore */ } },
-};
+// An invite or party link opened before signing in (see src/lib/pending.js).
+export { pendingJoin, pendingPath };
 
 function Screen() {
   const r = route.value;
   if (r.name === 'privacy') return <Privacy />;
   if (!authReady.value) return null;
   if (!user.value) {
-    if (r.name === 'join') pendingJoin.set(r.params.token);
-    return <Login joining={r.name === 'join' || !!pendingJoin.get()} />;
+    if (r.name === 'join') pendingJoin.set(r.params.token, location.search);
+    // A party link (from WhatsApp) is remembered, so they land back on it once signed in.
+    if (r.name === 'party') pendingPath.set(r.path, location.search);
+    const joining = r.name === 'join' || !!pendingJoin.get();
+    return <Login joining={joining} inviteToken={joining ? (r.name === 'join' ? r.params.token : pendingJoin.get()) : null}
+      party={!joining && (r.name === 'party' || !!pendingPath.get())} />;
   }
   if (profile.value === undefined) return null;
   if (profile.value === null || !profile.value.displayName) return <ProfileSetup />;
@@ -51,7 +51,7 @@ function Screen() {
     case 'mydates': return <MyDatesScreen />;
     default:
       return (
-        <div class="screen"><main class="page">
+        <div class="screen"><main id="main" class="page">
           <Empty icon="help" title="That page has wandered off"
             action={<button class="btn primary" onClick={() => navigate('/', { replace: true })}>Back to home</button>}>
             The link may be old, or the party moved.
@@ -83,10 +83,18 @@ export function App() {
   // Everyone gets their own blank Get Together the first time they sign in.
   const needsHome = signedInReady && !p.homeCalId;
   useEffect(() => { if (needsHome) ensureHomeCalendar(); }, [needsHome, online.value]);
+  // A party link opened while signed out: go back to it once signed in (after any invite is dealt with).
+  useEffect(() => {
+    if (!signedInReady || pendingJoin.get()) return;
+    const to = pendingPath.get();
+    if (!to) return;
+    pendingPath.clear();
+    if (location.pathname + location.search !== to) navigate(to, { replace: true });
+  }, [signedInReady, r.path]);
   return (
     <>
       <div class="status-strip" aria-hidden="true" />
-      <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); const m = document.querySelector('main'); if (m) { m.setAttribute('tabindex', '-1'); m.focus(); } }}>Skip to content</a>
+      <a class="skip-link" href="#main" onClick={(e) => { e.preventDefault(); const m = document.getElementById('main') || document.querySelector('main'); if (m) { m.setAttribute('tabindex', '-1'); m.focus(); } }}>Skip to content</a>
       {!online.value && <div class="offline-banner" role="status">You're offline. You can still look, and changes will sync later.</div>}
       <Screen />
       {/* The tour waits until an invite has been dealt with. */}

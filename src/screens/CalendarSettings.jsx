@@ -9,6 +9,16 @@ import { CameraSheet, canUseCamera } from '../ui/camera.jsx';
 import { navigate } from '../router.js';
 import { haptic } from '../lib/util.js';
 
+/** One background choice. The chosen one has a tick as well as the outline. */
+function Swatch({ name, on, disabled, onClick, background }) {
+  return (
+    <button type="button" class="bg-swatch" aria-pressed={on ? 'true' : 'false'} disabled={disabled} onClick={onClick} style={{ background }}>
+      {on && <span class="bg-tick" aria-hidden="true"><Icon name="check" size={14} /></span>}
+      <span class="bg-name">{name}</span>
+    </button>
+  );
+}
+
 export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClose, onInvite }) {
   const me = user.value.uid;
   const isOwner = cal.ownerId === me;
@@ -29,7 +39,13 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
     setSavedName(true);
     setTimeout(() => setSavedName(false), 2500);
   });
-  const choose = (background) => run(async () => { haptic(8); await setBackground(calId, background); });
+  const choose = (background) => run(async () => {
+    if (background.type === bg.type && background.id === bg.id) return; // already the background
+    haptic(8);
+    await setBackground(calId, background);
+    haptic(12);
+    toast('Background updated');
+  });
   const [camera, setCamera] = useState(false);
   const save = (source) => {
     run(async () => {
@@ -40,8 +56,13 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
       toast('Background updated');
     });
   };
-  const fromLibrary = async () => { const file = await pickImage(); if (file) save(file); };
-  const upload = () => (canUseCamera() ? setCamera(true) : fromLibrary());
+  // The app's own camera where the phone allows it; otherwise the photo picker. Either way the
+  // photo is framed (moved and zoomed) before it's used. camera: false, {} or { file }.
+  const upload = async () => {
+    if (canUseCamera()) { setCamera({}); return; }
+    const file = await pickImage();
+    if (file) setCamera({ file });
+  };
 
   const leave = async () => {
     if (isOwner && others.length === 0) { remove(true); return; }
@@ -78,7 +99,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
 
   return (
     <Sheet title="Calendar settings" onClose={onClose} dirty={() => isAdmin && name.trim() !== cal.name && name.trim() !== ''}>
-      {camera && <CameraSheet title="Background photo" shape="wide" facing="environment" onCapture={save} onLibrary={fromLibrary} onClose={() => setCamera(false)} />}
+      {camera && <CameraSheet title="Background photo" shape="wide" facing="environment" file={camera.file} onCapture={save} onClose={() => setCamera(false)} />}
       <div class="stack lg">
         {isAdmin ? (
           <div class="field">
@@ -97,20 +118,18 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
           <div class="field">
             <span class="label" id="bg-label">Background</span>
             <div class="bg-grid" role="group" aria-labelledby="bg-label">
-              {builtinImages().map((b) => (
-                <button key={b.id} class="bg-swatch" aria-pressed={bg.type === 'builtin' && bg.id === b.id} disabled={busy}
-                  onClick={() => choose({ type: 'builtin', id: b.id })} style={{ background: backgroundCss({ type: 'builtin', id: b.id }) }}>
-                  <span>{b.name}{!b.available ? ' (image coming soon)' : ''}</span>
-                </button>
+              {/* A built-in image is only offered once its file is in the app. A group already set to one
+                  that hasn't arrived yet still sees it as its (selected) choice, showing the brand gradient. */}
+              {builtinImages().filter((b) => b.available || (bg.type === 'builtin' && bg.id === b.id)).map((b) => (
+                <Swatch key={b.id} name={b.name} on={bg.type === 'builtin' && bg.id === b.id} disabled={busy}
+                  onClick={() => choose({ type: 'builtin', id: b.id })} background={backgroundCss({ type: 'builtin', id: b.id })} />
               ))}
               {GRADIENTS.map((g) => (
-                <button key={g.id} class="bg-swatch" aria-pressed={bg.type === 'gradient' && bg.id === g.id} disabled={busy}
-                  onClick={() => choose({ type: 'gradient', id: g.id })} style={{ background: g.css }}>
-                  <span>{g.name}</span>
-                </button>
+                <Swatch key={g.id} name={g.name} on={bg.type === 'gradient' && bg.id === g.id} disabled={busy}
+                  onClick={() => choose({ type: 'gradient', id: g.id })} background={g.css} />
               ))}
               {bg.type === 'custom' && customBg && (
-                <button class="bg-swatch" aria-pressed="true" disabled style={{ background: backgroundCss(bg, customBg) }}><span>Your photo</span></button>
+                <Swatch name="Your photo" on background={backgroundCss(bg, customBg)} onClick={() => {}} />
               )}
             </div>
             <div class="row wrap">

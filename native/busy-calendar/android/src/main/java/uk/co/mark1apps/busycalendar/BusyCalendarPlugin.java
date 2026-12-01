@@ -1,7 +1,9 @@
 package uk.co.mark1apps.busycalendar;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
 import android.content.ContentUris;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.CalendarContract;
@@ -185,5 +187,57 @@ public class BusyCalendarPlugin extends Plugin {
             result.put("spans", spans);
             call.resolve(result);
         }).start();
+    }
+
+    /**
+     * Opens the phone's own calendar app on a new event, filled in with a confirmed
+     * party. Nothing is saved unless the person taps Save there, and no permission
+     * is needed: the calendar app does the adding, not this app.
+     * Takes: title, location, notes, and either allDay + day ("YYYY-MM-DD") or start
+     * and end (milliseconds since 1970, as text) with timeZone ("Europe/London").
+     */
+    @PluginMethod
+    public void addEvent(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_INSERT).setData(CalendarContract.Events.CONTENT_URI);
+        String title = call.getString("title");
+        intent.putExtra(CalendarContract.Events.TITLE, title == null || title.isEmpty() ? "Party" : title);
+        String place = call.getString("location");
+        if (place != null && !place.isEmpty()) intent.putExtra(CalendarContract.Events.EVENT_LOCATION, place);
+        String notes = call.getString("notes");
+        if (notes != null && !notes.isEmpty()) intent.putExtra(CalendarContract.Events.DESCRIPTION, notes);
+        Boolean allDay = call.getBoolean("allDay", false);
+        try {
+            if (allDay != null && allDay) {
+                // All-day events are midnight to midnight in universal time.
+                SimpleDateFormat utcDay = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                utcDay.setTimeZone(TimeZone.getTimeZone("UTC"));
+                String day = call.getString("day");
+                if (day == null) throw new ParseException("missing", 0);
+                long begin = utcDay.parse(day).getTime();
+                intent.putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true);
+                intent.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin);
+                intent.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, begin + 86400000L);
+            } else {
+                // Sent as text, so large numbers arrive exactly.
+                long begin = Long.parseLong(call.getString("start", ""));
+                long end = Long.parseLong(call.getString("end", ""));
+                intent.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin);
+                intent.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end);
+                String zone = call.getString("timeZone");
+                if (zone != null && !zone.isEmpty()) intent.putExtra(CalendarContract.Events.EVENT_TIMEZONE, zone);
+            }
+        } catch (ParseException | NumberFormatException e) {
+            call.reject("The party's date or time couldn't be read.");
+            return;
+        }
+        try {
+            getActivity().startActivity(intent);
+        } catch (ActivityNotFoundException e) {
+            call.reject("No calendar app was found on this phone.", "NO_CALENDAR_APP");
+            return;
+        }
+        JSObject result = new JSObject();
+        result.put("opened", true);
+        call.resolve(result);
     }
 }

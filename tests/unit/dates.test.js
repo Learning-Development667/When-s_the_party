@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addDays, dowOf, daysBetween, rollingMonths, rangeOf, fmtDay, fmtTime, isValidYmd, isWeekend } from '../../src/lib/dates.js';
+import { addDays, dowOf, daysBetween, rollingMonths, rangeOf, fmtDay, fmtTime, isValidYmd, isWeekend, relativeDay } from '../../src/lib/dates.js';
 
 describe('dates', () => {
   it('adds days across months and years', () => {
@@ -34,5 +34,18 @@ describe('dates', () => {
   it('validates dates', () => {
     expect(isValidYmd('2026-02-30')).toBe(false);
     expect(isValidYmd('2026-02-28')).toBe(true);
+  });
+});
+
+describe('relativeDay', () => {
+  it('says today, tomorrow and yesterday', () => {
+    expect(relativeDay('2026-12-01', '2026-12-01')).toBe('today');
+    expect(relativeDay('2026-12-02', '2026-12-01')).toBe('tomorrow');
+    expect(relativeDay('2026-11-30', '2026-12-01')).toBe('yesterday');
+  });
+  it('keeps "in 3 days" and "3 days ago" on one line (non-breaking spaces)', () => {
+    expect(relativeDay('2026-12-04', '2026-12-01')).toBe('in\u00a03\u00a0days');
+    expect(relativeDay('2026-11-28', '2026-12-01')).toBe('3\u00a0days\u00a0ago');
+    expect(relativeDay('2027-01-01', '2026-12-01')).not.toMatch(/ /);
   });
 });

@@ -39,6 +39,8 @@
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only Busy or Free for each day is saved. Your events, their titles and details are never uploaded or shared.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Lets you add a confirmed party to your calendar. Only the party you choose is added, and only when you tap Add. Nothing in your calendar is read or uploaded.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only Busy or Free for each day is saved. Your events, their titles and details are never uploaded or shared.</string>
 	<key>NSCameraUsageDescription</key>

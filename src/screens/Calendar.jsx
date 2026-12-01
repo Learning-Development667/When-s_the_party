@@ -3,15 +3,17 @@ import { Icon } from '../ui/icons.jsx';
 import { Avatar, Empty, Busy } from '../ui/kit.jsx';
 import { InviteSheet } from '../ui/invite.jsx';
 import { user } from '../store/session.js';
-import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
+import { calendars, goneName, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
-import { navigate, back } from '../router.js';
+import { navigate, back, route } from '../router.js';
+import { afterJoin } from '../lib/pending.js';
 import { PeopleTab } from './PeopleTab.jsx';
 import { DatesTab } from './DatesTab.jsx';
 import { PartiesTab, NominateSheet } from './PartiesTab.jsx';
 import { CalendarSettings } from './CalendarSettings.jsx';
 import { needsMyVote } from '../lib/parties.js';
 import { useToday } from '../lib/useToday.js';
+import { useStickyArea } from '../lib/useSticky.js';
 
 const TABS = [['dates', 'Dates', 'calendar'], ['parties', 'Parties', 'party'], ['people', 'People', 'users']];
 const tabKey = (calId) => `gt.tab.${calId}`;
@@ -32,17 +34,11 @@ export function CalendarScreen({ calId }) {
   const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('invite') ? 'invite' : null));
   const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);
+  useStickyArea(`${tab}|${!!(entry && entry.data)}`);
   const setTab = (t) => { setTabState(t); try { sessionStorage.setItem(tabKey(calId), t); } catch { /* ignore */ } };
 
   if (!myCalendarIds().includes(calId) || (entry && entry.status === 'gone')) {
-    return (
-      <div class="screen"><main class="page">
-        <Empty icon="lock" title="You're not in this calendar"
-          action={<button class="btn primary" onClick={() => navigate('/', { replace: true })}>Back to home</button>}>
-          It may have been deleted, or you might need a fresh invite link.
-        </Empty>
-      </main></div>
-    );
+    return <NotInGroup calId={calId} />;
   }
   if (!entry || !entry.data) return <div class="screen"><Busy label="Opening calendar" /></div>;
 
@@ -52,6 +48,8 @@ export function CalendarScreen({ calId }) {
   const isAdmin = !!me && me.role === 'admin';
   const photos = detail.photos.value;
 
+  // The same words are shown and spoken (WCAG 2.5.3, label in name).
+  const peopleText = members.length === 1 ? 'Just you so far' : `${members.length} people`;
   return (
     <div class="screen">
       <header class="cal-hero" style={{ background: backgroundCss(cal.background, entry.bg) }}>
@@ -64,15 +62,15 @@ export function CalendarScreen({ calId }) {
         </div>
         <div class="cal-hero-body">
           <h1>{cal.name}</h1>
-          <button class="cal-hero-people" onClick={() => setTab('people')} aria-label={`${members.length} ${members.length === 1 ? 'member' : 'members'}. Show people`}>
+          <button class="cal-hero-people" onClick={() => setTab('people')} aria-label={`${peopleText}. Show people`}>
             <span class="avatar-stack">
               {members.slice(0, 6).map((m) => <Avatar key={m.uid} name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={30} />)}
             </span>
-            <span>{members.length > 6 ? `+${members.length - 6} more` : members.length === 1 ? 'Just you so far' : `${members.length} people`}</span>
+            <span>{peopleText}</span>
           </button>
         </div>
       </header>
-      <nav class="cal-tabs" aria-label="Calendar sections">
+      <nav class="cal-tabs" data-sticky="tabs" aria-label="Calendar sections">
         <div class="seg" role="tablist" aria-label="Group" onKeyDown={(e) => {
           // Standard tab keys: Left and Right move between tabs, Home and End jump to the ends.
           const ids = TABS.map(([id]) => id); const i = ids.indexOf(tab);
@@ -89,10 +87,13 @@ export function CalendarScreen({ calId }) {
           ))}
         </div>
       </nav>
-      <main class="page wide" id="cal-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} onNominate={(ymd) => setNominate(ymd)} onInvite={() => setSheet('invite')} />}
-        {tab === 'parties' && <PartiesTab calId={calId} detail={detail} onNominate={(ymd) => setNominate(ymd)} />}
-        {tab === 'people' && <PeopleTab calId={calId} cal={cal} detail={detail} isAdmin={isAdmin} onInvite={() => setSheet('invite')} />}
+      {/* The page's main landmark, with the tab panel inside it (a role on <main> would hide the landmark). */}
+      <main class="page wide" id="main">
+        <div id="cal-panel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
+          {tab === 'dates' && <DatesTab calId={calId} cal={cal} detail={detail} onNominate={(ymd) => setNominate(ymd)} onInvite={() => setSheet('invite')} />}
+          {tab === 'parties' && <PartiesTab calId={calId} detail={detail} onNominate={(ymd) => setNominate(ymd)} />}
+          {tab === 'people' && <PeopleTab calId={calId} cal={cal} detail={detail} isAdmin={isAdmin} onInvite={() => setSheet('invite')} />}
+        </div>
       </main>
       {nominate !== undefined && <NominateSheet calId={calId} detail={detail} initialDate={nominate} onClose={() => setNominate(undefined)} />}
       {sheet === 'invite' && <InviteSheet calId={calId} cal={cal} isAdmin={isAdmin} onClose={() => setSheet(null)} />}
@@ -101,5 +102,41 @@ export function CalendarScreen({ calId }) {
           onClose={() => setSheet(null)} onInvite={() => setSheet('invite')} />
       )}
     </div>
+  );
+}
+
+/**
+ * A group I can't open: one I was taken out of (by name, when this phone remembers it),
+ * or a link to a group I've never been in. Also used by the party page.
+ */
+export function NotInGroup({ calId, party = false }) {
+  const name = goneName(calId);
+  // Join from here and the party opens straight after.
+  useEffect(() => { if (party && !name) afterJoin.set(route.value.path); }, [party, name]);
+  const home = () => navigate('/', { replace: true });
+  if (name) {
+    return (
+      <div class="screen"><main class="page" id="main">
+        <Empty icon="lock" title={`You're no longer in ${name}`}
+          action={<button class="btn primary" onClick={home}>Back to home</button>}>
+          An admin removed you, or the group was deleted. If that's a mistake, ask them for a new invite link.
+        </Empty>
+      </main></div>
+    );
+  }
+  return (
+    <div class="screen"><main class="page" id="main">
+      <Empty icon="lock" title={party ? 'This party is in a group you\'re not in yet' : 'You\'re not in this group'}
+        action={(
+          <div class="stack" style={{ alignItems: 'center' }}>
+            <button class="btn primary" onClick={() => navigate('/?join=1', { replace: true })}><Icon name="link" size={18} /> Join a group</button>
+            <button class="link-btn" onClick={home}>Back to home</button>
+          </div>
+        )}>
+        {party
+          ? 'Ask whoever sent it for the group\'s invite link, then tap it to join. You\'ll see the party straight after.'
+          : 'It may have been deleted, or you need an invite link. Ask a friend in the group to send it, then tap it to join.'}
+      </Empty>
+    </main></div>
   );
 }

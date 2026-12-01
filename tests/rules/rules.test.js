@@ -140,8 +140,16 @@ describe('a non-member can read nothing in a calendar', () => {
     });
   }
 
-  it('a signed out visitor cannot fetch an invite, even with the token', async () => {
-    await assertFails(getDoc(doc(anon(), `invites/${TOKEN}`)));
+  it('a signed out visitor can fetch an invite only by its exact token, and never list or change one', async () => {
+    // So the sign in page can say an old link has expired before anyone signs up.
+    await assertSucceeds(getDoc(doc(anon(), `invites/${TOKEN}`)));
+    await assertSucceeds(getDoc(doc(anon(), `invites/${OLD_TOKEN}`)));
+    await assertFails(getDocs(collection(anon(), 'invites')));
+    await assertFails(setDoc(doc(anon(), `invites/${TOKEN}`), { calId: 'cal1', revoked: true }));
+    await assertFails(setDoc(doc(anon(), 'invites/someBrandNewToken1234567'), { calId: 'cal1', calName: 'x', createdAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(anon(), `invites/${TOKEN}`)));
+    // The invite never opens the calendar itself.
+    await assertFails(getDoc(doc(anon(), 'calendars/cal1')));
   });
   it('a non-member cannot ask for notifications to be sent to a calendar', async () => {
     await assertFails(setDoc(doc(as('carol'), 'outbox/cal1_p1_party_nominated'), { type: 'party_nominated', calId: 'cal1', partyId: 'p1', by: 'carol', at: serverTimestamp() }));
@@ -218,6 +226,28 @@ describe('availability', () => {
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: { '2027-01-01': 'b' }, repeat: { 2: 'm' }, updatedAt: serverTimestamp() }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/alice'), { days: {}, repeat: {} }));
   });
+  it('saves only what changed, so two phones can mark dates at once', async () => {
+    const db = as('alice');
+    const ref = doc(db, 'calendars/cal1/availability/alice');
+    // Phone A marks one day and phone B another: both are kept.
+    await assertSucceeds(setDoc(ref, { days: { '2027-06-14': 'b' }, updatedAt: serverTimestamp() }, { mergeFields: ['days.2027-06-14', 'updatedAt'] }));
+    await assertSucceeds(setDoc(ref, { days: { '2027-06-15': 'm' }, repeat: { 3: 'e' } }, { mergeFields: ['days.2027-06-15', 'repeat.3'] }));
+    await assertSucceeds(setDoc(ref, { days: { '2027-06-12': deleteField() } }, { mergeFields: ['days.2027-06-12'] }));
+    await assertSucceeds(setDoc(ref, { cycle: { 2: { s: 'b', on: 1, off: 1, from: '2026-12-01' } }, mode: 'free' }, { mergeFields: ['cycle.2', 'mode'] }));
+    await assertSucceeds(setDoc(ref, { auto: { '2027-06-20': 'b' } }, { mergeFields: ['auto'] }));
+    const after = (await getDoc(ref)).data();
+    if (after.days['2027-06-12'] || after.days['2027-06-14'] !== 'b' || after.days['2027-06-15'] !== 'm' || after.repeat['2'] !== 'b' || after.repeat['3'] !== 'e') {
+      throw new Error(`unexpected merge result ${JSON.stringify(after)}`);
+    }
+    // The result is checked, so a change still can't carry a reason or free text.
+    await assertFails(setDoc(ref, { days: { '2027-06-16': 'Dentist' } }, { mergeFields: ['days.2027-06-16'] }));
+    await assertFails(setDoc(ref, { reason: 'Dentist' }, { mergeFields: ['reason'] }));
+    await assertFails(setDoc(ref, { cycle: { 2: { s: 'b', on: 1, off: 1, from: '2026-12-01', why: 'Pub quiz' } } }, { mergeFields: ['cycle.2'] }));
+    await assertFails(updateDoc(ref, { 'days.Dentist': 'b' }));
+    // A first change can create the document (days and repeat are optional).
+    await assertSucceeds(setDoc(doc(as('bob'), 'users/bob/private/availability'), { days: { '2027-01-01': 'b' } }, { mergeFields: ['days.2027-01-01'] }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/availability'), { repeat: { 9: 'b' } }, { mergeFields: ['repeat.9'] }));
+  });
   it('there is nowhere to store a reason', async () => {
     const db = as('bob');
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, reason: 'Dentist' }));
@@ -251,6 +281,15 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'Pub quiz', on: 3, off: 1, from: '2026-12-01' } } }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 50, off: 1, from: '2026-12-01' } } }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 9: { s: 'e', on: 3, off: 1, from: '2026-12-01' } } }));
+  });
+  it('a repeating pattern can have an end date, and nothing else is added', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' } } }));
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 3, off: 1, from: '2026-12-01', until: '2027-03-30' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: 'Easter' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2026-11-03' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: 20270330 } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: -1, from: '2026-12-01' } } }));
   });
   it('the "at a party" layer is a status letter too, never the party itself', async () => {
     const db = as('bob');
@@ -292,10 +331,24 @@ describe('invites and joining', () => {
     const b = writeBatch(db);
     b.update(doc(db, 'calendars/cal1'), { inviteToken: NEW });
     b.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', revoked: true });
-    b.set(doc(db, `invites/${NEW}`), { calId: 'cal1', calName: "When's the Party", createdAt: serverTimestamp() });
+    b.set(doc(db, `invites/${NEW}`), { calId: 'cal1', calName: "When's the Party", ownerName: 'Alice', createdAt: serverTimestamp() });
     await assertSucceeds(b.commit());
     await assertFails(joinBatch('erin', TOKEN));
     await assertSucceeds(joinBatch('erin', NEW));
+  });
+  it("an invite may carry the owner's first name, short, and nothing else", async () => {
+    const reset = (token, extra) => {
+      const db = as('alice');
+      const b = writeBatch(db);
+      b.update(doc(db, 'calendars/cal1'), { inviteToken: token });
+      b.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', revoked: true });
+      b.set(doc(db, `invites/${token}`), { calId: 'cal1', calName: "When's the Party", createdAt: serverTimestamp(), ...extra });
+      return b.commit();
+    };
+    await assertFails(reset('tooLongOwnerNameToken1234', { ownerName: 'x'.repeat(31) }));
+    await assertFails(reset('numberOwnerNameToken12345', { ownerName: 42 }));
+    await assertFails(reset('extraFieldInviteToken1234', { ownerName: 'Alice', email: 'alice@example.com' }));
+    await assertSucceeds(reset('goodOwnerNameInviteToken1', { ownerName: 'Alice' }));
   });
   it('a used token can never be claimed by another calendar', async () => {
     // Carol runs cal2 and knows cal1's old and current tokens.
@@ -473,6 +526,37 @@ describe('admins and the owner', () => {
     b.delete(doc(db, 'calendars/cal1'));
     b.delete(doc(db, 'users/alice/owned/1'));
     await assertSucceeds(b.commit());
+  });
+  it('deleting starts by closing the group: no new members or parties, and it can be finished later', async () => {
+    // Only the owner can start it (not another admin), and only with nothing else changed.
+    await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1'), { deleting: true }));
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1'), { deleting: 'yes' }));
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1'), { deleting: true, name: 'Renamed' }));
+    const db = as('alice');
+    const first = writeBatch(db);
+    first.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', revoked: true });
+    first.update(doc(db, 'calendars/cal1'), { deleting: true, updatedAt: serverTimestamp() });
+    await assertSucceeds(first.commit());
+    // Once started it can't be undone, and the group takes no changes.
+    await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1'), { deleting: false }));
+    await assertFails(updateDoc(doc(as('dave'), 'calendars/cal1'), { name: 'Still here' }));
+    // Nobody can join with the old token, even going round the invite.
+    await assertFails(setDoc(doc(as('carol'), 'calendars/cal1/members/carol'), joining('carol')));
+    await assertFails(setDoc(doc(as('bob'), 'calendars/cal1/parties/new'), nominating('bob')));
+    // The owner can still finish the job, in as many steps as it takes.
+    await assertSucceeds(deleteDoc(doc(db, 'calendars/cal1/parties/p1')));
+    await assertSucceeds(deleteDoc(doc(db, 'calendars/cal1/assets/background')));
+    const mid = writeBatch(db);
+    mid.delete(doc(db, 'calendars/cal1/members/bob'));
+    mid.delete(doc(db, 'calendars/cal1/availability/bob'));
+    mid.delete(doc(db, 'calendars/cal1/members/dave'));
+    await assertSucceeds(mid.commit());
+    const last = writeBatch(db);
+    last.delete(doc(db, 'calendars/cal1/availability/alice'));
+    last.delete(doc(db, 'calendars/cal1/members/alice'));
+    last.delete(doc(db, 'calendars/cal1'));
+    last.delete(doc(db, 'users/alice/owned/1'));
+    await assertSucceeds(last.commit());
   });
   it('a background must be a small image', async () => {
     const db = as('alice');

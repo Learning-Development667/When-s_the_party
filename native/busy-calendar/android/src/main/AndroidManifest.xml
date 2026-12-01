@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Only asked for when the person taps "Import from my calendar". Read only: the app never writes to the calendar. -->
+    <!-- Only asked for when the person taps "Import from my calendar". Read only: the app never writes to the calendar.
+         "Add to my calendar" hands the party to the phone's own calendar app, which needs no permission. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 </manifest>

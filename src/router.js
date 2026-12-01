@@ -1,5 +1,6 @@
 // A tiny router built on the History API.
 import { signal } from '@preact/signals';
+import { safeDecode } from './lib/links.js';
 
 const ROUTES = [
   ['home', /^\/$/],
@@ -18,7 +19,8 @@ export function parse(full) {
     const m = re.exec(path);
     if (m) {
       const params = {};
-      keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+      // A stray % (a link cut short in a message) must never stop the app from starting.
+      keys.forEach((k, i) => { params[k] = safeDecode(m[i + 1]); });
       return { name, params, path };
     }
   }

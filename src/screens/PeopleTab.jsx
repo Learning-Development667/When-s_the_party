@@ -54,12 +54,12 @@ export function PeopleTab({ calId, cal, detail, isAdmin, onInvite }) {
       {members.length === 1 && (
         <p class="notice">It's just you so far. Invite your people and the calendar comes alive.</p>
       )}
-      {picked && <MemberSheet calId={calId} member={picked} photo={photos[picked.uid]} onClose={() => setPicked(null)} />}
+      {picked && <MemberSheet calId={calId} member={picked} photo={photos[picked.uid]} onInvite={onInvite} onClose={() => setPicked(null)} />}
     </div>
   );
 }
 
-function MemberSheet({ calId, member, photo, onClose }) {
+function MemberSheet({ calId, member, photo, onInvite, onClose }) {
   const [busy, run] = useAction();
   const admin = member.role === 'admin';
   const toggleAdmin = (close) => run(async () => {
@@ -75,8 +75,11 @@ function MemberSheet({ calId, member, photo, onClose }) {
     if (!ok) return;
     run(async () => {
       await removeMember(calId, member.uid);
-      toast(`${member.displayName} has been removed. The invite link is new: share it again with anyone still to join.`, { duration: 7000 });
       close();
+      // One tap to send the new link to anyone still to join (the old one stopped working).
+      toast(`${member.displayName} has been removed. The invite link is new: share it again with anyone still to join.`, {
+        duration: 9000, action: onInvite ? { label: 'Share link', run: onInvite } : null,
+      });
     });
   };
   return (
@@ -90,10 +93,10 @@ function MemberSheet({ calId, member, photo, onClose }) {
           <div class="list">
             <button class="list-item" disabled={busy} onClick={() => toggleAdmin(close)}>
               <Icon name="shield" /><span class="grow"><span class="label">{admin ? 'Remove as admin' : 'Make admin'}</span>
-                <span class="sub" style={{ display: 'block' }}>Admins can invite, remove people and change calendar settings.</span></span>
+                <span class="sub" style={{ display: 'block' }}>Admins can remove people, reset the invite link and change the group's name and background.</span></span>
             </button>
             <button class="list-item" disabled={busy} onClick={() => remove(close)} style={{ color: 'var(--danger)' }}>
-              <Icon name="trash" /><span class="grow label">Remove from calendar</span>
+              <Icon name="trash" /><span class="grow label">Remove from group</span>
             </button>
           </div>
         </div>

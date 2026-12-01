@@ -56,7 +56,23 @@ export function platform() {
   return { iOS, android, standalone, safari, native, desktop: !iOS && !android };
 }
 
+/**
+ * A part of the app that failed to load: usually because an update arrived while the
+ * app was open and the old files have gone from the server (or the phone is offline).
+ * Chrome, Safari and Firefox each word it differently.
+ */
+export function isChunkError(err) {
+  const text = String((err && (err.message || err)) || '');
+  return /dynamically imported module|Importing a module script failed|Unable to preload CSS|Failed to load module script/i.test(text);
+}
+
 export function friendlyError(err) {
+  if (isChunkError(err)) {
+    // Online, the app shows an "Update now" bar for this (see main.jsx).
+    return typeof navigator !== 'undefined' && navigator.onLine === false
+      ? 'That part of the app didn\'t load. Check your connection, then try again.'
+      : 'That part of the app didn\'t load. Tap Update now at the top of the screen to get the latest version.';
+  }
   const code = (err && err.code) || '';
   const map = {
     'auth/invalid-email': 'That email address doesn\'t look right.',

@@ -1,7 +1,7 @@
 // Scheduled jobs for The Get Together. Run by .github/workflows/scheduled.yml.
 //
 //   node scripts/jobs/run.mjs outbox   every 15 minutes: party pushes and vote reminders
-//   node scripts/jobs/run.mjs daily    once a day: birthday reminders, 30 day nudges, tidy up
+//   node scripts/jobs/run.mjs daily    once a day: birthday reminders, 30 day nudges, tidy up, unfinished group deletions
 //   node scripts/jobs/run.mjs weekly   once a week: refresh F1 and bank holiday data, sweep up leftovers
 //   node scripts/jobs/run.mjs all      everything (handy for a manual run)
 //
@@ -321,6 +321,33 @@ async function runTidy() {
   console.log(`Tidy: removed ${outbox + reminders + logs + birthdays + invites} old record(s).`);
 }
 
+/**
+ * A group whose owner started deleting it more than a day ago and never finished (their
+ * phone has not been back online since). The app finishes the job itself when it can;
+ * this is the safety net, so nothing of a deleted group lingers.
+ */
+async function runStalledDeletes() {
+  const snap = await db.collection('calendars').where('deleting', '==', true).limit(50).get();
+  let finished = 0;
+  for (const cal of snap.docs) {
+    const data = cal.data();
+    const since = data.updatedAt && data.updatedAt.toMillis ? data.updatedAt.toMillis() : 0;
+    if (Date.now() - since < DAY) continue;
+    if (DRY) { finished += 1; continue; }
+    if (data.inviteToken) await db.doc(`invites/${data.inviteToken}`).set({ calId: cal.id, revoked: true });
+    const people = await db.collection('users').where('calendarIds', 'array-contains', cal.id).select().get();
+    for (const u of people.docs) await u.ref.update({ calendarIds: FieldValue.arrayRemove(cal.id) });
+    if (data.ownerId && data.ownerSlot) {
+      const slot = db.doc(`users/${data.ownerId}/owned/${data.ownerSlot}`);
+      const s = await slot.get();
+      if (s.exists && s.get('calId') === cal.id) await slot.delete();
+    }
+    await db.recursiveDelete(cal.ref);
+    finished += 1;
+  }
+  console.log(`Unfinished group deletions: ${finished ? `finished ${finished}` : 'none'}.`);
+}
+
 /* ---------- Weekly: refresh F1 and bank holidays ---------- */
 
 async function getJson(url) {
@@ -406,9 +433,9 @@ async function runSweep() {
 
 const TASKS = {
   outbox: [runOutbox],
-  daily: [runOutbox, runBirthdays, runNudges, runTidy],
+  daily: [runOutbox, runBirthdays, runNudges, runTidy, runStalledDeletes],
   weekly: [runWeekly, runSweep],
-  all: [runOutbox, runBirthdays, runNudges, runTidy, runWeekly, runSweep],
+  all: [runOutbox, runBirthdays, runNudges, runTidy, runStalledDeletes, runWeekly, runSweep],
 };
 
 const task = process.argv[2] || 'outbox';

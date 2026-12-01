@@ -49,15 +49,10 @@ These could not be fixed or fully checked without the live site and real phones.
 ## Public TestFlight link (30 Nov)
 - https://testflight.apple.com/join/s6yyDFcr (switched on by the TestFlight public link workflow once Apple approved build 1.12.20). Newer builds go to the Public group and review automatically.
 
-## Agent review: what's left (30 Nov, after five batches)
-Full check: docs in scratchpad audit (127 points). Done in batches 1 to 5 (v1.12.42 to v1.12.46) plus the simplification work. Bigger items still to do:
-- Photos: move and resize before using.
-- My dates saved day by day (two phones never overwrite each other).
-- Deleting a group in one step; an update can't catch an open app mid-use.
-- Best-date maths: done in the user group test fixes (v1.12.57).
-- Headers the same style and aligned on iPad and computer.
-- WhatsApp "Details and RSVP" link for people not in the group or signed out; notification switches when the phone has notifications off; iPhone "Add to my calendar" check.
-- Small: install help tabs on the smallest iPhone, built-in background feedback, goodbye after deleting an account, tour replay text, legends nearer what they explain.
+## Agent review: what's left (1 Dec, v1.12.60)
+- All 84 open points from the reviews and the user group test are done (57 fixed in v1.12.60, 27 already done). See DECISIONS.md.
+- Next: beta test rounds with rotating tester personas (docs/BETA_ROUNDS.md), fixing what each round confirms.
+- New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
 ## Release rhythm (Mark, 29 Nov)
 - Store releases once a day at 17:37 UTC (daily-release.yml) when the version has changed; release now = run that workflow by hand. While Mark is fault finding (he says when), release after each batch of fixes. iPhone builds need Xcode 27.1+ (iPhone Duo).
@@ -133,6 +128,7 @@ Claude builds next:
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 
 ## Mark needs to do
+- On your iPhone, once v1.12.60 is in TestFlight: open a confirmed party and tap "Add to my calendar". It should open your phone's own add-event screen. Tell me if it doesn't.
 - On your iPhone, once v1.12.58 is in TestFlight: open My dates, tap Look, tap a day, and check "In your phone calendar" now shows your events (it used to say "Looking..." for ever). Then try Add, From my phone calendar.
 - Read testers' feedback here: https://console.firebase.google.com/project/the-get-together-74db2/firestore/databases/-default-/data/~2Ffeedback
 1. Follow SETUP.md from top to bottom (about an hour, no command line): https://github.com/Learning-Development667/When-s_the_party/blob/main/SETUP.md

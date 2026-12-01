@@ -1,5 +1,5 @@
 // Builds an .ics calendar file for a confirmed party. Pure, covered by unit tests.
-import { addDays, parts } from './dates.js';
+import { addDays, londonMoment } from './dates.js';
 
 const pad = (n) => String(n).padStart(2, '0');
 // Backslash first, then the characters the format treats as special.
@@ -21,19 +21,21 @@ function fold(line) {
 
 const dateOnly = (ymd) => ymd.replace(/-/g, '');
 
+const utc = (d) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+
 export function buildIcs({ id, title, date, time, place, details, url, calendarName, durationHours = 3, now = new Date() }) {
-  const stamp = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}T${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z`;
+  const stamp = utc(now);
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mark 1 Apps//The Get Together//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
     'BEGIN:VEVENT', `UID:${id}@the-get-together`, `DTSTAMP:${stamp}`,
   ];
   if (time) {
-    // "Floating" local time: 7pm means 7pm wherever the party is.
-    const [h, m] = time.split(':').map(Number);
-    const p = parts(date);
-    const end = new Date(p.y, p.m - 1, p.d, h + durationHours, m);
-    lines.push(`DTSTART:${dateOnly(date)}T${pad(h)}${pad(m)}00`);
-    lines.push(`DTEND:${end.getFullYear()}${pad(end.getMonth() + 1)}${pad(end.getDate())}T${pad(end.getHours())}${pad(end.getMinutes())}00`);
+    // Parties are UK events: 7pm is 7pm UK time, written as universal time so a phone
+    // abroad files it at the right hour (6pm in Lisbon is still 7pm in London).
+    const start = londonMoment(date, time);
+    const end = new Date(start.getTime() + durationHours * 3600000);
+    lines.push(`DTSTART:${utc(start)}`);
+    lines.push(`DTEND:${utc(end)}`);
   } else {
     lines.push(`DTSTART;VALUE=DATE:${dateOnly(date)}`);
     lines.push(`DTEND;VALUE=DATE:${dateOnly(addDays(date, 1))}`);

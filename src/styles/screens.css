@@ -82,7 +82,8 @@
 
 /* ---------- Install help ---------- */
 .install { background: var(--surface); border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; gap: 10px; }
-.install h3 { display: flex; align-items: center; gap: 8px; }
+/* Looks the same as an h3 whether it is an h2 (sign in page) or an h3 (Settings sheet). */
+.install .install-title { display: flex; align-items: center; gap: 8px; font-family: var(--font); font-size: 16px; font-weight: 700; letter-spacing: 0; line-height: 1.45; }
 .steps { margin: 4px 0; padding-left: 0; counter-reset: step; display: flex; flex-direction: column; gap: 10px; list-style: none; }
 .steps li { counter-increment: step; position: relative; padding-left: 38px; min-height: 28px; font-size: 15px; }
 .steps li::before { content: counter(step); position: absolute; left: 0; top: -2px; width: 28px; height: 28px; border-radius: 50%; background: var(--purple); color: #fff; font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; }
@@ -100,7 +101,9 @@
 .wm-dark { display: none; }
 :root[data-theme="dark"] .wm-dark { display: block; } :root[data-theme="dark"] .wm-light { display: none; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .wm-dark { display: block; } :root:not([data-theme="light"]) .wm-light { display: none; } }
-.avatar-btn { border-radius: 50%; padding: 2px; transition: transform .15s var(--ease); }
+.avatar-btn { position: relative; border-radius: 50%; padding: 2px; transition: transform .15s var(--ease); }
+.avatar-gear { position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--purple); color: #fff; box-shadow: 0 0 0 2px var(--bg); pointer-events: none; }
 .avatar-btn:active { transform: scale(.94); }
 
 .countdown {
@@ -155,11 +158,11 @@
 /* ---------- Calendar screen ---------- */
 .cal-hero { position: relative; min-height: 176px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; padding-top: var(--safe-t); background-size: cover; background-position: center; }
 .cal-hero-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(30,11,58,.35) 0%, rgba(30,11,58,.12) 40%, rgba(30,11,58,.82) 100%); pointer-events: none; }
-.cal-hero-bar { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.cal-hero-bar { position: relative; display: flex; align-items: center; gap: 8px; padding: 8px 12px; max-width: 1180px; width: 100%; margin: 0 auto; } /* lines up with .cal-hero-body */
 .cal-hero-body { position: relative; padding: 8px 16px 16px; max-width: 1180px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .cal-hero-body h1 { font-size: clamp(26px, 7vw, 40px); text-shadow: 0 2px 12px rgba(0,0,0,.4); overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } /* a long name never fills half the screen */
-.cal-hero-people { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-size: 14px; font-weight: 500; align-self: flex-start; min-height: 36px; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
+.cal-hero-people { display: inline-flex; align-items: center; gap: 10px; color: #fff; font-size: 14px; font-weight: 500; align-self: flex-start; min-height: 44px; text-shadow: 0 1px 6px rgba(0,0,0,.5); }
 .cal-hero-people .avatar { box-shadow: 0 0 0 2px rgba(255,255,255,.9); }
 .cal-tabs { position: sticky; top: var(--safe-t); z-index: 15; padding: 10px 16px 8px; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .cal-tabs .seg { max-width: 520px; margin: 0 auto; }
@@ -168,7 +171,11 @@
 
 .bg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; align-items: start; }
 .bg-swatch { position: relative; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; display: flex; align-items: flex-end; align-self: start; color: #fff; text-align: left; background-size: cover; background-position: center; transition: transform .15s var(--ease); }
-.bg-swatch span { position: relative; width: 100%; padding: 14px 8px 6px; font-size: 12px; font-weight: 700; line-height: 1.2; background: linear-gradient(180deg, transparent, rgba(30,11,58,.75)); }
+.bg-swatch .bg-name { position: relative; width: 100%; padding: 14px 8px 6px; font-size: 12px; font-weight: 700; line-height: 1.2; background: linear-gradient(180deg, transparent, rgba(30,11,58,.75));
+  overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bg-tick { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--purple); color: #fff; box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(0,0,0,.3); animation: tickIn .25s var(--spring) backwards; }
+@keyframes tickIn { from { opacity: 0; transform: scale(.4); } }
 .bg-swatch[aria-pressed="true"] { outline: 3px solid var(--purple); outline-offset: 2px; }
 .bg-swatch:active { transform: scale(.96); }
 
@@ -202,12 +209,19 @@
 .camera { position: relative; overflow: hidden; border-radius: 22px; background: #000; margin: 0 auto; width: 100%; max-width: 420px; }
 .camera.square { aspect-ratio: 1 / 1; }
 .camera.wide { aspect-ratio: 4 / 3; }
-.camera.square::after { content: ""; position: absolute; inset: 8%; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .35); pointer-events: none; }
+/* The guide shows the part people will see: the whole circle for a profile photo (avatars are
+   round), and the 2:1 strip across the top of the group for a background (a phone shows about 2:1 of the 4:3 photo; wider screens show a thinner middle strip). */
+.camera-guide { position: absolute; pointer-events: none; z-index: 1; }
+.camera.square .camera-guide { inset: 0; border-radius: 50%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .45), inset 0 0 0 2px rgba(255, 255, 255, .7); }
+.camera.wide .camera-guide { left: 0; right: 0; top: 16.67%; bottom: 16.67%; box-shadow: 0 0 0 999px rgba(0, 0, 0, .45), inset 0 0 0 2px rgba(255, 255, 255, .7); }
+.camera.framing { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.camera.framing:active { cursor: grabbing; }
+.camera.framing:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
 .camera video { width: 100%; height: 100%; object-fit: cover; display: block; }
 .camera.mirror video { transform: scaleX(-1); }
 .camera.flash::before { content: ""; position: absolute; inset: 0; background: #fff; z-index: 2; animation: camFlash .25s ease-out forwards; }
 @keyframes camFlash { from { opacity: .9; } to { opacity: 0; } }
-.camera-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #fff; font-size: 15px; z-index: 1; }
+.camera-note { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #fff; font-size: 15px; z-index: 2; background: rgba(0, 0, 0, .35); }
 .camera-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .shutter { width: 72px; height: 72px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 4px var(--purple); display: grid; place-items: center; flex: none; }
 .shutter span { width: 56px; height: 56px; border-radius: 50%; background: var(--grad-text); transition: transform .12s; }
@@ -283,7 +297,15 @@
 .pill-btn.on-image { background: rgba(255, 255, 255, .92); color: #1E0B3A; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
 .btn.whatsapp { background: #0F7A40; color: #fff; text-decoration: none; }
 
-.camera .camera-shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.camera .camera-shot { position: absolute; max-width: none; display: block; -webkit-user-drag: none; }
+.zoom-row { display: flex; align-items: center; gap: 10px; max-width: 420px; width: 100%; margin: 0 auto; color: var(--text-2); }
+.zoom-slider { flex: 1 1 auto; min-width: 0; height: 44px; accent-color: var(--purple); }
+.camera-controls .btn.grow { flex: 1 1 auto; }
+/* Retake (or Choose another) and Use photo share the width, so both fit on the smallest phones. */
+.camera-controls.two .btn { flex: 1 1 0; min-width: 0; padding: 0 12px; }
+.camera-controls .btn.grow { min-width: 0; }
+/* Small phones: the words are enough, so every button fits. */
+@media (max-width: 400px) { .camera-controls .btn svg { display: none; } .camera-controls .btn { padding: 0 14px; } }
 .camera-controls .btn { min-height: 48px; }
 .shutter[aria-disabled="true"] { opacity: .4; }
 
@@ -312,5 +334,10 @@
 
 .pw-wrap { position: relative; }
 .pw-wrap .input { padding-right: 72px; }
-.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-height: 36px; min-width: 56px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--purple-light); }
+.pw-toggle { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); min-height: 44px; min-width: 56px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 700; color: var(--purple-light); }
 .camera-note .btn { margin-top: 10px; }
+
+/* Settings: notification kinds wait for notifications to be on somewhere. */
+.notify-types { margin-top: 10px; }
+.notify-types-head { font-weight: 700; color: var(--text-2); }
+.muted-group .list-item:not(#set-notify-why) { opacity: .6; }

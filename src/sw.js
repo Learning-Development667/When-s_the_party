@@ -28,10 +28,18 @@ self.addEventListener('install', (event) => {
   );
 });
 
+// Older shells are removed, except the one just before this version: a page that was
+// already open when the update arrived may still need its own files (screens and parts
+// it loads later), which are no longer on the server after a deploy. Keeping one older
+// shell lets it carry on until the person taps Update now. caches.keys() lists caches
+// in the order they were made, so the last older one is the previous version.
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('gt-shell-') && k !== SHELL).map((k) => caches.delete(k))))
+      .then((keys) => {
+        const older = keys.filter((k) => k.startsWith('gt-shell-') && k !== SHELL);
+        return Promise.all(older.slice(0, -1).map((k) => caches.delete(k)));
+      })
       .then(() => self.clients.claim())
   );
 });
@@ -50,7 +58,9 @@ async function staleWhileRevalidate(request, { allowPage = false } = {}) {
 }
 
 async function cacheFirst(request) {
-  const cached = await caches.match(request);
+  // This version's own copy first (files like the fonts keep their name between versions),
+  // then any other saved copy, which includes the previous version's files.
+  const cached = (await caches.match(request, { cacheName: SHELL }).catch(() => null)) || (await caches.match(request));
   if (cached) return direct(cached);
   const res = await fetch(request);
   if (res && res.ok && res.type === 'basic' && !isPage(res)) {

@@ -84,7 +84,9 @@ export async function wipeLocalData() {
   try { await terminate(db); await clearIndexedDbPersistence(db); } catch { /* best effort */ }
   try {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('gt.') && key !== 'gt.theme' && key !== 'gt.fbconfig') localStorage.removeItem(key);
+      // gt.finishDelete holds only an account id, so "Finish deleting this account" can be offered after the sign out that interrupted a deletion.
+      // gt.deleted is just "1", so the sign in page can say goodbye after an account is deleted.
+      if (key.startsWith('gt.') && !['gt.theme', 'gt.fbconfig', 'gt.finishDelete', 'gt.deleted'].includes(key)) localStorage.removeItem(key);
     }
     sessionStorage.clear();
   } catch { /* ignore */ }

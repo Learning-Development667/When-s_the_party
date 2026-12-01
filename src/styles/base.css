@@ -24,6 +24,7 @@
   --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
   --ease: cubic-bezier(.2,.9,.3,1); --spring: cubic-bezier(.2,1.3,.4,1);
+  --warn-bg: color-mix(in srgb, var(--sun) 22%, var(--surface)); --warn-edge: inset 0 0 0 1px color-mix(in srgb, var(--sun) 45%, transparent);
   color-scheme: light;
 }
 
@@ -39,6 +40,7 @@
   --edge: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.08);
     --edge: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.08);
     --shadow-2: 0 10px 40px rgba(0,0,0,.55);
+    --warn-bg: var(--surface-2); --warn-edge: inset 3px 0 0 var(--sun), inset 0 0 0 1px color-mix(in srgb, var(--sun) 35%, transparent);
     color-scheme: dark;
   }
 }
@@ -50,6 +52,7 @@
   --cell: #331A5F; --cell-low: #4B3A70; --cell-low-text: #E3DAF5;
   --shadow-1: 0 1px 2px rgba(0,0,0,.3), 0 6px 18px rgba(0,0,0,.28);
   --shadow-2: 0 10px 40px rgba(0,0,0,.55);
+  --warn-bg: var(--surface-2); --warn-edge: inset 3px 0 0 var(--sun), inset 0 0 0 1px color-mix(in srgb, var(--sun) 35%, transparent);
   color-scheme: dark;
 }
 
@@ -65,6 +68,9 @@ body {
 #app:focus { outline: none; }
 h1, h2, h3, h4, p { margin: 0; }
 h1, h2, .display { font-family: var(--display); font-weight: 400; letter-spacing: -.01em; line-height: 1.08; }
+/* No lonely last words: headings balance their lines, and body text avoids a single word on the last line. */
+h1, h2, h3, .display { text-wrap: balance; }
+p, li, .sub, .hint, .notice, .error-text { text-wrap: pretty; }
 h1 { font-size: clamp(26px, 6.4vw, 34px); }
 h2 { font-size: clamp(20px, 5vw, 24px); }
 h3 { font-size: 16px; font-weight: 700; }
@@ -166,9 +172,12 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239B5CFF' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; padding-right: 40px; }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--accent); }
 .input::placeholder, .textarea::placeholder { color: var(--text-3); }
+/* A box with a problem: the danger colour on its border, as well as the message under it. */
+.input[aria-invalid="true"], .select[aria-invalid="true"], .textarea[aria-invalid="true"] { border-color: var(--danger); }
 .error-text { color: var(--danger); font-size: 14px; font-weight: 500; }
 .notice { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: 14px; }
-.notice.warn { background: color-mix(in srgb, var(--sun) 22%, var(--surface)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sun) 45%, transparent); }
+/* Light: a pale sun note. Dark: a plum card with a sun edge (sun mixed into plum turns brown). */
+.notice.warn { background: var(--warn-bg); box-shadow: var(--warn-edge); }
 .notice.bad { background: var(--danger-bg); color: var(--danger); }
 
 .switch { position: relative; width: 52px; height: 32px; flex: none; }
@@ -181,10 +190,10 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .switch input:disabled + .track { opacity: .5; }
 
 .seg { display: flex; padding: 4px; gap: 4px; background: var(--surface-2); border-radius: 999px; }
-.seg button { flex: 1 1 0; min-height: 44px; padding: 0 12px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background .2s, color .2s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.seg button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 999px; font-weight: 700; font-size: 14px; color: var(--text-2); transition: background .2s, color .2s; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--purple); color: #fff; box-shadow: var(--shadow-1); }
 /* Smallest phones: switches inside cards drop their icons so every choice fits. */
-@media (max-width: 359px) { .card .seg button { padding: 0 8px; gap: 4px; } .card .seg button svg { display: none; } }
+@media (max-width: 359px) { .card .seg button { padding: 0 8px; gap: 4px; } .card .seg button svg { display: none; } .install .seg { gap: 2px; } .install .seg button { padding: 0 6px; font-size: 13px; } }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
@@ -276,7 +285,7 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
   background: var(--grad-text, linear-gradient(90deg, #7B2FF7, #FF3D8B)); color: #fff; font-weight: 600; font-size: 14px; line-height: 1.35;
   box-shadow: 0 12px 30px rgba(30, 11, 58, .35); animation: updateIn .35s var(--ease, ease) backwards; }
 .update-bar span { flex: 1 1 auto; min-width: 0; }
-.update-bar .update-go { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; background: #fff; color: #1E0B3A; font-weight: 700; font-size: 14px; }
+.update-bar .update-go { flex: none; min-height: 44px; padding: 0 14px; border-radius: 999px; background: #fff; color: #1E0B3A; font-weight: 700; font-size: 14px; }
 .update-bar .update-x { flex: none; width: 36px; height: 40px; border-radius: 999px; color: #fff; font-size: 22px; line-height: 1; }
 @keyframes updateIn { from { opacity: 0; transform: translate(-50%, -16px); } }
 
@@ -287,9 +296,15 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
   outline: 3px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(30, 11, 58, .65); }
 .input:focus-visible, .select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* Keep the focused day clear of the sticky bars and the bottom marking bar (WCAG 2.4.11). */
-html { scroll-padding-top: calc(130px + var(--safe-t)); scroll-padding-bottom: calc(190px + var(--safe-b)); }
+/* --sticky-h is the real bottom of the stuck bars (safe area included), measured by useStickyArea. */
+html { scroll-padding-top: calc(var(--sticky-h, calc(130px + var(--safe-t))) + 8px); scroll-padding-bottom: calc(190px + var(--safe-b)); }
 
 /* Held sideways (or on the iPhone Duo), the camera sits at the left or right edge: keep content clear of it. */
-.topbar { padding-left: calc(12px + var(--safe-l)); padding-right: calc(12px + var(--safe-r)); }
+/* On iPad and computer the header lines up with the page under it (720px, or 1180px for wide
+   pages): the back button's arrow sits over the content's left edge rather than at the window edge. */
+.topbar { --bar-w: 720px;
+  padding-left: max(calc(12px + var(--safe-l)), calc((100% - var(--bar-w)) / 2 + 4px));
+  padding-right: max(calc(12px + var(--safe-r)), calc((100% - var(--bar-w)) / 2 + 4px)); }
+.topbar.wide { --bar-w: 1180px; }
 .page { padding-left: calc(16px + var(--safe-l)); padding-right: calc(16px + var(--safe-r)); }
 img, video, canvas { max-width: 100%; }

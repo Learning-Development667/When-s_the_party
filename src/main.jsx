@@ -6,6 +6,7 @@ import './styles/calendar.css';
 import { initFirebase } from './firebase.js';
 import { VERSION } from './version.js';
 import { isNative, startNativeShell } from './native.js';
+import { isChunkError } from './lib/util.js';
 
 // The full animation (2.8s, so the Mark 1 Apps logo has landed) plays on the first launch of
 // each version. After that the loading screen only stays while loading (at least 0.7s, so it
@@ -54,7 +55,7 @@ function hideSplash() {
 
 function setupNeeded() {
   root.innerHTML = `
-    <div class="screen"><main class="page" style="max-width:520px;padding-top:calc(48px + env(safe-area-inset-top))">
+    <div class="screen"><main id="main" class="page" style="max-width:520px;padding-top:calc(48px + env(safe-area-inset-top))">
       <div class="empty">
         <h1>Nearly there</h1>
         <p>The Get Together hasn't been connected to Firebase yet. Follow the steps in SETUP.md, then reload this page.</p>
@@ -102,13 +103,16 @@ async function start() {
 
 // If the app's own files fail to load (for example just after an update), try once
 // more with a fresh page rather than leaving the loading screen running forever.
-start().catch((err) => {
+start().then(() => {
+  appStarted = true;
+  setTimeout(() => { try { sessionStorage.removeItem('gt.partRetry'); } catch { /* ignore */ } }, 15000);
+}).catch((err) => {
   console.error(err);
   let tried = false;
   try { tried = sessionStorage.getItem('gt.retry') === '1'; sessionStorage.setItem('gt.retry', '1'); } catch { tried = true; }
   if (!tried) { location.reload(); return; }
   root.innerHTML = `
-    <div class="screen"><main class="page" style="max-width:520px;padding-top:calc(48px + env(safe-area-inset-top))">
+    <div class="screen"><main id="main" class="page" style="max-width:520px;padding-top:calc(48px + env(safe-area-inset-top))">
       <div class="empty">
         <h1>That didn't load</h1>
         <p>Please check your connection, then try again.</p>
@@ -139,6 +143,25 @@ function showUpdateBar() {
   document.body.appendChild(bar);
 }
 if (import.meta.env.DEV) window.__gtShowUpdateBar = showUpdateBar;
+
+// A part of the app that won't load once it is open (a screen or feature loaded later,
+// such as Birthday reminders), usually because an update arrived mid-use and the old
+// files have gone from the server. Offer the update rather than leaving a dead end:
+// signed out there's nothing to lose, so reload (once); signed in, show Update now.
+// The startup files are handled by start() above. The store app carries its own files.
+let appStarted = false;
+async function partFailedToLoad() {
+  if (!appStarted || isNative || navigator.onLine === false) return;
+  const session = await import('./store/session.js').catch(() => null);
+  if (session && session.authReady.value && !session.user.value) {
+    let tried = true;
+    try { tried = sessionStorage.getItem('gt.partRetry') === '1'; sessionStorage.setItem('gt.partRetry', '1'); } catch { /* ignore */ }
+    if (!tried) { location.reload(); return; }
+  }
+  showUpdateBar();
+}
+window.addEventListener('vite:preloadError', () => { partFailedToLoad(); });
+window.addEventListener('unhandledrejection', (e) => { if (isChunkError(e.reason)) partFailedToLoad(); });
 // The store app carries its own files, so it needs no service worker.
 if ('serviceWorker' in navigator && import.meta.env.PROD && !isNative) {
   window.addEventListener('load', async () => {

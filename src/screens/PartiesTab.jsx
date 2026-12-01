@@ -4,9 +4,11 @@ import { confirmDialog, Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
 import { nominateParty, updateParty } from '../store/partyOps.js';
 import { addDays, fmtDay, fmtTime, isValidYmd, londonYmd, MONTHS_SHORT, relativeDay, rollingMonths } from '../lib/dates.js';
-import { DEFAULT_FILTERS, scoreRange, shortLine, topDates } from '../lib/scoring.js';
+import { activeFilterCount, dayLabel, peopleLine, quietFamilyDay, scoreRange, shortLine, topDates, withOwnParties } from '../lib/scoring.js';
+import { loadFilters } from './DatesTab.jsx';
 import { haptic } from '../lib/util.js';
-import { votingOpen } from '../lib/parties.js';
+import { partyProblems, votingOpen } from '../lib/parties.js';
+import { PARTY_FIELDS } from '../lib/forms.js';
 import { useToday } from '../lib/useToday.js';
 import { navigate } from '../router.js';
 
@@ -65,7 +67,7 @@ export function PartiesTab({ calId, detail, onNominate }) {
       <button class="btn party block" onClick={() => onNominate(null)}><Icon name="party" size={18} /> Suggest a party</button>
       {upcoming.length === 0 && (
         <div class="card">
-          <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a date that glows and suggest one.</Empty>
+          <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a mint day (or the Best date at the top of Dates) and suggest one.</Empty>
         </div>
       )}
       {confirmed.length > 0 && <h2 class="section-title" style={{ margin: '12px 4px 0' }}>Confirmed</h2>}
@@ -88,12 +90,16 @@ export function PartiesTab({ calId, detail, onNominate }) {
 export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   const today = useToday();
   const members = detail.members.value || [];
-  const availability = detail.availability.value || {};
-  const suggestions = useMemo(() => {
+  const remote = detail.availability.value;
+  const parties = detail.parties.value;
+  // The same sums as the Dates tab: this visit's filters, and people at this group's own party free that day.
+  const filters = useMemo(() => loadFilters(calId), [calId]);
+  const { byDay, suggestions } = useMemo(() => {
     const days = rollingMonths(today, 12).flatMap((m) => m.days);
-    const taken = (detail.parties.value || []).filter((p) => p.status !== 'cancelled' && (!party || p.id !== party.id)).map((p) => p.date);
-    return topDates(scoreRange(members, availability, days, DEFAULT_FILTERS, today).byDay, { limit: 5, from: today, exclude: taken });
-  }, [members, availability, today, detail.parties.value]);
+    const taken = (parties || []).filter((p) => p.status !== 'cancelled' && (!party || p.id !== party.id)).map((p) => p.date);
+    const scored = scoreRange(members, withOwnParties(remote || {}, parties), days, filters, today);
+    return { byDay: scored.byDay, suggestions: topDates(scored.byDay, { limit: 5, from: today, exclude: taken, notice: filters.from ? 0 : 7 }) };
+  }, [members, remote, today, parties, filters]);
 
   const startDeadline = (date) => {
     const week = addDays(today, 7);
@@ -118,25 +124,24 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
     setDate(d);
     if (!touchedDeadline && isValidYmd(d)) setDeadline(startDeadline(d));
   };
-  const problems = [];
-  if (!title.trim()) problems.push('Give it a name.');
-  if (!isValidYmd(date)) problems.push('Choose a date.');
-  else if (date < today && (!party || date !== party.date)) problems.push('The date has already passed.');
-  const moved = !!party && isValidYmd(date) && date !== party.date;
-  // A confirmed party keeps its date: no voting deadline to worry about unless it moves.
-  const askDeadline = !party || moved || party.status !== 'confirmed';
-  // One party a day: suggest a different date, or vote on the one already there.
-  const clash = isValidYmd(date) && (detail.parties.value || []).find((p) => p.date === date && (!party || p.id !== party.id) && p.status !== 'cancelled');
-  if (clash) problems.push(`"${clash.title}" is already on ${fmtDay(date)}. Pick another day, or vote on that one.`);
-  if (askDeadline) {
-    if (!isValidYmd(deadline)) problems.push('Choose when voting closes.');
-    else if (isValidYmd(date) && deadline > date) problems.push('Voting should close on or before the party date.');
-    else if ((!party || moved || deadline !== existingDeadline) && deadline < today) problems.push('Voting can\'t close in the past.');
-  }
+  const chosen = isValidYmd(date) && date >= today && byDay[date] && byDay[date].count ? byDay[date] : null;
+  const others = suggestions.filter((s) => s.ymd !== date);
+  const { problems, moved, askDeadline } = partyProblems({ title, date, deadline, today, party, existingDeadline, parties: detail.parties.value || [] });
+  // The reason shows once they've typed a name or tried to save, never as a telling-off on a fresh form.
+  const [tried, setTried] = useState(false);
+  const problem = (tried || title) && problems[0] ? problems[0] : null;
+  const bad = (field) => (problem && problem.field === field ? { 'aria-invalid': 'true', 'aria-describedby': 'np-error' } : {});
+  // The message sits right under the box it is about, so it is on screen when that box gets the cursor.
+  const errorFor = (field) => problem && problem.field === field && <p class="error-text" id="np-error" role="alert">{problem.text}</p>;
 
   const submit = (e, close) => {
     e.preventDefault();
-    if (problems.length) return;
+    if (problems.length) {
+      setTried(true);
+      const el = document.getElementById(PARTY_FIELDS[problems[0].field]);
+      if (el) el.focus();
+      return;
+    }
     run(async () => {
       const fields = { title, date, time, place, details, deadline, deadlineTouched: deadline !== existingDeadline };
       if (party) {
@@ -164,18 +169,26 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
     <Sheet title={party ? 'Edit party' : 'Suggest a party'} onClose={onClose}
       dirty={() => title.trim() !== ((party && party.title) || '').trim() || place.trim() !== ((party && party.place) || '').trim() || details.trim() !== ((party && party.details) || '').trim()}>
       {(close) => (
-        <form class="stack lg" onSubmit={(e) => submit(e, close)}>
+        <form class="stack lg" onSubmit={(e) => submit(e, close)} noValidate>
           <div class="field">
             <label for="np-title">What's the occasion?</label>
-            <input id="np-title" class="input" value={title} maxLength={80} placeholder="Summer barbecue" data-autofocus onInput={(e) => setTitle(e.currentTarget.value)} />
+            <input id="np-title" class="input" {...bad('title')} value={title} maxLength={80} placeholder="Summer barbecue" data-autofocus onInput={(e) => setTitle(e.currentTarget.value)} />
+            {errorFor('title')}
           </div>
           <div class="field">
             <span class="label" id="np-date-label">Date</span>
-            {suggestions.length > 0 && (
+            {chosen && (
+              <div class={`np-chosen lv-${chosen.level}`} role="status">
+                <strong>{fmtDay(date, { weekday: 'long', month: 'long' })}</strong>
+                <span>{members.length > 1 && !chosen.everyoneFree ? `${dayLabel(chosen)} · ${peopleLine(chosen)}` : peopleLine(chosen)}</span>
+                {quietFamilyDay(chosen) && <span>Nobody has marked it busy, but most people have family plans that day. Check first.</span>}
+              </div>
+            )}
+            {others.length > 0 && (
               <>
-                <span class="hint">Best dates for this group:</span>
+                <span class="hint">{chosen ? 'Other good dates' : 'Best dates for this group'}{activeFilterCount(filters) ? ' (with your filters)' : ''}:</span>
                 <div class="chips" role="group" aria-labelledby="np-date-label">
-                  {suggestions.map((s) => (
+                  {others.map((s) => (
                     <button key={s.ymd} type="button" class="chip" aria-pressed={date === s.ymd} onClick={() => { haptic(6); pickDate(s.ymd); }}>
                       {fmtDay(s.ymd)} <span class="tiny" style={{ opacity: 0.85 }}>{shortLine(s)}</span>
                     </button>
@@ -184,7 +197,8 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
               </>
             )}
             <label class="hint" for="np-date">Or pick any date</label>
-            <input id="np-date" class="input" type="date" min={party && party.date < today ? undefined : today} value={date} onInput={(e) => pickDate(e.currentTarget.value)} />
+            <input id="np-date" class="input" type="date" {...bad('date')} min={party && party.date < today ? undefined : today} value={date} onInput={(e) => pickDate(e.currentTarget.value)} />
+            {errorFor('date')}
           </div>
           <div class="row" style={{ alignItems: 'flex-start' }}>
             <div class="field grow">
@@ -194,11 +208,12 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
             {askDeadline && (
               <div class="field grow">
                 <label for="np-deadline">Voting closes</label>
-                <input id="np-deadline" class="input" type="date" min={today} max={isValidYmd(date) ? date : undefined} value={deadline}
+                <input id="np-deadline" class="input" type="date" {...bad('deadline')} min={today} max={isValidYmd(date) ? date : undefined} value={deadline}
                   onInput={(e) => { setDeadline(e.currentTarget.value); setTouchedDeadline(true); }} />
               </div>
             )}
           </div>
+          {errorFor('deadline')}
           <div class="field">
             <label for="np-place">Place <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
             <input id="np-place" class="input" value={place} maxLength={120} placeholder="Our garden, The Crown, the beach…" onInput={(e) => setPlace(e.currentTarget.value)} />
@@ -207,8 +222,7 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
             <label for="np-details">Details <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
             <textarea id="np-details" class="textarea" value={details} maxLength={2000} placeholder="What to bring, dress code, who's driving…" onInput={(e) => setDetails(e.currentTarget.value)} />
           </div>
-          {problems.length > 0 && title && <p class="error-text" role="alert">{problems[0]}</p>}
-          <button class="btn party block" type="submit" disabled={busy || problems.length > 0}>
+          <button class="btn party block" type="submit" disabled={busy}>
             {party ? 'Save changes' : 'Suggest it and open voting'}
           </button>
         </form>

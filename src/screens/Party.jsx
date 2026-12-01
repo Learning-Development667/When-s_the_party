@@ -1,24 +1,40 @@
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { Icon, WhatsAppLogo } from '../ui/icons.jsx';
 import { Avatar, Busy, Empty, TopBar, toast, confirmDialog, useAction } from '../ui/kit.jsx';
-import { user } from '../store/session.js';
+import { profile, user } from '../store/session.js';
 import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { castVote, confirmParty, deleteParty, reopenParty } from '../store/partyOps.js';
 import { NominateSheet, voteCounts } from './PartiesTab.jsx';
+import { NotInGroup } from './Calendar.jsx';
 import { canVoteNow, votingOpen } from '../lib/parties.js';
 import { useToday } from '../lib/useToday.js';
-import { fmtDay, fmtLong, fmtTime, londonYmd, relativeDay, todayYmd, toYmd } from '../lib/dates.js';
+import { fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, relativeDay, todayYmd } from '../lib/dates.js';
 import { scoreDay, dayLabel } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
-import { publicOrigin } from '../native.js';
+import { addPhoneEvent, isNative, publicOrigin } from '../native.js';
+import { googleCalendarUrl, partyShareText, partyUrl, phoneEvent } from '../lib/partyLinks.js';
+import { inviteUrl } from '../ui/invite.jsx';
 
 const VOTES = [['going', 'Going', 'check'], ['maybe', 'Maybe', 'help'], ['cant', 'Can\'t', 'x']];
 const celebratedKey = (id) => `gt.celebrated.${id}`;
 
 async function addToCalendar(party, calName, url) {
+  // Store apps: the phone's own New Event screen, filled in (iPhone and Android).
+  if (isNative) {
+    try {
+      const r = await addPhoneEvent(phoneEvent(party, calName, url));
+      if (r.added) { haptic(10); toast('Added to your calendar.'); }
+      return;
+    } catch (err) {
+      if (!err || err.code !== 'gt/not-available') { toast((err && err.userMessage) || 'Your calendar couldn\'t be opened. Try Google Calendar instead.', { bad: true }); return; }
+      // An older app build without it: Google Calendar works everywhere.
+      window.open(googleCalendarUrl(party, calName, url), '_blank', 'noopener');
+      return;
+    }
+  }
   const ics = buildIcs({ id: party.id, title: party.title, date: party.date, time: party.time, place: party.place, details: party.details, url, calendarName: calName });
   const name = icsFileName(party.title);
   const file = new File([ics], name, { type: 'text/calendar' });
@@ -41,31 +57,10 @@ async function addToCalendar(party, calName, url) {
   toast('Calendar file downloaded. Open it to add the party.');
 }
 
-/** A second route that works everywhere: a ready-filled Google Calendar event. */
-function googleCalendarLink(party, calName, url) {
-  const day = party.date.replace(/-/g, '');
-  let dates;
-  if (party.time) {
-    const [h, m] = party.time.split(':').map(Number);
-    const p2 = (n) => String(n).padStart(2, '0');
-    const end = new Date(+party.date.slice(0, 4), +party.date.slice(5, 7) - 1, +party.date.slice(8), h + 3, m);
-    dates = `${day}T${p2(h)}${p2(m)}00/${end.getFullYear()}${p2(end.getMonth() + 1)}${p2(end.getDate())}T${p2(end.getHours())}${p2(end.getMinutes())}00`;
-  } else {
-    const next = new Date(+party.date.slice(0, 4), +party.date.slice(5, 7) - 1, +party.date.slice(8) + 1);
-    dates = `${day}/${toYmd(next).replace(/-/g, '')}`;
-  }
-  const q = new URLSearchParams({ action: 'TEMPLATE', text: party.title, dates, details: [party.details, `Planned with ${calName} on The Get Together.`, url].filter(Boolean).join('\n\n'), location: party.place || '' });
-  return `https://calendar.google.com/calendar/render?${q.toString()}`;
-}
-
-function whatsappLink(party, url) {
-  const when = `${fmtLong(party.date)}${party.time ? ` at ${fmtTime(party.time)}` : ''}`;
-  const lines = [`\u{1F389} It's on! ${party.title}`, when, party.place || '', '', `Details and RSVP: ${url}`].filter((l, i) => l !== '' || i === 3);
-  return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
-}
-
 export function PartyScreen({ calId, partyId }) {
   const entry = calendars.value[calId];
+  // Hooks stay above the early returns below.
+  const today = useToday();
   const detail = useCalendarDetail(calId);
   const [editing, setEditing] = useState(false);
   const [busy, run] = useAction();
@@ -93,19 +88,11 @@ export function PartyScreen({ calId, partyId }) {
     [party && party.date, availability, members],
   );
 
-  if (!myCalendarIds().includes(calId)) {
-    return (
-      <div class="screen"><main class="page">
-        <Empty icon="lock" title="You're not in this calendar" action={<button class="btn primary" onClick={() => navigate('/', { replace: true })}>Back to home</button>}>
-          Ask a member for an invite link to see this party.
-        </Empty>
-      </main></div>
-    );
-  }
+  if (!myCalendarIds().includes(calId) || (entry && entry.status === 'gone')) return <NotInGroup calId={calId} party />;
   if (parties === null || !entry || !entry.data) return <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><Busy /></div>;
   if (!party) {
     return (
-      <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><main class="page">
+      <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><main id="main" class="page">
         <Empty icon="party" title="This party has been called off" action={<button class="btn primary" onClick={() => navigate(`/c/${calId}`, { replace: true })}>Back to the calendar</button>}>
           It was deleted by the organiser or an admin.
         </Empty>
@@ -123,10 +110,12 @@ export function PartyScreen({ calId, partyId }) {
   const open = votingOpen(party);
   // Deadlines are UK days, so everyone sees the same one wherever their phone is.
   const deadline = party.voteDeadline && party.voteDeadline.toDate ? londonYmd(party.voteDeadline.toDate()) : null;
-  const today = useToday();
   const past = party.date < today;
   const canVote = canVoteNow(party, today);
-  const url = `${publicOrigin()}/c/${calId}/party/${partyId}`;
+  const url = partyUrl(publicOrigin(), calId, partyId, { title: party.title, group: cal.name });
+  // People not in the group yet can join from the same message (every member can share the invite).
+  const joinUrl = cal.inviteToken ? inviteUrl(cal.inviteToken, { name: cal.name, by: profile.value && profile.value.displayName }) : '';
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(partyShareText(party, url, { joinUrl, group: cal.name }))}`;
 
   const vote = (value) => run(async () => {
     haptic(12);
@@ -154,14 +143,14 @@ export function PartyScreen({ calId, partyId }) {
   return (
     <div class="screen">
       <TopBar title={cal.name} backTo={`/c/${calId}`} />
-      <main class="page">
+      <main id="main" class="page">
         <div class="stack lg">
           <section class={`party-hero${confirmed ? ' confirmed' : ''}`}>
             <span class="kicker">{past ? (confirmed ? 'It happened' : 'This one has passed') : confirmed ? 'It\'s on!' : open ? 'Up for a vote' : 'Voting closed'}</span>
             <h1>{party.title}</h1>
             <ul class="party-facts">
               <li><Icon name="calendar" size={18} /> <span>{fmtLong(party.date)}{!past ? ` (${relativeDay(party.date, today)})` : ''}</span></li>
-              {party.time && <li><Icon name="clock" size={18} /> <span>{fmtTime(party.time)}</span></li>}
+              {party.time && <li><Icon name="clock" size={18} /> <span>{fmtTime(party.time)}{phoneOffUkTime(londonMoment(party.date, party.time).getTime()) ? ' UK time' : ''}</span></li>}
               {party.place && <li><Icon name="pin" size={18} /> <span>{party.place}</span></li>}
             </ul>
           </section>
@@ -169,8 +158,8 @@ export function PartyScreen({ calId, partyId }) {
           {confirmed && !past && (
             <div class="party-actions">
               <button class="btn primary" onClick={() => addToCalendar(party, cal.name, url)}><Icon name="download" size={18} /> Add to my calendar</button>
-              <a class="btn whatsapp" href={whatsappLink(party, url)} target="_blank" rel="noopener noreferrer"><WhatsAppLogo /> Share to WhatsApp</a>
-              <a class="link-btn small center" style={{ gridColumn: '1 / -1' }} href={googleCalendarLink(party, cal.name, url)} target="_blank" rel="noopener noreferrer">Use Google Calendar instead</a>
+              <a class="btn outline" href={googleCalendarUrl(party, cal.name, url)} target="_blank" rel="noopener noreferrer"><Icon name="calendar" size={18} /> Google Calendar</a>
+              <a class="btn whatsapp" style={{ gridColumn: '1 / -1' }} href={whatsapp} target="_blank" rel="noopener noreferrer"><WhatsAppLogo /> Share to WhatsApp</a>
             </div>
           )}
 

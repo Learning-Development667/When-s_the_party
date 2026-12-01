@@ -56,16 +56,26 @@ function encode(canvas, quality) {
 const bytesOf = (dataUrl) => Math.ceil((dataUrl.length - dataUrl.indexOf(',') - 1) * 0.75);
 
 /**
- * A photo from the library, cropped from the middle to a shape (1 = square, 4/3 = wide)
- * and at most 1600px across: for the Retake / Use photo preview.
+ * A whole photo from the library, at most 2048px across, so it can be moved and zoomed
+ * in the Retake / Use photo preview before anything is cut off.
  */
-export function fileToCanvas(file, ratio = 1) {
+export function fileToCanvas(file, maxSide = 2048) {
   return shrink(file, (w, h) => {
-    let sw = w; let sh = Math.round(w / ratio);
-    if (sh > h) { sh = h; sw = Math.round(h * ratio); }
-    const scale = Math.min(1, 1600 / Math.max(sw, sh));
-    return { sx: (w - sw) / 2, sy: (h - sh) / 2, sw, sh, tw: Math.round(sw * scale), th: Math.round(sh * scale) };
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    return { sx: 0, sy: 0, sw: w, sh: h, tw: Math.max(1, Math.round(w * scale)), th: Math.max(1, Math.round(h * scale)) };
   });
+}
+
+/** Cuts out the framed part of a picture (rect from lib/photoFrame.js cropRect), at most maxSide across. */
+export function cropToCanvas(source, rect, maxSide = 1600) {
+  const scale = Math.min(1, maxSide / Math.max(rect.sw, rect.sh));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(rect.sw * scale));
+  canvas.height = Math.max(1, Math.round(rect.sh * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 /** Square profile photo, 256px. */

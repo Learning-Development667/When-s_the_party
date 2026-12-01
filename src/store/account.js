@@ -10,6 +10,7 @@ import { leaveCalendar, deleteCalendar, userError } from './calendarOps.js';
 import { disablePush } from './push.js';
 import { credentialFrom } from './session.js';
 import { isNative, nativeCredential } from '../native.js';
+import { markAccountDeleted, setFinishDelete } from '../lib/firstRun.js';
 
 const RECENT_MS = 4 * 60 * 1000;
 
@@ -105,13 +106,17 @@ export async function deleteAccount(plan, onStep = () => {}) {
   catch (err) {
     // Everything is gone except the sign in itself. Signing in once more lets it finish.
     if (err && err.code === 'auth/requires-recent-login') {
-      const e = userError('Your data has been deleted. To finish closing the account, sign in once more and choose "Delete this account".', 'gt/almost');
+      // Remembered on this device (the sign out keeps it), so the profile screen offers to finish.
+      setFinishDelete(me);
+      const e = userError('Your data has been deleted. To finish closing the account, sign in once more and tap "Finish deleting this account".', 'gt/almost');
       setTimeout(() => signOut().catch(() => {}), 6000);
       throw e;
     }
     await signOut().catch(() => {});
     throw err;
   }
+  setFinishDelete(null);
+  markAccountDeleted(); // the sign in page says goodbye
   await leaveNoTrace();
 }
 

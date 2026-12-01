@@ -9,6 +9,11 @@
 //           t = the event's title, k = the id of its calendar
 //   BusyCalendar.calendars() -> { calendars: [{ id, name, kind, source }] }
 //           kind: 'own' | 'birthdays' | 'holidays' | 'subscribed'
+//   BusyCalendar.addEvent({ title, location, notes, url, allDay, day: 'YYYY-MM-DD',
+//                           start: '<ms as text>', end: '<ms as text>', timeZone: 'Europe/London' })
+//        -> iPhone: { added: boolean } once the person taps Add or Cancel on the phone's own
+//           New Event screen. Android: { opened: true } once the calendar app is open.
+//           Nothing is written unless the person saves it themselves.
 //
 // Titles are only ever shown to the person on their own phone, so they can see
 // what a busy day is. The app never saves or uploads them. It never asks the
@@ -22,5 +27,6 @@ export const BusyCalendar = registerPlugin('BusyCalendar', {
     requestAccess: async () => ({ granted: false }),
     busyTimes: async () => ({ spans: [] }),
     calendars: async () => ({ calendars: [] }),
+    addEvent: async () => { throw Object.assign(new Error('Not available in a browser.'), { code: 'UNIMPLEMENTED' }); },
   }),
 });

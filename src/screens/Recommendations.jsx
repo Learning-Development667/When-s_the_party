@@ -1,14 +1,36 @@
 // "Best months", "Top 5 best dates" and the filter sheet.
 import { Icon } from '../ui/icons.jsx';
-import { Avatar, Sheet, Switch } from '../ui/kit.jsx';
+import { Avatar, Sheet } from '../ui/kit.jsx';
 import { fmtDay, relativeDay } from '../lib/dates.js';
-import { activeFilterCount, bestMonths, peopleLine, shortLine, topDates, DEFAULT_FILTERS } from '../lib/scoring.js';
+import { activeFilterCount, answeredForAll, bestMonths, daysFilterName, peopleLine, shortLine, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
 import { haptic, plural } from '../lib/util.js';
+import { RemindLink } from '../ui/remind.jsx';
 
-export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters, marksFor, exclude = [], notice = 7 }) {
+/** A best month in words, the same words as the colour key: "3 days everyone's free · 5 nearly everyone". */
+function monthLine(r, join = ', ') {
+  const bits = [`${plural(r.best, 'day')} everyone's free`];
+  if (r.good) bits.push(`${r.good} nearly everyone`);
+  if (r.count > 1 && r.answered < r.count) bits.push(`${r.answered} of ${r.count} have added dates`);
+  return bits.join(join);
+}
+
+/** "Based on all 4 people" or "Based on 2 of 4 people · 2 haven't added dates for these days". */
+function basedOnLine(scores, total) {
+  const n = answeredForAll(scores);
+  if (total === 1) return n ? 'Based on your dates' : 'You haven\'t added dates for these days yet';
+  if (n >= total) return `Based on all ${total} people`;
+  const k = total - n;
+  return `Based on ${n} of ${total} people · ${k} ${k === 1 ? 'hasn\'t' : 'haven\'t'} added dates for these days`;
+}
+
+export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters, marksFor, exclude = [], notice = 7, remind }) {
   const dates = topDates(scored.byDay, { limit: 5, from: today, exclude, notice });
-  const ranked = bestMonths(months, scored.byDay, { limit: 5, from: today });
-  const basedOn = `Based on ${scored.counted} of ${scored.total} ${scored.total === 1 ? 'member' : 'members'}`;
+  const all = bestMonths(months, scored.byDay, { limit: 12, from: today });
+  // A month only counts as a recommendation once at least half the group has added dates for it:
+  // months nobody has marked are all "free", and would otherwise fill the list.
+  const known = all.filter((r) => r.answered * 2 >= r.count);
+  const ranked = known.slice(0, 5);
+  const wideOpen = all.length - known.length;
   const filtered = activeFilterCount(filters) > 0;
 
   if (!dates.length) {
@@ -22,8 +44,9 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
   return (
     <div class="recs">
       <section class="card" aria-labelledby="top-dates">
-        <h2 class="rec-title" id="top-dates"><Icon name="star" size={18} /> Top 5 best dates</h2>
-        <p class="small muted">{basedOn}{filtered ? ' · filters on' : ''}</p>
+        <h2 class="rec-title" id="top-dates" tabIndex={-1}><Icon name="star" size={18} /> Top 5 best dates</h2>
+        <p class="small muted">{basedOnLine(dates, scored.total)}{filtered ? ' · filters on' : ''}
+          {remind && <> <RemindLink {...remind} ids={unansweredIds(dates)} /></>}</p>
         <div>
           {dates.map((s, i) => (
             <button key={s.ymd} class="top-date" onClick={() => onPickDate(s.ymd)}>
@@ -40,14 +63,17 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
       </section>
       <section class="card" aria-labelledby="best-months">
         <h2 class="rec-title" id="best-months"><Icon name="calendar" size={18} /> Best months</h2>
-        <p class="small muted">{basedOn}{filtered ? ' · filters on' : ''}</p>
+        <p class="small muted">The share of each month's days that work{filtered ? ' · filters on' : ''}</p>
+        {ranked.length === 0 && (
+          <p class="muted" style={{ marginTop: '8px' }}>Most months look wide open: few people have marked dates that far ahead. As more people add their dates, the best months show here.</p>
+        )}
         <div>
           {ranked.map((r, i) => (
-            <button key={r.key} class="month-row" onClick={() => onPickMonth(r.key)} aria-label={`${i + 1}. ${r.name} ${r.y}: ${plural(r.best, 'day')} with everyone free, ${plural(r.good, 'day')} with nearly everyone. Zoom in`}>
+            <button key={r.key} class="month-row" onClick={() => onPickMonth(r.key)} aria-label={`Number ${i + 1}, ${r.name} ${r.y}: ${monthLine(r)}. Show the month`}>
               <span class="rank" aria-hidden="true">{i + 1}</span>
               <span class="grow">
                 <span class="name">{r.name} {r.y}</span>
-                <span class="sub">{plural(r.best, 'perfect day')}{r.good ? ` · ${plural(r.good, 'good day')}` : ''}</span>
+                <span class="sub">{monthLine(r, ' · ')}</span>
                 <span class="month-bar" aria-hidden="true">
                   <i class="b" style={{ width: `${(r.best / r.days) * 100}%` }} />
                   <i class="g" style={{ width: `${(r.good / r.days) * 100}%` }} />
@@ -57,10 +83,15 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
             </button>
           ))}
         </div>
+        {ranked.length > 0 && wideOpen > 0 && (
+          <p class="small muted" style={{ marginTop: '6px' }}>{plural(wideOpen, 'more month')} {wideOpen === 1 ? 'looks' : 'look'} wide open, but fewer than half the group have added dates for {wideOpen === 1 ? 'it' : 'them'} yet.</p>
+        )}
       </section>
     </div>
   );
 }
+
+const WHEN_NAME = { day: 'Daytime', evening: 'Evening' };
 
 export function FilterChips({ filters, setFilters, members }) {
   if (!activeFilterCount(filters)) return null;
@@ -70,8 +101,8 @@ export function FilterChips({ filters, setFilters, members }) {
   );
   return (
     <div class="chips" style={{ marginBottom: '10px' }} aria-label="Filters in use">
-      {filters.weekends && chip('Weekends only', () => setFilters({ ...filters, weekends: false }))}
-      {filters.evening && chip('Evening', () => setFilters({ ...filters, evening: false }))}
+      {filters.days && filters.days.length > 0 && chip(daysFilterName(filters.days), () => setFilters({ ...filters, days: [] }))}
+      {WHEN_NAME[filters.when] && chip(WHEN_NAME[filters.when], () => setFilters({ ...filters, when: 'any' }))}
       {(filters.from || filters.to) && chip(
         `${filters.from ? fmtDay(filters.from, { weekday: '' }) : 'Now'} to ${filters.to ? fmtDay(filters.to, { weekday: '' }) : 'the end'}`,
         () => setFilters({ ...filters, from: '', to: '' }),
@@ -81,7 +112,22 @@ export function FilterChips({ filters, setFilters, members }) {
   );
 }
 
+const WEEK = [[1, 'M', 'Monday'], [2, 'T', 'Tuesday'], [3, 'W', 'Wednesday'], [4, 'T', 'Thursday'], [5, 'F', 'Friday'], [6, 'S', 'Saturday'], [0, 'S', 'Sunday']];
+const SHORTCUTS = [['Fri and Sat', [5, 6]], ['Weekends', [6, 0]]];
+const sameDays = (a, b) => a.length === b.length && b.every((d) => a.includes(d));
+const WHEN_HINT = {
+  any: 'People who are AM free or PM free count as half.',
+  day: 'A brunch or daytime do: AM free counts as free, PM free as half.',
+  evening: 'An evening do: PM free counts as free, AM free as busy.',
+};
+
 export function FilterSheet({ filters, setFilters, members, photos, minDate, maxDate, onClose }) {
+  const days = filters.days || [];
+  const when = filters.when || 'any';
+  const toggleDay = (d) => {
+    haptic(6);
+    setFilters({ ...filters, days: days.includes(d) ? days.filter((x) => x !== d) : [...days, d] });
+  };
   const toggleMust = (id) => {
     const has = filters.mustHave.includes(id);
     haptic(6);
@@ -99,23 +145,36 @@ export function FilterSheet({ filters, setFilters, members, photos, minDate, max
         <button class="btn primary" onClick={close} data-autofocus>Show results</button>
       </>)}>
       <div class="stack lg">
-        <div class="list">
-          <label class="list-item">
-            <span class="grow"><span class="label">Weekends only</span><span class="sub" style={{ display: 'block' }}>Just Saturdays and Sundays</span></span>
-            <Switch checked={filters.weekends} onChange={(v) => setFilters({ ...filters, weekends: v })} label="Weekends only" />
-          </label>
-          <label class="list-item">
-            <span class="grow"><span class="label">Evening</span><span class="sub" style={{ display: 'block' }}>Planning an evening do? Count people who are free in the afternoon and evening (PM free) as free</span></span>
-            <Switch checked={filters.evening} onChange={(v) => setFilters({ ...filters, evening: v })} label="Evening" />
-          </label>
+        <div class="field">
+          <span class="label" id="f-days">Days of the week</span>
+          <span class="hint">{days.length ? `Only ${daysFilterName(days)}` : 'Every day. Tap the days to keep, to compare Saturdays, say.'}</span>
+          <div class="chips weekday-chips" role="group" aria-labelledby="f-days">
+            {WEEK.map(([d, letter, name]) => (
+              <button key={d} type="button" class="chip day-chip" role="checkbox" aria-checked={days.includes(d)} aria-label={name} onClick={() => toggleDay(d)}>{letter}</button>
+            ))}
+          </div>
+          <div class="chips" style={{ marginTop: '8px' }}>
+            {SHORTCUTS.map(([label, set]) => (
+              <button key={label} type="button" class="chip" aria-pressed={sameDays(days, set)} onClick={() => { haptic(6); setFilters({ ...filters, days: sameDays(days, set) ? [] : set }); }}>{label}</button>
+            ))}
+          </div>
+        </div>
+        <div class="field">
+          <span class="label" id="f-when">Time of day</span>
+          <div class="seg" role="group" aria-labelledby="f-when">
+            {[['any', 'Any time'], ['day', 'Daytime'], ['evening', 'Evening']].map(([v, l]) => (
+              <button key={v} type="button" aria-pressed={when === v} onClick={() => { haptic(6); setFilters({ ...filters, when: v }); }}>{l}</button>
+            ))}
+          </div>
+          <span class="hint" style={{ marginTop: '6px' }}>{WHEN_HINT[when]}</span>
         </div>
         <fieldset class="field" style={{ border: 0, padding: 0, margin: 0 }}>
           <legend class="label" style={{ fontSize: '14px', fontWeight: 700, marginBottom: '6px', padding: 0 }}>Date range</legend>
-          <div class="row">
-            <label class="grow field"><span class="hint">From</span>
+          <div class="date-pair">
+            <label class="field"><span class="hint">From</span>
               <input class="input" type="date" min={minDate} max={maxDate} value={filters.from} onInput={(e) => setDate('from', e.currentTarget.value)} />
             </label>
-            <label class="grow field"><span class="hint">To</span>
+            <label class="field"><span class="hint">To</span>
               <input class="input" type="date" min={minDate} max={maxDate} value={filters.to} onInput={(e) => setDate('to', e.currentTarget.value)} />
             </label>
           </div>
@@ -144,7 +203,7 @@ function dayNames(marksFor, ymd) {
 }
 
 /** The top 3 dates as a strip at the top of the group view, so the answer comes first. */
-export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, exclude = [], notice = 7 }) {
+export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, exclude = [], notice = 7, remind }) {
   const dates = topDates(scored.byDay, { limit: 3, from: today, exclude, notice });
   if (!dates.length || !scored.counted) return null;
   // Only call it "Best date" when it really is good: everyone, or all but one.
@@ -160,6 +219,7 @@ export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, excl
         <span>{who(top)}{name(top.ymd) ? ` · ${name(top.ymd)}` : ''}</span>
       </button>
       {onSuggest && <button class="wn-btn" onClick={() => onSuggest(top.ymd)}><Icon name="party" size={18} /> Suggest this date</button>}
+      {remind && top.unanswered > 0 && <RemindLink {...remind} ids={unansweredIds(top)} class="best-remind" long />}
       {rest.length > 0 && (
         <div class="best-next">
           <span class="small">Also good:</span>

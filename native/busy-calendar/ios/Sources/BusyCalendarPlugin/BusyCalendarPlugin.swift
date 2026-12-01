@@ -1,6 +1,8 @@
 import Foundation
+import UIKit
 import Capacitor
 import EventKit
+import EventKitUI
 
 /// Reads busy times from the phone's calendar.
 ///
@@ -17,10 +19,13 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "checkAccess", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestAccess", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "busyTimes", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "calendars", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "calendars", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "addEvent", returnType: CAPPluginReturnPromise)
     ]
 
     private let store = EKEventStore()
+    /// The "Add to my calendar" call waiting for the person to tap Add or Cancel.
+    private var addCall: CAPPluginCall?
 
     private func hasAccess() -> Bool {
         let status = EKEventStore.authorizationStatus(for: .event)
@@ -116,6 +121,93 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
                 cursor = next
             }
             call.resolve(["spans": spans])
+        }
+    }
+
+    /// Opens the phone's own "New Event" screen, filled in with a confirmed party.
+    /// Nothing is saved unless the person taps Add. From iOS 17 this needs no
+    /// calendar permission at all; before that, iOS asks once.
+    /// Takes: title, location, notes, url, and either allDay + day ("YYYY-MM-DD")
+    /// or start and end (milliseconds since 1970, as text) with timeZone ("Europe/London").
+    /// Answers { added: true } if it was added, { added: false } if cancelled.
+    @objc func addEvent(_ call: CAPPluginCall) {
+        if #available(iOS 17.0, *) {
+            presentEditor(call)
+            return
+        }
+        if hasAccess() {
+            presentEditor(call)
+            return
+        }
+        store.requestAccess(to: .event) { granted, _ in
+            if granted {
+                self.presentEditor(call)
+            } else {
+                call.reject("Calendar access has not been allowed.", "DENIED")
+            }
+        }
+    }
+
+    private func presentEditor(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            guard let presenter = self.bridge?.viewController else {
+                call.reject("The calendar couldn't be opened.")
+                return
+            }
+            let event = EKEvent(eventStore: self.store)
+            event.title = call.getString("title") ?? "Party"
+            if let place = call.getString("location"), !place.isEmpty { event.location = place }
+            if let notes = call.getString("notes"), !notes.isEmpty { event.notes = notes }
+            if let link = call.getString("url"), let url = URL(string: link) { event.url = url }
+            if call.getBool("allDay") ?? false {
+                let dayFormat = DateFormatter()
+                dayFormat.calendar = Calendar(identifier: .gregorian)
+                dayFormat.locale = Locale(identifier: "en_US_POSIX")
+                dayFormat.timeZone = TimeZone.current
+                dayFormat.dateFormat = "yyyy-MM-dd"
+                guard let dayText = call.getString("day"), let day = dayFormat.date(from: dayText) else {
+                    call.reject("Dates must be given as YYYY-MM-DD.")
+                    return
+                }
+                event.isAllDay = true
+                event.startDate = day
+                event.endDate = day
+            } else {
+                // Sent as text, so large numbers arrive exactly on every platform.
+                guard let start = Double(call.getString("start") ?? ""), let end = Double(call.getString("end") ?? "") else {
+                    call.reject("A start and end time are needed.")
+                    return
+                }
+                if let zone = call.getString("timeZone"), let timeZone = TimeZone(identifier: zone) {
+                    event.timeZone = timeZone
+                }
+                event.startDate = Date(timeIntervalSince1970: start / 1000)
+                event.endDate = Date(timeIntervalSince1970: end / 1000)
+            }
+            if self.hasAccess() {
+                event.calendar = self.store.defaultCalendarForNewEvents
+            }
+            let editor = EKEventEditViewController()
+            editor.eventStore = self.store
+            editor.event = event
+            editor.editViewDelegate = self
+            if let waiting = self.addCall {
+                waiting.resolve(["added": false])
+            }
+            self.addCall = call
+            presenter.present(editor, animated: true, completion: nil)
+        }
+    }
+}
+
+extension BusyCalendarPlugin: EKEventEditViewDelegate {
+    public func eventEditViewController(_ controller: EKEventEditViewController, didCompleteWith action: EKEventEditViewAction) {
+        let added = action == .saved
+        controller.dismiss(animated: true) {
+            if let call = self.addCall {
+                call.resolve(["added": added])
+            }
+            self.addCall = nil
         }
     }
 }

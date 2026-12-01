@@ -1,6 +1,6 @@
 // Shared building blocks: avatars, sheets, toasts, confirm dialogs, switches.
 import { signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import { Icon } from './icons.jsx';
 import { initials, colourFor, haptic, friendlyError } from '../lib/util.js';
@@ -33,6 +33,10 @@ export function Toasts() {
 let openSheets = 0;
 const sheetStack = []; // the open pop-ups' history steps, newest last
 let sheetSeq = 0;
+// A pop-up closed by a button gives its history step back a moment later. If another opens in
+// the same moment (Suggest from a day's panel), that one takes the step over instead, so the
+// Back from the first can't close the second.
+let handoff = null;
 /**
  * dirty: true (or a function returning true) when the pop-up holds something the person has
  * typed or picked. Closing it then (tapping outside, Escape, the X or the phone's Back) asks
@@ -65,11 +69,15 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
     return true;
   };
   // The phone's Back gesture closes the pop-up, not the screen underneath.
-  useEffect(() => {
+  // A layout effect, so it runs in the same moment as the previous pop-up's cleanup.
+  useLayoutEffect(() => {
     const token = `s${++sheetSeq}`;
     const path = location.pathname;
     sheetStack.push(token);
-    history.pushState({ ...(history.state || {}), gtSheet: token }, '');
+    if (handoff && handoff.path === path) {
+      handoff.cancel = true; handoff = null;
+      history.replaceState({ ...(history.state || {}), gtSheet: token }, '');
+    } else history.pushState({ ...(history.state || {}), gtSheet: token }, '');
     const onPop = async () => {
       if (sheetStack[sheetStack.length - 1] !== token) return; // only the top pop-up answers
       if (history.state && history.state.gtSheet === token) return;
@@ -82,8 +90,16 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
       window.removeEventListener('popstate', onPop);
       const i = sheetStack.indexOf(token);
       if (i >= 0) sheetStack.splice(i, 1);
-      // Closed by a button: take our history step off again (unless the screen moved on).
-      if (history.state && history.state.gtSheet === token && location.pathname === path) history.back();
+      // Closed by a button: take our history step off again (unless the screen moved on,
+      // or another pop-up opens straight away and takes the step over).
+      if (history.state && history.state.gtSheet === token && location.pathname === path) {
+        const h = { path, cancel: false };
+        handoff = h;
+        queueMicrotask(() => {
+          if (handoff === h) handoff = null;
+          if (!h.cancel && history.state && history.state.gtSheet === token) history.back();
+        });
+      }
     };
   }, []);
   useEffect(() => {
@@ -183,9 +199,10 @@ export function Empty({ icon = 'sparkles', title, children, action }) {
   );
 }
 
-export function TopBar({ title, backTo, onBack, right, children }) {
+/** wide: for screens whose page is .page.wide (1180px), so the header lines up with it. */
+export function TopBar({ title, backTo, onBack, right, children, wide = false }) {
   return (
-    <header class="topbar">
+    <header class={`topbar${wide ? ' wide' : ''}`}>
       {(backTo || onBack) && (
         <button class="icon-btn" aria-label="Back" onClick={() => (onBack ? onBack() : back(backTo))}><Icon name="back" /></button>
       )}

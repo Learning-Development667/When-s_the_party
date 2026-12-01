@@ -3,10 +3,11 @@ import { Icon } from '../ui/icons.jsx';
 import { Avatar, Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user, profile, myPhoto } from '../store/session.js';
 import { calendars, myCalendarIds } from '../store/calendars.js';
-import { createCalendar, ownedSlots, tokenFromInput, MAX_OWNED } from '../store/calendarOps.js';
+import { createCalendar, ownedSlots, MAX_OWNED } from '../store/calendarOps.js';
+import { joinPathFromInput } from '../lib/links.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate } from '../router.js';
-import { countdownParts, fmtDay, fmtTime, partyMoment, relativeDay } from '../lib/dates.js';
+import { countdownParts, fmtDay, fmtTime, londonEndOfDay, londonMoment, phoneOffUkTime, relativeDay } from '../lib/dates.js';
 import { haptic, plural } from '../lib/util.js';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { AppFooter } from '../ui/footer.jsx';
@@ -25,10 +26,11 @@ function nextParty(all) {
     if (cal.status !== 'ok') continue;
     for (const p of cal.parties || []) {
       if (p.status !== 'confirmed') continue;
-      // A party counts until the end of its day, so "It's party time!" shows once it starts.
-      const when = partyMoment(p.date, '23:59').getTime();
+      // A party counts until the end of its (UK) day, so "It's party time!" shows once it starts.
+      // Parties are UK events: everyone counts down to the same moment, wherever their phone is.
+      const when = londonEndOfDay(p.date).getTime();
       if (when < now) continue;
-      if (!best || when < best.when) best = { when, party: p, cal, start: partyMoment(p.date, p.time || '00:00').getTime() };
+      if (!best || when < best.when) best = { when, party: p, cal, start: londonMoment(p.date, p.time || '00:00').getTime() };
     }
   }
   return best;
@@ -45,7 +47,7 @@ function Countdown({ next }) {
     <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={`Next party: ${party.title}, ${relativeDay(party.date)}`}>
       <span class="kicker">Next party · {cal.data.name}</span>
       <h2>{party.title}</h2>
-      <span>{fmtDay(party.date, { weekday: 'long', month: 'long' })}{party.time ? ` at ${fmtTime(party.time)}` : ''}</span>
+      <span>{fmtDay(party.date, { weekday: 'long', month: 'long' })}{party.time ? ` at ${fmtTime(party.time)}${phoneOffUkTime(start) ? ' UK time' : ''}` : ''}</span>
       {c.done ? <strong>It's party time!</strong> : (
         <div class="count-units" aria-hidden="true">
           <div class="count-unit"><b>{c.days}</b><span>{c.days === 1 ? 'day' : 'days'}</span></div>
@@ -86,8 +88,16 @@ function AddCalendar({ onClose }) {
   const [owned, setOwned] = useState(() => Object.values(calendars.value).filter((c) => c.data && c.data.ownerId === user.value.uid).length);
   useEffect(() => { ownedSlots().then((used) => setOwned(Object.keys(used).length)).catch(() => {}); }, []);
   const full = owned >= MAX_OWNED;
+  const [nameError, setNameError] = useState('');
   const submit = (e) => {
     e.preventDefault();
+    if (full) return;
+    if (!name.trim()) {
+      setNameError('Give your group a name.');
+      const el = document.getElementById('cal-name');
+      if (el) el.focus();
+      return;
+    }
     run(async () => {
       const id = await createCalendar(name);
       haptic([10, 40, 20]);
@@ -97,15 +107,17 @@ function AddCalendar({ onClose }) {
   };
   return (
     <Sheet title="Start a group" onClose={onClose}>
-      <form class="stack lg" onSubmit={submit}>
+      <form class="stack lg" onSubmit={submit} noValidate>
         <p class="muted">Most people only need their own Get Together. Add another if you run a second group: family, the football lot, the old school gang.</p>
         <div class="field">
-          <label for="cal-name">Calendar name</label>
+          <label for="cal-name">Group name</label>
           <input id="cal-name" class="input" value={name} maxLength={60} placeholder="When's the Party" data-autofocus
-            onInput={(e) => setName(e.currentTarget.value)} disabled={full} />
+            aria-invalid={nameError ? 'true' : undefined} aria-describedby={nameError ? 'cal-name-error' : undefined}
+            onInput={(e) => { setName(e.currentTarget.value); if (nameError && e.currentTarget.value.trim()) setNameError(''); }} disabled={full} />
+          {nameError && <span class="error-text" id="cal-name-error" role="alert">{nameError}</span>}
         </div>
         {full && <p class="notice warn">You've created {MAX_OWNED} groups that are still going, which is the most one person can run. Delete one to make room.</p>}
-        <button class="btn party block" type="submit" disabled={busy || full || !name.trim()}><Icon name="plus" size={18} /> Create group</button>
+        <button class="btn party block" type="submit" disabled={busy || full}><Icon name="plus" size={18} /> Create group</button>
       </form>
     </Sheet>
   );
@@ -113,24 +125,34 @@ function AddCalendar({ onClose }) {
 
 function JoinCalendar({ onClose }) {
   const [text, setText] = useState('');
-  const token = tokenFromInput(text);
+  const [tried, setTried] = useState(false);
+  // Keeps the link's own hints (who sent it, which group) so the join page can say so.
+  const path = joinPathFromInput(text);
+  // Says what's wrong as soon as something that isn't a link is pasted, or when Continue is tapped with nothing in the box.
+  const linkError = path ? '' : text ? 'That doesn\'t look like an invite link.' : tried ? 'Paste the invite link first.' : '';
   const submit = (e) => {
     e.preventDefault();
-    if (!token) return;
+    if (!path) {
+      setTried(true);
+      const el = document.getElementById('join-link');
+      if (el) el.focus();
+      return;
+    }
     onClose();
-    navigate(`/join/${token}`);
+    navigate(path);
   };
   return (
     <Sheet title="Join a group" onClose={onClose}>
-      <form class="stack lg" onSubmit={submit}>
+      <form class="stack lg" onSubmit={submit} noValidate>
         <p class="muted">Paste the invite link a friend sent you. Got a QR code instead? Point your phone's camera at it and tap the link that appears.</p>
         <div class="field">
           <label for="join-link">Invite link</label>
           <input id="join-link" class="input" value={text} placeholder="Paste the link here" autoCapitalize="none" autoCorrect="off" spellcheck={false} data-autofocus
+            aria-invalid={linkError ? 'true' : undefined} aria-describedby={linkError ? 'join-link-error' : undefined}
             onInput={(e) => setText(e.currentTarget.value)} />
-          {text && !token && <span class="error-text">That doesn't look like an invite link.</span>}
+          {linkError && <span class="error-text" id="join-link-error" role="alert">{linkError}</span>}
         </div>
-        <button class="btn primary block" type="submit" disabled={!token}>Continue</button>
+        <button class="btn primary block" type="submit">Continue</button>
       </form>
     </Sheet>
   );
@@ -235,8 +257,13 @@ export function Home() {
   const p = profile.value || {};
   const me = user.value.uid;
   const today = useToday();
-  const [sheet, setSheet] = useState(null);
-  useEffect(() => { loadBuiltins(); window.scrollTo(0, 0); }, []);
+  // ?join=1 (from a party link for a group you're not in yet) opens "Join a group" straight away.
+  const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('join') ? 'join' : null));
+  useEffect(() => {
+    loadBuiltins(); window.scrollTo(0, 0);
+    // Tidy the address so a reload doesn't open the sheet again.
+    if (new URLSearchParams(location.search).has('join')) history.replaceState(history.state, '', '/');
+  }, []);
   const ids = myCalendarIds();
   const all = calendars.value;
   const byName = (a, b) => ((a.data && a.data.name) || '').localeCompare((b.data && b.data.name) || '');
@@ -255,11 +282,13 @@ export function Home() {
         <img class="wm wm-light" src="/brand/logo/wordmark-on-light.svg" alt="The Get Together" width="98" height="46" />
         <img class="wm wm-dark" src="/brand/logo/wordmark-on-dark.svg" alt="The Get Together" width="98" height="46" />
         <span class="grow" />
+        {/* Your photo opens Settings: the small gear says so for people who don't guess it. */}
         <button class="avatar-btn" aria-label="Settings" onClick={() => navigate('/settings')}>
           <Avatar name={p.displayName} uid={me} photo={myPhoto.value} size={44} />
+          <span class="avatar-gear" aria-hidden="true"><Icon name="settings" size={12} /></span>
         </button>
       </header>
-      <main class="page">
+      <main id="main" class="page">
         <h1 class="sr-only">Home</h1>
         <p class="muted" style={{ margin: '4px 4px 12px' }}>Hello{first ? `, ${first}` : ''}. Ready to get everyone together?</p>
         <Invitations />

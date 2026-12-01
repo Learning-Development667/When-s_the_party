@@ -93,8 +93,9 @@ export function relativeDay(ymd, from = todayYmd()) {
   if (n === 0) return 'today';
   if (n === 1) return 'tomorrow';
   if (n === -1) return 'yesterday';
-  if (n > 1) return `in ${n} days`;
-  return `${-n} days ago`;
+  // Non-breaking spaces, so "in 3 days" never splits across two lines.
+  if (n > 1) return `in\u00a0${n}\u00a0days`;
+  return `${-n}\u00a0days\u00a0ago`;
 }
 
 export function countdownParts(targetMs, nowMs = Date.now()) {
@@ -119,12 +120,35 @@ export function londonYmd(date) {
   return `${g('year')}-${g('month')}-${g('day')}`;
 }
 
-/** 23:59 on a UK day, as a moment (so a friend abroad sees the same closing day). */
-export function londonEndOfDay(ymd) {
-  const [y, m, d] = ymd.split('-').map(Number);
-  const guess = Date.UTC(y, m - 1, d, 23, 59);
-  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(guess));
+const LONDON_PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+/** How far UK clocks are ahead of universal time at a moment, in minutes (0 in winter, 60 in summer). */
+export function londonOffsetMinutes(ms) {
+  const p = LONDON_PARTS.formatToParts(new Date(ms));
   const g = (t) => Number(p.find((x) => x.type === t).value);
   const shown = Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'));
-  return new Date(guess - (shown - guess));
+  return Math.round((shown - Math.floor(ms / 60000) * 60000) / 60000);
+}
+
+/**
+ * A UK clock time on a UK day, as a moment: parties and voting deadlines are UK
+ * events, so a friend whose phone is on New York time counts down to the same instant.
+ */
+export function londonMoment(ymd, hhmm = '00:00') {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const [h, min] = String(hhmm || '00:00').split(':').map(Number);
+  const wanted = Date.UTC(y, m - 1, d, h || 0, min || 0);
+  // Twice, so a time just after the clocks change lands on the right side of it.
+  let t = wanted - londonOffsetMinutes(wanted) * 60000;
+  t = wanted - londonOffsetMinutes(t) * 60000;
+  return new Date(t);
+}
+
+/** 23:59 on a UK day, as a moment (so a friend abroad sees the same closing day). */
+export function londonEndOfDay(ymd) {
+  return londonMoment(ymd, '23:59');
+}
+
+/** True when this phone's clock doesn't show UK time at that moment (so times say "UK time"). */
+export function phoneOffUkTime(ms = Date.now()) {
+  return -new Date(ms).getTimezoneOffset() !== londonOffsetMinutes(ms);
 }

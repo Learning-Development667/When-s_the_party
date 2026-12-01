@@ -16,11 +16,13 @@ import { f1Races, bankRows } from '../store/overlays.js';
 import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS } from '../store/profile.js';
 import { buildMarks } from '../lib/overlays.js';
-import { saveAvailability } from '../store/calendarOps.js';
+import { saveAvailabilityChanges } from '../store/calendarOps.js';
+import { applyDiff, availDiff, mergeDiffs, pendingFrom, restorePaths, staleChanges } from '../lib/availDiff.js';
 import { addDays, fmtMonthKey, rollingMonths } from '../lib/dates.js';
 import { useToday } from '../lib/useToday.js';
+import { useStickyArea } from '../lib/useSticky.js';
 import {
-  applyBrush, importableDay, markSource, cleanAvailability, freeCoverage, markingMode, setMarkingMode, statusOn, STATUS_LABEL,
+  applyBrush, importableDay, markSource, cleanAvailability, freeCoverage, markingMode, setMarkingMode, statusOn, STATUS_ABOUT, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { isNative } from '../native.js';
@@ -28,6 +30,7 @@ import { back } from '../router.js';
 import { brushesFor, DayCheckSheet, ImportSheet, RangeSheet, RepeatSheet, SAVE_TEXT } from './DatesTab.jsx';
 
 const EMPTY = { days: {}, repeat: {}, auto: {} };
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const pendingKey = (uid) => `gt.pendingDates.${uid}`;
 
 /** My master dates, live. undefined while loading. */
@@ -43,68 +46,118 @@ function useMasterDates() {
  * Edits to my dates. Every change is written to the phone straight away (so a closed or
  * refreshed app can't lose it), then saved to the server within a second, or at once when
  * the app is hidden. Anything left unsaved is sent the next time My dates opens.
+ *
+ * Only the changes are kept and sent, never the whole calendar, and what's on screen is
+ * always the latest from the server with my unsent changes on top. So my other phone's
+ * marks show up straight away, even mid-edit, and neither phone can undo the other's.
  */
 function useMyDates(remote) {
   const uid = user.value.uid;
-  const readPending = () => { try { return JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch { return null; } };
-  const [draft, setDraftState] = useState(() => cleanAvailability(readPending() || remote || EMPTY));
+  const today = useToday();
+  const base = useMemo(() => cleanAvailability(remote || EMPTY, today), [remote, today]);
+  // Changes not yet handed to the server, and the ones on their way there.
+  const pending = useRef(null);
+  const sending = useRef({});
+  if (pending.current === null) {
+    let stored = null;
+    try { stored = JSON.parse(localStorage.getItem(pendingKey(uid)) || 'null'); } catch { /* ignore */ }
+    // Old entries still on the server are tidied away (one by one, so it's safe from any phone).
+    pending.current = mergeDiffs(staleChanges(remote, today), pendingFrom(stored, base, (x) => cleanAvailability(x, today)));
+  }
+  const baseRef = useRef(base);
+  baseRef.current = base;
+  // What's on screen: the server's copy with my changes on top. The same object comes back
+  // until something changes, so a toast's Undo can find the change it belongs to.
+  const cache = useRef({});
+  const current = () => {
+    const c = cache.current;
+    if (c.base !== baseRef.current || c.s !== sending.current || c.p !== pending.current) {
+      cache.current = {
+        base: baseRef.current, s: sending.current, p: pending.current,
+        value: cleanAvailability(applyDiff(baseRef.current, mergeDiffs(sending.current, pending.current)), today),
+      };
+    }
+    return cache.current.value;
+  };
+  const [, setTick] = useState(0);
+  const draft = current();
   const [state, setState] = useState('idle');
   const [history, setHistory] = useState([]);
-  const dirty = useRef(!!readPending());
   const timer = useRef(null);
-  const latest = useRef(draft);
 
-  // Someone else's change (another of my phones) arrives: take it unless I'm mid-edit.
-  useEffect(() => {
-    if (dirty.current || !remote) return;
-    const clean = cleanAvailability(remote);
-    latest.current = clean;
-    setDraftState(clean);
-  }, [remote]);
-
+  const store = () => {
+    const all = mergeDiffs(sending.current, pending.current);
+    try {
+      if (Object.keys(all).length) localStorage.setItem(pendingKey(uid), JSON.stringify({ v: 2, diff: all }));
+      else localStorage.removeItem(pendingKey(uid));
+    } catch { /* ignore */ }
+  };
   const flush = async () => {
     clearTimeout(timer.current);
-    if (!dirty.current) return;
-    dirty.current = false;
-    const sending = latest.current;
+    const diff = pending.current;
+    if (!Object.keys(diff).length) return;
+    sending.current = mergeDiffs(sending.current, diff);
+    pending.current = {};
     try {
-      const result = await saveAvailability(sending);
-      if (latest.current === sending) { try { localStorage.removeItem(pendingKey(uid)); } catch { /* ignore */ } }
-      setState(result === 'queued' ? 'queued' : 'saved');
+      const result = await saveAvailabilityChanges(diff);
+      // These changes are now in the app's own copy of the server, so they show from there.
+      const left = { ...sending.current };
+      for (const k of Object.keys(diff)) if (left[k] === diff[k]) delete left[k];
+      sending.current = left;
+      store();
+      setTick((n) => n + 1);
+      if (!Object.keys(pending.current).length) setState(result === 'queued' ? 'queued' : 'saved');
     } catch (err) {
       console.error(err);
-      dirty.current = true;
+      // Put them back in the queue (anything changed since stays newer).
+      pending.current = mergeDiffs(diff, pending.current);
+      const left = { ...sending.current };
+      for (const k of Object.keys(diff)) delete left[k];
+      sending.current = left;
+      store();
+      setTick((n) => n + 1);
       setState('error');
     }
   };
   // Something left over from last time (the app closed before it reached the server): send it now.
-  useEffect(() => { if (dirty.current) flush(); }, []);
+  useEffect(() => { if (Object.keys(pending.current).length) flush(); }, []);
 
-  const setDraft = (next, { undoable = true } = {}) => {
-    if (undoable) setHistory((h) => [...h.slice(-39), latest.current]);
-    latest.current = next;
-    dirty.current = true;
-    try { localStorage.setItem(pendingKey(uid), JSON.stringify(next)); } catch { /* ignore */ }
-    setDraftState(next);
+  /** Applies a change. `diff` is given directly by Undo; otherwise it is worked out from `next`. */
+  const change = (diff) => {
+    if (!Object.keys(diff).length) return;
+    pending.current = mergeDiffs(pending.current, diff);
+    store();
+    setTick((n) => n + 1);
     setState('saving');
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 700);
   };
+  const setDraft = (next, { undoable = true } = {}) => {
+    const before = current();
+    const diff = availDiff(before, cleanAvailability(next, today));
+    if (!Object.keys(diff).length) return;
+    // Undo remembers which days and patterns this change touched, and how they were.
+    if (undoable) setHistory((h) => [...h.slice(-39), { before, paths: Object.keys(diff) }]);
+    change(diff);
+  };
   const historyRef = useRef(history);
   historyRef.current = history;
-  // Reads the newest history, so an Undo kept in a toast never works on an old copy.
+  // Undo only puts back what that change touched, so it never takes back my other phone's marks.
   const undo = () => {
     const h = historyRef.current;
     if (!h.length) return;
-    const prev = h[h.length - 1];
+    const last = h[h.length - 1];
     setHistory((x) => x.slice(0, -1));
-    setDraft(prev, { undoable: false });
+    change(restorePaths(last.before, last.paths));
     haptic(8);
   };
-  /** Undo one exact change: puts back the dates as they were just before it. */
+  /** Undo one exact change (from its toast): puts things back as they were just before it. */
   const undoTo = (before) => {
-    setHistory((x) => { const i = x.lastIndexOf(before); return i >= 0 ? x.slice(0, i) : x; });
-    setDraft(before, { undoable: false });
+    const h = historyRef.current;
+    const i = h.findIndex((e) => e.before === before);
+    const paths = i >= 0 ? [...new Set(h.slice(i).flatMap((e) => e.paths))] : Object.keys(availDiff(before, current()));
+    if (i >= 0) setHistory((x) => x.slice(0, i));
+    change(restorePaths(before, paths));
     haptic(8);
   };
   useEffect(() => {
@@ -124,6 +177,7 @@ export function MyDatesScreen() {
 
 function MyDatesEditor({ remote }) {
   const today = useToday();
+  useStickyArea();
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
   const { draft, setDraft, state, flush, undo, undoTo, canUndo } = useMyDates(remote);
@@ -148,7 +202,11 @@ function MyDatesEditor({ remote }) {
     const q = new URLSearchParams(location.search);
     const key = (q.get('day') || '').slice(0, 7) || q.get('zoom');
     if (!/^\d{4}-\d{2}$/.test(key || '')) return;
-    requestAnimationFrame(() => { const el = document.querySelector(`[data-month="${key}"]`); if (el) el.scrollIntoView({ block: 'start' }); });
+    // Again once the screen has slid into place (it moves 10px as it opens).
+    const go = () => { const el = document.querySelector(`[data-month="${key}"]`); if (el) el.scrollIntoView({ block: 'start' }); };
+    requestAnimationFrame(go);
+    const t = setTimeout(go, 360);
+    return () => clearTimeout(t);
   }, []);
 
   const done = () => { flush(); back(from ? `/c/${from}` : '/'); };
@@ -223,9 +281,26 @@ function MyDatesEditor({ remote }) {
     if (days.length > 1) toast(`${days.length} days set to ${brush === 'clear' ? 'Free' : STATUS_LABEL[brush]}.`, { duration: 6000, action: { label: 'Undo', run: () => undoTo(before) } });
   };
 
+  // [id, visible name, spoken name, swatch]
+  const brushList = [
+    ['look', 'Look', 'Look: tap a day to see what\'s on and change it', null],
+    ...(way === 'free' ? [['clear', 'Free', 'Free', 'f'], ['b', 'Busy', 'Busy', 'b']] : [['b', 'Busy', 'Busy', 'b'], ['clear', 'Free', 'Free', 'f']]),
+    ['part', 'Part day', 'Part day: AM free or PM free', 'e'],
+  ];
+  /** Radio group keys: the arrows choose the next or previous brush, Home and End the first and last. */
+  const brushKeys = (e) => {
+    const ids = brushList.map(([id]) => id); const i = ids.indexOf(brush);
+    const n = ids.length;
+    const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? (i + 1) % n : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? (i + n - 1) % n
+      : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : -1;
+    if (to < 0) return;
+    e.preventDefault(); setBrush(ids[to]); haptic(6);
+    requestAnimationFrame(() => { const el = document.querySelector(`.dock .brush[data-brush="${ids[to]}"]`); if (el) el.focus(); });
+  };
+
   return (
     <div class={`screen mydates${way === 'free' ? ' free-way' : ''}`}>
-      <header class="topbar mydates-top">
+      <header class="topbar mydates-top" data-sticky>
         <button class="icon-btn" aria-label="Back" onClick={done}><Icon name="back" /></button>
         <h1>My dates</h1>
         <span class="save-state" role="status" aria-live="polite">{SAVE_TEXT[state]}</span>
@@ -233,8 +308,35 @@ function MyDatesEditor({ remote }) {
           <Icon name={zoom === 'year' ? 'zoomIn' : 'grid'} />
         </button>
       </header>
-      <a class="skip-link" href="#marking" onClick={(e) => { e.preventDefault(); const el = document.querySelector('.dock .brush[aria-checked="true"]'); if (el) el.focus(); }}>Skip to the marking buttons</a>
-      <main class="page mydates-page">
+      <a class="skip-link" href="#my-calendar" onClick={(e) => {
+        e.preventDefault();
+        const el = document.querySelector('#my-calendar button[tabindex="0"], #my-calendar .yg-title.as-btn');
+        if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'center' }); }
+      }}>Skip to the calendar</a>
+      {/* The marking buttons come first for the keyboard (they sit at the bottom of the screen, so nothing moves). */}
+      <div id="marking" class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
+        <div class="dock-inner">
+          <div class="brushes" role="radiogroup" aria-label="Choose what tapping a day does" onKeyDown={brushKeys}>
+            {brushList.map(([id, label, aria, swatch]) => (
+              <button key={id} type="button" class={`brush${id === 'look' ? ' look' : ''}`} role="radio" data-brush={id} aria-checked={brush === id} tabIndex={brush === id ? 0 : -1}
+                aria-label={aria} onClick={() => { setBrush(id); haptic(6); }}>
+                {swatch ? <i class={`sw my-${swatch}`} aria-hidden="true" /> : <Icon name="eye" size={17} />}<span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <div class="dock-row">
+            <span class="dock-tools">
+              <button class="tool" disabled={!canUndo} onClick={undo} aria-label="Undo"><Icon name="undo" size={19} /><span>Undo</span></button>
+              <button class="tool" onClick={() => setSheet('add')} aria-label="Add a repeating pattern, a date range or your calendar">
+                <Icon name="plus" size={19} /><span>Add</span>
+              </button>
+            </span>
+            <button class="done-btn" onClick={done} aria-label="Done"><Icon name="check" size={18} /><span>Done</span></button>
+          </div>
+        </div>
+      </div>
+
+      <main id="main" class="page mydates-page">
         <section class="mydates-intro">
           <p class="small muted">{way === 'free'
             ? 'Mark the days you can do. Blank days count as busy.'
@@ -255,14 +357,15 @@ function MyDatesEditor({ remote }) {
           })()}
           <details class="mydates-how">
             <summary>How it works</summary>
-            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're free in the morning or the afternoon. Undo takes back the last change, and Add has repeating patterns, date ranges{isNative ? ' and your phone calendar' : ''}.</p>
+            <p class="small">Mark your dates once here: they show in every group you're in, and nobody ever sees why. Look is chosen to start with: tap a day to see it{isNative ? ', with what\'s in your phone calendar,' : ''} and change it (including Maybe). To mark lots of days quickly, choose Busy, Free or Part day, then tap days or press and drag across them. Part day asks whether you're AM free (free in the morning) or PM free (free in the afternoon and evening). Undo takes back the last change, and Add has repeating patterns, date ranges{isNative ? ' and your phone calendar' : ''}.</p>
             <ul class="mydates-key" aria-label="What the colours mean">
               <li><i class="sw my-b" aria-hidden="true" />Busy</li>
               <li><i class="sw my-m" aria-hidden="true" />Maybe</li>
-              <li><i class="sw my-a" aria-hidden="true" />Free in the morning only (top-left half)</li>
-              <li><i class="sw my-e" aria-hidden="true" />Free in the afternoon and evening only</li>
+              <li><i class="sw my-a" aria-hidden="true" />AM free: {STATUS_ABOUT.a} (green top-left half)</li>
+              <li><i class="sw my-e" aria-hidden="true" />PM free: {STATUS_ABOUT.e} (green bottom-right half)</li>
               <li><i class="sw my-f" aria-hidden="true" />Free</li>
               <li><i class="sw my-b rep" aria-hidden="true" />A dark outline: it repeats (set with Add, then a repeating pattern)</li>
+              {way === 'free' && <li><i class="sw my-unset" aria-hidden="true" />A dashed outline: not marked yet (your groups see that you haven't added dates for that month)</li>}
             </ul>
             <p class="small">Busy days have fine stripes, so they stand out without relying on colour.</p>
             <p class="small" id="way-label" style={{ marginTop: '12px' }}>Prefer to mark the days you <em>can</em> do instead?</p>
@@ -273,37 +376,12 @@ function MyDatesEditor({ remote }) {
           </details>
         </section>
 
-        <YearGrid months={months} zoom={zoom} mode="mine" byDay={{}} mine={draft} today={today} marksFor={(ymd) => marks[ymd]}
-          partyFor={() => null} onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect />
+        <div id="my-calendar">
+          <YearGrid months={months} zoom={zoom} mode="mine" byDay={{}} mine={draft} today={today} marksFor={(ymd) => marks[ymd]}
+            partyFor={() => null} onDay={onDay} onZoom={changeZoom} onRange={onRange} canSelect />
+        </div>
         <div class="dock-spacer" aria-hidden="true" />
       </main>
-
-      <div id="marking" class={`dock${way === 'free' ? ' free-way' : ''}`} role="region" aria-label="Mark your dates">
-        <div class="dock-inner">
-          <div class="brushes" role="radiogroup" aria-label="Choose what tapping a day does">
-            <button class="brush look" role="radio" aria-checked={brush === 'look'} aria-label="Look: tap a day to see what's on and change it" onClick={() => { setBrush('look'); haptic(6); }}>
-              <Icon name="eye" size={17} /><span>Look</span>
-            </button>
-            {(way === 'free' ? [['clear', 'Free', 'Free'], ['b', 'Busy', 'Busy']] : [['b', 'Busy', 'Busy'], ['clear', 'Free', 'Free']]).map(([id, label, full]) => (
-              <button key={id} class="brush" role="radio" aria-checked={brush === id} aria-label={`${label}: ${full}`} onClick={() => { setBrush(id); haptic(6); }}>
-                <i class={`sw my-${id === 'clear' ? 'f' : id}`} aria-hidden="true" /><span>{label}</span>
-              </button>
-            ))}
-            <button class="brush" role="radio" aria-checked={brush === 'part'} aria-label="Part day: free in the morning or the afternoon only" onClick={() => { setBrush('part'); haptic(6); }}>
-              <i class="sw my-e" aria-hidden="true" /><span>Part day</span>
-            </button>
-          </div>
-          <div class="dock-row">
-            <span class="dock-tools">
-              <button class="tool" disabled={!canUndo} onClick={undo}><Icon name="undo" size={19} /><span>Undo</span></button>
-              <button class="tool" onClick={() => setSheet('add')} aria-label="Add a repeating pattern, a date range or your calendar">
-                <Icon name="plus" size={19} /><span>Add</span>
-              </button>
-            </span>
-            <button class="done-btn" onClick={done}><Icon name="check" size={18} /> Done</button>
-          </div>
-        </div>
-      </div>
 
       {sheet === 'add' && (
         <Sheet title="Add" onClose={() => setSheet(null)}>
@@ -325,10 +403,10 @@ function MyDatesEditor({ remote }) {
           <div class="stack">
             <p class="muted">When are you free?</p>
             <button class="part-choice" data-autofocus onClick={() => { markDays(partFor, 'a'); setPartFor(null); }}>
-              <i class="sw my-a" aria-hidden="true" /><span><strong>In the morning</strong><span class="sub">Busy from the afternoon</span></span>
+              <i class="sw my-a" aria-hidden="true" /><span><strong>{STATUS_LABEL.a}</strong><span class="sub">{cap(STATUS_ABOUT.a)}</span></span>
             </button>
             <button class="part-choice" onClick={() => { markDays(partFor, 'e'); setPartFor(null); }}>
-              <i class="sw my-e" aria-hidden="true" /><span><strong>In the afternoon and evening</strong><span class="sub">Busy in the morning</span></span>
+              <i class="sw my-e" aria-hidden="true" /><span><strong>{STATUS_LABEL.e}</strong><span class="sub">{cap(STATUS_ABOUT.e)}</span></span>
             </button>
           </div>
         </Sheet>
@@ -356,7 +434,7 @@ function MyDatesEditor({ remote }) {
             const before = draft;
             let next = draft; let added = 0;
             for (const [day, status] of Object.entries(statuses)) {
-              if (!importableDay(draft, day)) continue;
+              if (!importableDay(draft, day, status)) continue;
               next = applyBrush(next, day, status); added += 1;
             }
             if (!added) { toast('Nothing new to add: those days were already marked.'); return; }

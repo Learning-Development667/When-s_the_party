@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  statusOn, valueOf, levelOf, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, dayLabel, peopleLine, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
+  statusOn, valueOf, levelOf, normalizeFilters, activeFilterCount, daysFilterName, answeredForAll, unansweredIds, quietFamilyDay, applyBrush, setMarkingMode, setCycle, weeklyOn, setRepeat, autoFromParties, isAutoDay, sameMap, scoreDay, scoreRange, topDates, bestMonths, dayLabel, peopleLine, passesFilters, cleanAvailability, hasAnyDates, DEFAULT_FILTERS,
 } from '../../src/lib/scoring.js';
-import { rollingMonths } from '../../src/lib/dates.js';
+import { addDays, rollingMonths } from '../../src/lib/dates.js';
 
 const members = ['a', 'b', 'c', 'd', 'e'].map((uid) => ({ uid }));
 const SAT = '2027-01-09'; // Saturday
@@ -127,10 +127,10 @@ describe('recommendations', () => {
     for (const s of top) { const k = s.ymd.slice(0, 8) + Math.floor((+s.ymd.slice(8) + 3) / 7); weeks[k] = (weeks[k] || 0) + 1; }
     expect(Math.max(...Object.values(weeks))).toBeLessThanOrEqual(2);
   });
-  it('ranks months by great days', () => {
+  it('ranks months by the share of great days, sooner first on a tie (not by length)', () => {
     const ranked = bestMonths(months, byDay);
-    expect(ranked[0].key).toBe('2027-03'); // 31 perfect days
-    expect(ranked[1].key).toBe('2027-02');
+    expect(ranked[0].key).toBe('2027-02'); // every day, and sooner than March
+    expect(ranked[1].key).toBe('2027-03');
     expect(ranked[2].key).toBe('2027-01');
   });
   it('filters remove days from recommendations', () => {
@@ -249,10 +249,12 @@ describe('marking free days instead of busy days', () => {
     expect(av.days[FRI]).toBeUndefined();
     expect(av.mode).toBe('free');
   });
-  it('the Busy brush on a blank day does nothing in free mode, Maybe and Evening still mark', () => {
+  it('the Busy brush on a blank day adds nothing in a month already filled in, Maybe and Evening still mark', () => {
     let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
+    av = applyBrush(av, addDays(FRI, 7), 'clear'); // fills in that month
     av = applyBrush(av, FRI, 'b', { toggle: true });
     expect(av.days[FRI]).toBeUndefined();
+    expect(statusOn(av, FRI)).toBe('b');
     av = applyBrush(av, SAT, 'e', { toggle: true });
     expect(statusOn(av, SAT)).toBe('e');
   });
@@ -341,6 +343,57 @@ describe('repeating cycles (busy 3 weeks, free the 4th)', () => {
   });
 });
 
+describe('repeating patterns with an end date', () => {
+  const base = { days: {}, repeat: {}, auto: {} };
+  it('busy every Tuesday until the end of March, then free again', () => {
+    const av = setCycle(base, 2, { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' });
+    expect(['2026-12-01', '2027-01-12', '2027-03-30'].map((d) => statusOn(av, d))).toEqual(['b', 'b', 'b']);
+    expect(statusOn(av, '2027-04-06')).toBe('f');
+    expect(av.cycle['2'].until).toBe('2027-03-30');
+  });
+  it('a some-weeks cycle stops at its end date too', () => {
+    const av = setCycle(base, 2, { s: 'e', on: 1, off: 1, from: '2026-12-01', until: '2026-12-15' });
+    expect(['2026-12-01', '2026-12-08', '2026-12-15', '2026-12-22', '2026-12-29'].map((d) => statusOn(av, d))).toEqual(['e', 'f', 'e', 'f', 'f']);
+  });
+  it('cycleOnFor is off after the end date and every week when off is 0', async () => {
+    const { cycleOnFor } = await import('../../src/lib/scoring.js');
+    const c = { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-01-05' };
+    expect(cycleOnFor(c, '2026-12-29')).toBe(true);
+    expect(cycleOnFor(c, '2027-01-05')).toBe(true);
+    expect(cycleOnFor(c, '2027-01-12')).toBe(false);
+    expect(cycleOnFor({ ...c, until: undefined }, '2028-06-06')).toBe(true);
+  });
+  it('an end date before the start is ignored, and removing it keeps the pattern going', () => {
+    let av = setCycle(base, 2, { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2026-11-03' });
+    expect(av.cycle['2'].until).toBeUndefined();
+    av = setCycle(base, 2, { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-01-05' });
+    av = setCycle(av, 2, { ...av.cycle['2'], until: null });
+    expect(av.cycle['2'].until).toBeUndefined();
+    expect(statusOn(av, '2027-06-01')).toBe('b');
+  });
+  it('cleaning keeps a good end date, drops a broken one and drops patterns that have ended', () => {
+    const av = cleanAvailability({ days: {}, repeat: {}, cycle: {
+      2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' },
+      3: { s: 'm', on: 1, off: 0, from: '2026-10-07', until: '2026-11-04' }, // ended before today
+      4: { s: 'e', on: 2, off: 1, from: '2026-12-03', until: 'soon' },
+      5: { s: 'b', on: 1, off: -1, from: '2026-12-04' },
+    } }, '2026-12-01');
+    expect(av.cycle).toEqual({
+      2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' },
+      4: { s: 'e', on: 2, off: 1, from: '2026-12-03' },
+    });
+  });
+  it('when marking free days, a free pattern with an end date only covers its own months', async () => {
+    const { freeCoverage } = await import('../../src/lib/scoring.js');
+    let av = setMarkingMode(base, 'free');
+    av = setCycle(av, 5, { s: 'f', on: 1, off: 0, from: '2026-12-04', until: '2027-02-26' });
+    expect([...freeCoverage(av)]).toEqual(['2026-12', '2027-01', '2027-02']);
+    expect(statusOn(av, '2027-02-12')).toBe('f');
+    expect(statusOn(av, '2027-02-13')).toBe('b'); // a blank day in a covered month
+    expect(statusOn(av, '2027-03-13')).toBe('f'); // March: not filled in, so not busy for the group
+  });
+});
+
 describe('half days (AM free, PM free)', () => {
   it('count as half, and the Evening filter treats them sensibly', () => {
     expect(valueOf('a')).toBe(0.5);
@@ -371,6 +424,36 @@ describe('marking free days only covers the months marked', () => {
     // In my own editing view, blank days stay busy-looking everywhere.
     expect(statusOn(av, '2027-01-10', { own: true })).toBe('b');
   });
+  it('says where an unmarked day stands: unset in months not filled in, blank in months that are', async () => {
+    const { markSource } = await import('../../src/lib/scoring.js');
+    const av = { mode: 'free', days: { '2026-12-05': 'f' }, repeat: {}, auto: { '2027-02-06': 'b' } };
+    expect(markSource(av, '2026-12-05')).toBe('hand');
+    expect(markSource(av, '2026-12-06')).toBe('blank');
+    expect(markSource(av, '2027-01-14')).toBe('unset');
+    expect(markSource(av, '2027-02-06')).toBe('party');
+    expect(markSource({ days: {}, repeat: {} }, '2027-01-14')).toBe('blank'); // marking busy days: blank is free
+    expect(markSource({ mode: 'free', days: {}, repeat: { 6: 'f' } }, '2027-01-14')).toBe('blank'); // a free pattern covers every month
+  });
+  it('a Busy mark in a month not filled in is kept, so the group sees that one day as busy', () => {
+    let av = { mode: 'free', days: { '2026-12-05': 'f' }, repeat: {}, auto: {} };
+    av = applyBrush(av, '2027-01-14', 'b', { toggle: true });
+    expect(av.days['2027-01-14']).toBe('b');
+    expect(statusOn(av, '2027-01-14')).toBe('b');
+    expect(statusOn(av, '2027-01-15')).toBe('f'); // the rest of January is still unanswered
+    av = applyBrush(av, '2027-01-14', 'b', { toggle: true });
+    expect(av.days['2027-01-14']).toBeUndefined();
+    // In a month that is filled in, blank already means busy, so nothing extra is stored.
+    expect(applyBrush(av, '2026-12-06', 'b').days['2026-12-06']).toBeUndefined();
+  });
+  it('a calendar import can mark days in months not filled in, but not blank days in filled-in months', async () => {
+    const { importableDay } = await import('../../src/lib/scoring.js');
+    const av = { mode: 'free', days: { '2026-12-05': 'f' }, repeat: {}, auto: {} };
+    expect(importableDay(av, '2026-12-06')).toBe(false);
+    expect(importableDay(av, '2026-12-05')).toBe(false);
+    expect(importableDay(av, '2027-01-14')).toBe(true);
+    expect(importableDay(av, '2027-01-14', 'b')).toBe(true);
+    expect(importableDay(av, '2027-01-14', 'e')).toBe(false); // would fill in January and make the rest busy
+  });
   it('a weekly pattern covers every month', async () => {
     const { statusOn } = await import('../../src/lib/scoring.js');
     const av = { mode: 'free', days: { '2026-12-05': 'f' }, repeat: { 6: 'f' } };
@@ -393,7 +476,9 @@ describe('real groups', () => {
     });
     expect(top[0].ymd >= '2026-12-07').toBe(true);
     expect(top.every((s) => [5, 6].includes(new Date(s.ymd + 'T12:00:00Z').getUTCDay()))).toBe(true);
-    expect(top[0].ymd).toBe('2026-12-26'); // the first Fri or Sat a week away that everyone can do
+    // Fri 25 Dec, Sat 26 Dec and Fri 1 Jan are free only because nobody marked them: family days go last.
+    expect(top[0].ymd).toBe('2027-01-02');
+    expect(top.some((s) => ['2026-12-24', '2026-12-25', '2026-12-26', '2027-01-01'].includes(s.ymd))).toBe(false);
   });
   it('a green day beats an amber one with the same percentage, and days most can\'t do are never listed', () => {
     const all = (except) => ({ days: Object.fromEntries(rollingMonths('2026-11-30', 13).flatMap((m) => m.days).filter((d) => !except[d]).map((d) => [d, 'b']).concat(Object.entries(except).filter(([, v]) => v !== 'f')) ) });
@@ -427,7 +512,7 @@ describe('real groups', () => {
     const s = scoreDay(ppl('y', 'a'), { y: { mode: 'free', days: { '2026-12-04': 'f' } }, a: { days: { '2026-12-25': 'b' } } }, '2027-03-13');
     expect(s.everyoneFree).toBe(true);
     expect(s.unanswered).toBe(1);
-    expect(peopleLine(s)).toBe('All 2 can make it (1 hasn\'t added dates)');
+    expect(peopleLine(s)).toBe('1 of 2 free, 1 hasn\'t added dates');
   });
   it('best months: today and the past don\'t count, and a month with one day left can\'t top the list', () => {
     const months = rollingMonths('2026-11-30', 4);
@@ -439,3 +524,79 @@ describe('real groups', () => {
   });
 });
 
+
+describe('family days, filters and who has answered', () => {
+  const ppl = (...ids) => ids.map((uid) => ({ uid }));
+  const days = rollingMonths('2026-11-30', 13).flatMap((m) => m.days);
+  const busy = (list) => ({ days: Object.fromEntries(list.map((d) => [d, 'b'])) });
+  it('a group busy on 11 to 20 December never gets Boxing Day as the best date', () => {
+    const fred = busy(['2026-12-11', '2026-12-12', '2026-12-13', '2026-12-18', '2026-12-19', '2026-12-20']);
+    const av = { f: fred, g: fred, h: { days: {} }, i: { days: {} } };
+    const { byDay } = scoreRange(ppl('f', 'g', 'h', 'i'), av, days, DEFAULT_FILTERS, '2026-11-30');
+    const top = topDates(byDay, { from: '2026-11-30' });
+    expect(top[0].ymd).not.toBe('2026-12-26');
+    expect(top.map((s) => s.ymd)).not.toContain('2026-12-25');
+    expect(quietFamilyDay(byDay['2026-12-26'])).toBe(true);
+    // New Year's Eve is a real party night, so it isn't pushed back.
+    expect(quietFamilyDay(byDay['2026-12-31'])).toBe(false);
+  });
+  it('a family day people marked Free on purpose keeps its place', () => {
+    const av = Object.fromEntries(['a', 'b', 'c'].map((u) => [u, { mode: 'free', days: { '2026-12-26': 'f', '2027-01-09': 'f' } }]));
+    const { byDay } = scoreRange(ppl('a', 'b', 'c'), av, days, DEFAULT_FILTERS, '2026-11-30');
+    expect(quietFamilyDay(byDay['2026-12-26'])).toBe(false);
+    expect(topDates(byDay, { from: '2026-11-30' })[0].ymd).toBe('2026-12-26');
+  });
+  it('Daytime counts AM free as free and PM free as half; Evening the other way round', () => {
+    expect(valueOf('a', 'day')).toBe(1);
+    expect(valueOf('e', 'day')).toBe(0.5);
+    expect(valueOf('a', 'evening')).toBe(0);
+    expect(valueOf('e', 'evening')).toBe(1);
+    expect(valueOf('a', 'any')).toBe(0.5);
+    const av = { a: { days: { [SAT]: 'a' } } };
+    expect(scoreDay(members, av, SAT, { when: 'day' }).everyoneFree).toBe(true);
+    expect(scoreRange(members, av, [SAT], { ...DEFAULT_FILTERS, when: 'day' }, '2027-01-01').byDay[SAT].everyoneFree).toBe(true);
+  });
+  it('old saved filters still work: Weekends only becomes Saturdays and Sundays, Evening becomes when: evening', () => {
+    const f = normalizeFilters({ weekends: true, evening: true, from: '', to: '', mustHave: ['x'] });
+    expect(f.days).toEqual([6, 0]);
+    expect(f.when).toBe('evening');
+    expect(activeFilterCount(f)).toBe(3);
+    expect(activeFilterCount(normalizeFilters(null))).toBe(0);
+    expect(normalizeFilters({ days: [6, 9, 'x'] }).days).toEqual([6]);
+  });
+  it('filtering to chosen weekdays', () => {
+    const f = { ...DEFAULT_FILTERS, days: [5, 6] };
+    expect(passesFilters(SAT, scoreDay(members, {}, SAT), f)).toBe(true);
+    expect(passesFilters(TUE, scoreDay(members, {}, TUE), f)).toBe(false);
+    expect(passesFilters('2027-01-10', scoreDay(members, {}, '2027-01-10'), f)).toBe(false); // Sunday
+    expect(daysFilterName([6])).toBe('Saturdays');
+    expect(daysFilterName([5, 6])).toBe('Fridays and Saturdays');
+    expect(daysFilterName([0, 6])).toBe('Weekends');
+    expect(daysFilterName([1, 3, 5])).toBe('Mon, Wed and Fri');
+  });
+  it('best months: with nothing marked, the long months don\'t win just for being long', () => {
+    const months = rollingMonths('2026-12-01', 12);
+    const { byDay } = scoreRange(ppl('a', 'b'), { a: { days: {} }, b: { days: {} } }, months.flatMap((m) => m.days), DEFAULT_FILTERS, '2026-12-01');
+    const keys = bestMonths(months, byDay, { from: '2026-12-01', limit: 5 }).map((r) => r.key);
+    expect(keys).not.toEqual(['2027-01', '2027-03', '2027-05', '2027-07', '2027-08']);
+    expect(keys[0]).toBe('2026-12'); // all equal, so the soonest
+    expect(bestMonths(months, byDay, { from: '2026-12-01' })[0].answered).toBe(0);
+  });
+  it('"based on": who has answered for the days shown, not just anyone with any dates', () => {
+    // Two people mark free days in December only, one marks busy days, one has nothing.
+    const av = {
+      y: { mode: 'free', days: { '2026-12-04': 'f' } }, z: { mode: 'free', days: { '2026-12-05': 'f' } },
+      b: { days: { '2026-12-10': 'b' } }, n: { days: {} },
+    };
+    const r = scoreRange(ppl('y', 'z', 'b', 'n'), av, days, DEFAULT_FILTERS, '2026-11-30');
+    expect(r.counted).toBe(3);
+    expect(r.answeredIn).toBe(3);
+    const march = ['2027-03-12', '2027-03-13'].map((d) => r.byDay[d]);
+    expect(answeredForAll(march)).toBe(1); // only the busy-day marker has answered for March
+    expect(unansweredIds(march).sort()).toEqual(['n', 'y', 'z']);
+    const months = rollingMonths('2026-11-30', 13);
+    const mar = bestMonths(months, r.byDay, { from: '2026-11-30' }).find((m) => m.key === '2027-03');
+    expect(mar.answered).toBe(1);
+    expect(mar.count).toBe(4);
+  });
+});

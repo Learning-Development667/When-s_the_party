@@ -4,7 +4,7 @@ import { addDays, dowOf, ymdOf, daysInMonth, rangeOf } from './dates.js';
 
 export const OVERLAY_TYPES = [
   { key: 'bankHolidays', type: 'bank', name: 'UK bank holidays', hint: 'England and Wales, Scotland and Northern Ireland' },
-  { key: 'special', type: 'special', name: 'Special days', hint: 'Christmas, New Year\'s Eve, Easter, Mothering Sunday, Father\'s Day' },
+  { key: 'special', type: 'special', name: 'Special days', hint: 'Christmas, Boxing Day, New Year\'s Eve, Easter, Mothering Sunday, Father\'s Day' },
   { key: 'birthdays', type: 'birthday', name: 'Birthdays', hint: 'People in your groups' },
   { key: 'f1', type: 'f1', name: 'F1 race weekends', hint: 'Optional: Friday practice to race day' },
 ];
@@ -49,7 +49,10 @@ export function specialDays(year) {
 
 const DIVISION_NAMES = { 'england-and-wales': 'England and Wales', scotland: 'Scotland', 'northern-ireland': 'Northern Ireland' };
 
-/** GOV.UK bank-holidays.json -> [{ d, t, v: [division keys] }], one row per date and title. */
+/**
+ * GOV.UK bank-holidays.json -> [{ d, t, v: [division keys], n? }], one row per date and title.
+ * n is 'Substitute day' when the holiday is moved to a weekday (Boxing Day on a Monday).
+ */
 export function parseBankHolidays(json) {
   const rows = new Map();
   for (const [division, body] of Object.entries(json || {})) {
@@ -57,18 +60,43 @@ export function parseBankHolidays(json) {
     for (const ev of (body && body.events) || []) {
       if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(ev.date) || !ev.title) continue;
       const key = `${ev.date}|${ev.title}`;
-      if (!rows.has(key)) rows.set(key, { d: ev.date, t: String(ev.title).slice(0, 80), v: [] });
+      if (!rows.has(key)) {
+        const row = { d: ev.date, t: String(ev.title).slice(0, 80), v: [] };
+        if (/substitute/i.test(String(ev.notes || ''))) row.n = 'Substitute day';
+        rows.set(key, row);
+      }
       rows.get(key).v.push(division);
     }
   }
   return [...rows.values()].sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
 
+// Holidays on a fixed date: on any other date, the row is the substitute weekday.
+// (Saved rows from before notes were kept have no `n`, so this tells them apart too.)
+const FIXED = { 'new year\'s day': '01-01', '2nd january': '01-02', 'st patrick\'s day': '03-17', 'st andrew\'s day': '11-30', 'christmas day': '12-25', 'boxing day': '12-26' };
+const plainTitle = (t) => String(t || '').toLowerCase().replace(/[\u2018\u2019]/g, '\'').trim();
+/** Is this bank holiday row a substitute day (the holiday itself fell on a weekend)? */
+export function isSubstitute(row) {
+  if (!row) return false;
+  if (row.n) return true;
+  const fixed = FIXED[plainTitle(row.t)];
+  return !!fixed && !!row.d && row.d.slice(5) !== fixed;
+}
+
 export function bankHolidayLabel(row) {
   const v = row.v || [];
   const where = v.length >= 3 ? 'all of the UK' : v.map((x) => DIVISION_NAMES[x] || x).join(' and ');
-  return `Bank holiday: ${row.t} (${where})`;
+  return `Bank holiday: ${row.t}${isSubstitute(row) ? ', substitute day' : ''} (${where})`;
 }
+
+/** Shorter names for the bars on the smallest phones. */
+const SHORT = {
+  'boxing day': 'Boxing', 'christmas day': 'Xmas Day', 'father\'s day': 'Father\'s', 'mothering sunday': 'Mother\'s Day', 'new year\'s eve': 'NYE',
+  'new year\'s day': 'New Year', 'easter sunday': 'Easter', 'easter monday': 'Easter Mon', 'good friday': 'Good Fri', 'early may bank holiday': 'May BH',
+  'spring bank holiday': 'Spring BH', 'summer bank holiday': 'Summer BH', 'st andrew\'s day': 'St Andrew', 'st patrick\'s day': 'St Patrick',
+  'bank holiday': 'Bank hol', '2nd january': '2 Jan',
+};
+export const shortName = (name) => SHORT[plainTitle(name)] || (/^battle of the boyne/i.test(name || '') ? 'Boyne' : null);
 
 /** Jolpica / Ergast season JSON -> [{ n, s, e, c }] (name, first day, race day, circuit). */
 export function parseF1(json) {
@@ -99,9 +127,12 @@ export function birthdayIn(year, birthday) {
 export function buildMarks({ from, to, f1 = [], bank = [], members = [], toggles = {} }) {
   const marks = {};
   // `bar` is the short name shown across the days in the month view (one bar for a whole F1 weekend).
-  const add = (date, type, label, bar = label) => {
+  // `short` is used where even that won't fit (the smallest phones).
+  const add = (date, type, label, bar = label, short = shortName(bar)) => {
     if (date < from || date > to) return;
-    (marks[date] = marks[date] || []).push({ type, label, bar });
+    const mark = { type, label, bar };
+    if (short && short !== bar) mark.short = short;
+    (marks[date] = marks[date] || []).push(mark);
   };
   const years = [];
   for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) years.push(y);
@@ -110,11 +141,12 @@ export function buildMarks({ from, to, f1 = [], bank = [], members = [], toggles
     for (const race of f1) {
       if (!race || race.e < from || race.s > to) continue;
       const bar = `F1 ${race.n.replace(/Grand Prix/i, 'GP')}`;
-      for (const day of rangeOf(race.s, race.e)) add(day, 'f1', day === race.e ? `F1: ${race.n} (race day)` : `F1: ${race.n} weekend`, bar);
+      for (const day of rangeOf(race.s, race.e)) add(day, 'f1', day === race.e ? `F1: ${race.n} (race day)` : `F1: ${race.n} weekend`, bar, 'F1');
     }
   }
   if (toggles.bankHolidays !== false) {
-    for (const row of bank) if (row && row.d) add(row.d, 'bank', bankHolidayLabel(row), String(row.t || 'Bank holiday'));
+    // A substitute day (Boxing Day moved to Monday) is shown as "Bank holiday", so the name isn't on two days.
+    for (const row of bank) if (row && row.d) add(row.d, 'bank', bankHolidayLabel(row), isSubstitute(row) ? 'Bank holiday' : String(row.t || 'Bank holiday'));
   }
   if (toggles.special !== false) {
     for (const y of years) for (const s of specialDays(y)) add(s.date, 'special', s.label);
@@ -122,7 +154,8 @@ export function buildMarks({ from, to, f1 = [], bank = [], members = [], toggles
   if (toggles.birthdays !== false) {
     for (const m of members) {
       if (!m.birthday || !m.birthday.d || !m.birthday.m) continue;
-      for (const y of years) add(birthdayIn(y, m.birthday), 'birthday', `${m.displayName}'s birthday`);
+      const first = String(m.displayName || '').trim().split(/\s+/)[0];
+      for (const y of years) add(birthdayIn(y, m.birthday), 'birthday', `${m.displayName}'s birthday`, `${m.displayName}'s birthday`, first ? `${first}'s` : null);
     }
   }
   return marks;

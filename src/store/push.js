@@ -12,6 +12,12 @@ const ID_KEY = 'gt.pushId';
 export const pushState = signal('off');
 
 const localId = () => { try { return localStorage.getItem(ID_KEY); } catch { return null; } };
+/** True when notifications are on for another of my devices (not this one). */
+export function pushOnElsewhere() {
+  const tokens = (profile.value && profile.value.fcmTokens) || {};
+  const here = localId();
+  return Object.keys(tokens).some((id) => id !== here);
+}
 const setLocalId = (id) => { try { if (id) localStorage.setItem(ID_KEY, id); else localStorage.removeItem(ID_KEY); } catch { /* ignore */ } };
 
 async function tokenId(token) {

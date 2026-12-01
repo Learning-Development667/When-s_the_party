@@ -7,11 +7,11 @@ import { f1Races, bankRows } from '../store/overlays.js';
 import { withKnownF1 } from '../lib/f1Known.js';
 import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
-import { saveAvailability } from '../store/calendarOps.js';
 import { DAYS, WEEK_ORDER, addDays, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, applyBrush, withOwnParties, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, DEFAULT_FILTERS, LEVEL_LABEL, STATUS_LABEL,
+  activeFilterCount, topDates, applyBrush, withOwnParties, dayLabel, importableDay, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
 } from '../lib/scoring.js';
+import { RemindLink } from '../ui/remind.jsx';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { statusesFromImport, busyDaysFromSpans } from '../lib/icsImport.js';
 import { defaultCalendarChoice, spansInCalendars, eventsByDay, countByCalendar } from '../lib/phoneCalendar.js';
@@ -19,19 +19,21 @@ import { isNative, readPhoneCalendar, readPhoneDay } from '../native.js';
 import { navigate } from '../router.js';
 import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
 import { useToday } from '../lib/useToday.js';
+import { useStickyArea } from '../lib/useSticky.js';
 import { openForVotes } from '../lib/parties.js';
 
-const BRUSHES = [['b', 'Busy', 'Busy'], ['m', 'Maybe', 'Maybe'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['clear', 'Free', 'Free']];
+const brushOf = (id) => [id, STATUS_LABEL[id === 'clear' ? 'f' : id], STATUS_FULL[id === 'clear' ? 'f' : id]];
+const BRUSHES = ['b', 'm', 'a', 'e', 'clear'].map(brushOf);
 // When someone marks the days they're free, Free comes first.
-const FREE_BRUSHES = [['clear', 'Free', 'Free'], ['a', 'AM free', 'Free in the morning only'], ['e', 'PM free', 'Free in the afternoon and evening only'], ['m', 'Maybe', 'Maybe'], ['b', 'Busy', 'Busy']];
+const FREE_BRUSHES = ['clear', 'a', 'e', 'm', 'b'].map(brushOf);
 export const brushesFor = (way) => (way === 'free' ? FREE_BRUSHES : BRUSHES);
 
-function loadFilters(calId) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(`gt.filters.${calId}`) || 'null');
-    if (saved) return { ...DEFAULT_FILTERS, ...saved, mustHave: Array.isArray(saved.mustHave) ? saved.mustHave : [] };
-  } catch { /* ignore */ }
-  return { ...DEFAULT_FILTERS };
+/** This group's filters for this visit (the old Weekends only and Evening switches still read). */
+export function loadFilters(calId) {
+  try { return normalizeFilters(JSON.parse(sessionStorage.getItem(`gt.filters.${calId}`) || 'null')); } catch { return normalizeFilters(null); }
+}
+export function saveFilters(calId, next) {
+  try { sessionStorage.setItem(`gt.filters.${calId}`, JSON.stringify(next)); } catch { /* ignore */ }
 }
 
 export const SAVE_TEXT = {
@@ -62,7 +64,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const [sheet, setSheet] = useState(null);
   const [picked, setPicked] = useState(linked.day);
   const [filters, setFilterState] = useState(() => loadFilters(calId));
-  const setFilters = (next) => { setFilterState(next); try { sessionStorage.setItem(`gt.filters.${calId}`, JSON.stringify(next)); } catch { /* ignore */ } };
+  const setFilters = (next) => { setFilterState(next); saveFilters(calId, next); };
   // People going to this group's own confirmed party are free that day here, not busy because of it.
   const groupParties = detail.parties.value;
   const availability = useMemo(() => withOwnParties(remote || {}, groupParties), [remote, groupParties]);
@@ -98,10 +100,10 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   useEffect(() => {
     if (scrolledToLink.current || !linked.zoomKey || !members || !remote) return;
     scrolledToLink.current = true;
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`[data-month="${linked.zoomKey}"]`);
-      if (el) el.scrollIntoView({ block: 'start' });
-    });
+    // Again once the screen has slid into place (it moves 10px as it opens).
+    const go = () => { const el = document.querySelector(`[data-month="${linked.zoomKey}"]`); if (el) el.scrollIntoView({ block: 'start' }); };
+    requestAnimationFrame(go);
+    setTimeout(go, 360);
   }, [members, remote]);
 
   const changeZoom = (dir, key) => {
@@ -133,6 +135,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const onDay = (ymd) => { haptic(6); setPicked(ymd); };
   const editMine = (ymd) => navigate(`/me?from=${calId}${ymd ? `&day=${ymd}` : ''}`);
 
+  useStickyArea(!!(members && remote));
   if (!members || !remote) {
     return (
       <div class="yg mini" aria-busy="true" aria-label="Loading the calendar">
@@ -142,16 +145,40 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   }
 
   const noDatesYet = scored.counted === 0;
+  // Until I've added my own dates, a lasting welcome (not just a toast) says what to do first.
+  const mineEmpty = !hasAnyDates(remote[me]);
   // Days that already have a party (not cancelled) aren't offered as new suggestions.
   const partyDays = (partyList || []).filter((p) => p.status !== 'cancelled' && p.date > today).map((p) => p.date);
   const notice = filters.from ? 0 : 7; // a date range chosen on purpose can start right away
+  const remind = { members, me, calId, group: cal.name };
+  // The Best date card's dates get a sun ring on the calendar, so the two are easy to match up.
+  const picks = (() => {
+    if (!scored.counted) return [];
+    const top = topDates(scored.byDay, { limit: 3, from: today, exclude: partyDays, notice });
+    return (top[0] && (top[0].level === 'best' || top[0].level === 'good') ? top : top.slice(0, 1)).map((s) => s.ymd);
+  })();
+  const lastDay = allDays[allDays.length - 1];
+  const stepDay = (n) => setPicked((d) => { if (!d) return d; const next = addDays(d, n); return next < today || next > lastDay ? d : next; });
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const skipToBest = (e) => {
+    e.preventDefault();
+    const el = document.getElementById('top-dates');
+    if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'start' }); }
+  };
   return (
     <div>
+      {mineEmpty && (
+        <section class="notice welcome-dates" aria-labelledby="wd-title">
+          <h2 id="wd-title">{cal.ownerId === me ? 'Start with your own dates' : `Welcome to ${cal.name}!`}</h2>
+          <p>Add your dates so everyone can see when you're free. {noDatesYet ? 'Nobody has added any yet, so every day looks free for now.' : 'Until you do, you count as free every day.'}</p>
+          <button class="btn primary sm" onClick={() => editMine()}><Icon name="edit" size={16} /> Add my dates</button>
+        </section>
+      )}
       {scored.counted > 0 && (
         <BestStrip scored={scored} today={today} marksFor={marksFor} exclude={partyDays} notice={notice} onPickDate={(ymd) => { haptic(6); setPicked(ymd); }}
-          onSuggest={onNominate ? (ymd) => onNominate(ymd) : null} />
+          onSuggest={onNominate ? (ymd) => onNominate(ymd) : null} remind={remind} />
       )}
-      <div class="dates-bar">
+      <div class="dates-bar" data-sticky>
         <button class="btn sm edit-mine" onClick={() => editMine()}><Icon name="edit" size={16} /> Edit my dates</button>
         <button class="tool-btn opts" aria-pressed={activeFilterCount(filters) > 0} onClick={() => setSheet('options')}
           aria-label={`Options: filters, what to show and the view${activeFilterCount(filters) ? `. ${activeFilterCount(filters)} filters on` : ''}`}>
@@ -159,8 +186,9 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
           {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
         </button>
       </div>
-      <p class="based-on"><span>Based on {scored.counted} of {scored.total} {scored.total === 1 ? 'member' : 'members'}</span></p>
-      {noDatesYet && (
+      <p class="based-on"><span>{scored.total === 1 ? (scored.counted ? 'You\'ve added your dates' : 'You haven\'t added dates yet')
+        : scored.counted === scored.total ? `All ${scored.total} have added dates` : `${scored.counted} of ${scored.total} have added dates`}</span></p>
+      {noDatesYet && !mineEmpty && (
         <p class="notice" style={{ marginBottom: '12px' }}>
           Nobody has added dates yet, so every day looks free. <button class="link-btn" onClick={() => editMine()}>Mark your dates</button>
         </p>
@@ -171,39 +199,37 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
         </p>
       )}
       <FilterChips filters={filters} setFilters={setFilters} members={members} />
-      <div class="legend" aria-label="What the colours mean">
-        <span><i class="sw lv-best" /> Everyone free</span>
-        <span><i class="sw lv-good" /> Nearly everyone</span>
-        <span><i class="sw lv-ok" /> Some can't</span>
-        <span><i class="sw lv-low" /> Many can't</span>
+      {/* One key for the colours and the markers, right above the calendar it explains. */}
+      <div class="legend" role="list" aria-label="Key">
+        <span role="listitem"><i class="sw lv-best" /> Everyone free</span>
+        <span role="listitem"><i class="sw lv-good" /> Nearly everyone</span>
+        <span role="listitem"><i class="sw lv-ok" /> Some can't</span>
+        <span role="listitem"><i class="sw lv-low" /> Many can't</span>
+        {shownTypes.map((o) => <span key={o.key} role="listitem" class="legend-mk"><span class="mk-col sm" aria-hidden="true"><i class={`mk mk-${o.type} lg`} /></span> {o.name}</span>)}
       </div>
+      {(zoom === 'year' || coarse) && (
+        <p class="small muted cal-hint">{zoom === 'year' ? 'Tap a month to see each day.' : 'Pinch to see the whole year.'}</p>
+      )}
+      <a class="skip-inline" href="#top-dates" onClick={skipToBest}>Skip to the best dates</a>
 
       <YearGrid months={months} zoom={zoom} mode={mode} byDay={scored.byDay} mine={null} today={today} marksFor={marksFor} partyFor={partyFor}
-        onDay={onDay} onZoom={changeZoom} canSelect={false} />
+        onDay={onDay} onZoom={changeZoom} canSelect={false} picks={picks} />
 
-      {shownTypes.length > 0 && (
-        <div class="legend" style={{ marginTop: '12px', marginBottom: 0 }} aria-label="What the markers mean">
-          {shownTypes.map((o) => <span key={o.key}><i class={`mk mk-${o.type} lg`} /> {o.name}</span>)}
-        </div>
-      )}
-      {mode === 'group' && zoom === 'year' && (
-        <p class="small muted center" style={{ marginTop: '12px' }}>Tap a month to zoom in. Pinch to zoom back out.</p>
-      )}
       {mode === 'group' && (
-        <Recommendations months={months} scored={scored} today={today} filters={filters} marksFor={marksFor} exclude={partyDays} notice={notice}
+        <Recommendations months={months} scored={scored} today={today} filters={filters} marksFor={marksFor} exclude={partyDays} notice={notice} remind={remind}
           onPickDate={(ymd) => { haptic(6); setPicked(ymd); }} onPickMonth={(key) => changeZoom('in', key)} />
       )}
 
       {picked && (
-        <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} evening={filters.evening} marks={marks[picked]}
-          party={partyByDay[picked]} onParty={(p) => navigate(`/c/${calId}/party/${p.id}`)}
-          onClose={() => setPicked(null)}
-          onNominate={onNominate && !partyByDay[picked] ? () => { setPicked(null); onNominate(picked); } : null}
+        <DaySheet ymd={picked} score={scored.byDay[picked]} members={members} photos={photos} when={filters.when} marks={marks[picked]}
+          party={partyByDay[picked]} onParty={(p) => navigate(`/c/${calId}/party/${p.id}`)} remind={remind}
+          onClose={() => setPicked(null)} onStep={stepDay} canPrev={picked > today} canNext={picked < lastDay}
+          onNominate={onNominate && !partyByDay[picked] && picked >= today ? () => { setPicked(null); onNominate(picked); } : null}
           onEdit={() => { setPicked(null); editMine(picked); }} />
       )}
       {sheet === 'filters' && (
         <FilterSheet filters={filters} setFilters={setFilters} members={members} photos={photos}
-          minDate={today} maxDate={allDays[allDays.length - 1]} onClose={() => setSheet(null)} />
+          minDate={today} maxDate={lastDay} onClose={() => setSheet(null)} />
       )}
       {sheet === 'layers' && <LayersSheet toggles={toggles} onClose={() => setSheet(null)} />}
       {sheet === 'options' && (
@@ -218,7 +244,7 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
             </div>
             <div class="list">
               <button class="list-item" onClick={() => switchSheet('filters')}>
-                <span class="grow"><span class="label">Filters</span><span class="sub" style={{ display: 'block' }}>Weekends only, dates, evenings, who must come{activeFilterCount(filters) ? ` · ${activeFilterCount(filters)} on` : ''}</span></span>
+                <span class="grow"><span class="label">Filters</span><span class="sub" style={{ display: 'block' }}>Days of the week, dates, time of day, who must come{activeFilterCount(filters) ? ` · ${activeFilterCount(filters)} on` : ''}</span></span>
                 <Icon name="chevR" size={18} />
               </button>
               <button class="list-item" onClick={() => switchSheet('layers')}>
@@ -239,7 +265,7 @@ export function LayerSwitches({ toggles }) {
     <div class="list">
       {OVERLAY_TYPES.map((o) => (
         <label key={o.key} class="list-item">
-          <span class="marks" style={{ position: 'static', width: '18px' }} aria-hidden="true"><i class={`mk mk-${o.type} lg`} /></span>
+          <span class="mk-col" aria-hidden="true"><i class={`mk mk-${o.type} lg`} /></span>
           <span class="grow"><span class="label">{o.name}</span><span class="sub" style={{ display: 'block' }}>{o.hint}</span></span>
           <Switch checked={toggles[o.key] !== false} onChange={(v) => set(o.key, v)} label={o.name} />
         </label>
@@ -304,8 +330,8 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
   const whatsOn = found ? eventsByDay(spans, { from: today, to: last }) : {};
   const all = days ? statusesFromImport(days, use) : {};
   const statuses = Object.fromEntries(Object.entries(all).filter(([d]) => !skip[d]));
-  const freshDays = Object.keys(all).filter((d) => importableDay(draft, d)).sort();
-  const fresh = Object.keys(statuses).filter((d) => importableDay(draft, d)).length;
+  const freshDays = Object.keys(all).filter((d) => importableDay(draft, d, all[d])).sort();
+  const fresh = Object.keys(statuses).filter((d) => importableDay(draft, d, statuses[d])).length;
   const total = days ? days.allDay.length + days.evening.length + days.afternoon.length + days.daytime.length : 0;
   const counts = found ? countByCalendar(found.spans) : {};
   const calName = Object.fromEntries(((found && found.calendars) || []).map((c) => [c.id, c.name]));
@@ -377,7 +403,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
                 </ul>
               </details>
             )}
-            {markingMode(draft) === 'free' && <p class="notice">You mark the days you're free, so blank days already count as busy. Days you've marked Free yourself are left as they are: tap What's on in My dates to check them against your calendar.</p>}
+            {markingMode(draft) === 'free' && <p class="notice">You mark the days you're free, so in months where you've marked a free day, blank days already count as busy. In other months, days you're busy all day or in the evening are brought in. Days you've marked Free yourself are left as they are: tap What's on in My dates to check them against your calendar.</p>}
             <p class="small muted">Days you've already marked yourself are left as they are. You can import again whenever your calendar changes, and tap What's on in My dates to see any day's events.</p>
           </div>
         )}
@@ -408,7 +434,9 @@ export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onCl
   return (
     <Sheet title={fmtDay(ymd, { weekday: 'long', month: 'long' })} onClose={onClose}>
       <div class="stack lg">
-        <p>Marked as <strong>{current === 'f' ? 'Free' : STATUS_LABEL[current] || 'Free'}</strong></p>
+        {source === 'unset'
+          ? <p class="notice">You haven't marked any free days in {fmtMonthKey(ymd.slice(0, 7)).split(' ')[0]} yet, so your groups see that you haven't added dates. Mark a free day and the rest of the month counts as busy.</p>
+          : <p>Marked as <strong>{current === 'f' ? 'Free' : STATUS_LABEL[current] || 'Free'}</strong></p>}
         <div class="stack">
           <p class="label">In your phone calendar</p>
           {state.loading && <p class="muted">Looking…</p>}
@@ -424,6 +452,7 @@ export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onCl
               : source === 'party' ? 'Nothing in your phone calendar on this day. It shows as busy because you\'re going to a party.'
                 : source === 'pattern' ? 'Nothing in your phone calendar on this day. It comes from your weekly pattern.'
                   : source === 'blank' ? 'Nothing in your phone calendar on this day. You mark the days you\'re free, so a blank day counts as busy.'
+                    : source === 'unset' ? 'Nothing in your phone calendar on this day.'
                     : 'Nothing in your phone calendar on this day, so you marked it yourself (or the event has since moved).'}</p>
           )}
           {state.list && state.list.length > 0 && (
@@ -440,7 +469,7 @@ export function DayCheckSheet({ ymd, current, source = 'hand', way, onMark, onCl
           <p class="label">Mark this day as</p>
           <div class="chips" role="group" aria-label="Mark this day as">
             {brushesFor(way).map(([id, label]) => (
-              <button key={id} type="button" class="chip" aria-pressed={(id === 'clear' ? 'f' : id) === current} onClick={() => { haptic(10); onMark(id); onClose(); }}>{label}</button>
+              <button key={id} type="button" class="chip" aria-pressed={source !== 'unset' && (id === 'clear' ? 'f' : id) === current} onClick={() => { haptic(10); onMark(id); onClose(); }}>{label}</button>
             ))}
           </div>
         </div>
@@ -494,8 +523,9 @@ export function RepeatSheet({ draft, setDraft, way, onClose }) {
     <Sheet title="Repeat weekly" onClose={onClose} footer={(close) => <button class="btn primary" onClick={close} data-autofocus>Done</button>}>
       <div class="stack">
         <p class="muted">{free
-          ? 'Free every Friday, or every other Friday? Set it once here. You can still change a single day by tapping it.'
-          : 'Busy every Tuesday, or 3 Tuesdays out of 4? Set it once here. You can still free up a single day by tapping it.'}</p>
+          ? 'Free every Friday, or every other Friday? Set it once here, with an end date if it stops. You can still change a single day by tapping it.'
+          : 'Busy every Tuesday, or 3 Tuesdays out of 4? Set it once here, with an end date if it stops. You can still free up a single day by tapping it.'}{' '}
+          Changes save as you go, and Undo takes them back.</p>
         <div class="list">
           {WEEK_ORDER.map((dow) => <RepeatRow key={dow} dow={dow} draft={draft} setDraft={setDraft} free={free} />)}
         </div>
@@ -504,7 +534,7 @@ export function RepeatSheet({ draft, setDraft, way, onClose }) {
   );
 }
 
-const STATUS_NAME = { b: 'Busy', m: 'Maybe', e: 'PM free', a: 'AM free', f: 'Free' };
+const STATUS_NAME = STATUS_LABEL;
 
 /** The dates of a weekday from 4 weeks ago to 12 weeks ahead, to start a cycle on. */
 function weekdayDates(dow) {
@@ -517,13 +547,16 @@ function weekdayDates(dow) {
 function RepeatRow({ dow, draft, setDraft, free }) {
   const c = draft.cycle && draft.cycle[String(dow)];
   const every = draft.repeat && draft.repeat[String(dow)];
+  // A cycle with no weeks off is "every week" with an end date.
+  const someWeeks = !!c && c.off > 0;
   // When marking free days, Busy is the blank default, so an old "busy" pattern shows as Busy.
   const status = c ? c.s : (every || '');
   const shown = free && status === 'b' ? '' : status;
   const blankName = free ? 'busy' : 'free';
-  const options = free ? [['', 'Busy'], ['f', 'Free'], ['a', 'AM free'], ['e', 'PM free'], ['m', 'Maybe']] : [['', 'Free'], ['b', 'Busy'], ['m', 'Maybe'], ['a', 'AM free'], ['e', 'PM free']];
+  const options = free ? [['', 'Busy'], ['f', 'Free'], ['a', STATUS_FULL.a], ['e', STATUS_FULL.e], ['m', 'Maybe']] : [['', 'Free'], ['b', 'Busy'], ['m', 'Maybe'], ['a', STATUS_FULL.a], ['e', STATUS_FULL.e]];
   const dates = weekdayDates(dow);
   const nextDate = dates[4];
+  const today = todayYmd();
   const changeStatus = (v) => {
     haptic(8);
     if (!v) setDraft(setRepeat(draft, dow, null));
@@ -532,13 +565,25 @@ function RepeatRow({ dow, draft, setDraft, free }) {
   };
   const changePattern = (v) => {
     haptic(8);
-    if (v === 'some') setDraft(setCycle(draft, dow, { s: status, on: 3, off: 1, from: nextDate }));
+    const until = c && c.until;
+    if (v === 'some') setDraft(setCycle(draft, dow, { s: status, on: 3, off: 1, from: nextDate, until }));
+    else if (until) setDraft(setCycle(draft, dow, { s: status, on: 1, off: 0, from: nextDate, until }));
     else setDraft(setRepeat(draft, dow, status));
   };
   const changeCycle = (patch) => { haptic(6); setDraft(setCycle(draft, dow, { ...c, ...patch })); };
+  /** Sets or clears the last date. Every week with an end date is kept as a cycle with no weeks off. */
+  const setUntil = (until) => {
+    haptic(6);
+    if (until) {
+      if (c) setDraft(setCycle(draft, dow, { ...c, until }));
+      else setDraft(setCycle(draft, dow, { s: status, on: 1, off: 0, from: nextDate, until }));
+    } else if (c && !c.off) setDraft(setRepeat(draft, dow, status));
+    else if (c) setDraft(setCycle(draft, dow, { ...c, until: null }));
+  };
+  const firstEnd = c && c.from > today ? c.from : today;
   const weeks = (n) => `${n} ${n === 1 ? 'week' : 'weeks'}`;
   const nums = Array.from({ length: 12 }, (_, i) => i + 1);
-  const sel = { width: 'auto', minHeight: '40px', padding: '0 34px 0 10px' };
+  const sel = { width: 'auto', minHeight: '44px', padding: '0 34px 0 10px' };
   return (
     <div class="list-item repeat-row">
       <div class="row" style={{ gap: '12px' }}>
@@ -550,11 +595,26 @@ function RepeatRow({ dow, draft, setDraft, free }) {
       </div>
       {status && (
         <div class="repeat-more">
-          <select class="select" style={sel} value={c ? 'some' : 'every'} aria-label={`How often on ${DAYS[dow]}s`} onChange={(e) => changePattern(e.currentTarget.value)}>
-            <option value="every">Every week</option>
-            <option value="some">Some weeks</option>
-          </select>
-          {c && (
+          <div class="repeat-controls">
+            <select class="select" style={sel} value={someWeeks ? 'some' : 'every'} aria-label={`How often on ${DAYS[dow]}s`} onChange={(e) => changePattern(e.currentTarget.value)}>
+              <option value="every">Every week</option>
+              <option value="some">Some weeks</option>
+            </select>
+            <select class="select" style={sel} value={c && c.until ? 'date' : 'never'} aria-label={`When it ends on ${DAYS[dow]}s`}
+              onChange={(e) => setUntil(e.currentTarget.value === 'date' ? addDays(firstEnd > nextDate ? firstEnd : nextDate, 7 * 11) : null)}>
+              <option value="never">No end date</option>
+              <option value="date">Until a date</option>
+            </select>
+          </div>
+          {c && c.until && (
+            <label class="repeat-until">
+              <span class="repeat-until-label">Until</span>
+              <input class="input" type="date" min={firstEnd} max={addDays(today, 400)} value={c.until} aria-label={`${DAYS[dow]}s until`}
+                onChange={(e) => { const v = e.currentTarget.value; if (!v) setUntil(null); else if (isValidYmd(v) && v >= firstEnd) setUntil(v); }} />
+              <span class="small muted">After that, {blankName} on {DAYS[dow]}s.</span>
+            </label>
+          )}
+          {someWeeks && (
             <>
               <p class="repeat-sentence">
                 {STATUS_NAME[c.s]} for{' '}
@@ -570,11 +630,11 @@ function RepeatRow({ dow, draft, setDraft, free }) {
                   {!dates.includes(c.from) && <option value={c.from}>{fmtDay(c.from)}</option>}
                   {dates.map((d) => <option key={d} value={d}>{fmtDay(d)}</option>)}
                 </select>
-                . Then it repeats.
+                . Then it repeats{c.until ? ' until the last date' : ''}.
               </p>
               <ul class="repeat-preview" aria-label="The next few weeks">
                 {Array.from({ length: 8 }, (_, i) => {
-                  let d = c.from > todayYmd() ? c.from : nextDate;
+                  let d = c.from > today ? c.from : nextDate;
                   d = addDays(d, i * 7);
                   const on = cycleOnFor(c, d);
                   return <li key={d} class={on ? `on my-${c.s === 'f' ? 'yes' : c.s}` : free ? 'off' : 'off soft-free'}><b>{fmtDay(d, { weekday: '' }).trim()}</b><span>{on ? STATUS_NAME[c.s] : blankName[0].toUpperCase() + blankName.slice(1)}</span></li>;
@@ -588,7 +648,22 @@ function RepeatRow({ dow, draft, setDraft, free }) {
   );
 }
 
-function Who({ title, kind, entries, byUid, photos, evening, party, ymd }) {
+/** What a half day means for this day's sums, in the same words everywhere. */
+function halfDayNote(status, when) {
+  if (status === 'e') {
+    if (when === 'evening') return 'PM free: counted as free for an evening';
+    if (when === 'day') return 'PM free: counted as half for a daytime do';
+    return `PM free: ${STATUS_ABOUT.e}`;
+  }
+  if (status === 'a') {
+    if (when === 'evening') return 'AM free: counted as busy for an evening';
+    if (when === 'day') return 'AM free: counted as free for a daytime do';
+    return `AM free: ${STATUS_ABOUT.a}`;
+  }
+  return '';
+}
+
+function Who({ title, kind, entries, byUid, photos, when, party, ymd }) {
   if (!entries.length) return null;
   return (
     <section>
@@ -601,8 +676,7 @@ function Who({ title, kind, entries, byUid, photos, evening, party, ymd }) {
           const vote = party && party.status === 'confirmed' && party.votes ? party.votes[e.uid] : null;
           if (kind !== 'free' && (vote === 'going' || vote === 'maybe')) note = `${vote === 'going' ? 'Going' : 'Might go'} to ${party.title}`;
           else if (e.noDates && kind === 'free') note = e.partial ? `Hasn't added dates for ${fmtMonthKey(ymd.slice(0, 7))} yet` : 'Hasn\'t added any dates yet';
-          else if (e.status === 'e') note = evening ? 'Free in the afternoon and evening (counted as free)' : 'Free in the afternoon and evening only';
-          else if (e.status === 'a') note = evening ? 'Free in the morning only (busy in the evening)' : 'Free in the morning only';
+          else note = halfDayNote(e.status, when);
           return (
             <li key={e.uid} class="who-row">
               <Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={36} />
@@ -615,9 +689,26 @@ function Who({ title, kind, entries, byUid, photos, evening, party, ymd }) {
   );
 }
 
-export function DaySheet({ ymd, score, members, photos, evening, marks, party, onClose, onNominate, onEdit, onParty }) {
+const FAMILY_NAMES = { '12-24': 'Christmas Eve', '12-25': 'Christmas Day', '12-26': 'Boxing Day', '01-01': 'New Year\'s Day' };
+
+export function DaySheet({ ymd, score, members, photos, when = 'any', marks, party, onClose, onNominate, onEdit, onParty, onStep, canPrev, canNext, remind }) {
   const byUid = useMemo(() => Object.fromEntries(members.map((m) => [m.uid, m])), [members]);
+  // Left and Right step between days while the panel is open (not while typing).
+  const step = useRef(null);
+  step.current = (n) => { if (onStep && (n < 0 ? canPrev : canNext)) { haptic(6); onStep(n); } };
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (!(e.target && e.target.closest && e.target.closest('.sheet'))) return;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+      if (e.key === 'ArrowLeft') { e.preventDefault(); step.current(-1); }
+      if (e.key === 'ArrowRight') { e.preventDefault(); step.current(1); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   if (!score) return null;
+  const family = quietFamilyDay(score) && score.level !== 'low' ? FAMILY_NAMES[ymd.slice(5)] : null;
   return (
     <Sheet title={fmtLong(ymd)} onClose={onClose}
       footer={<>
@@ -626,11 +717,28 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
       </>}>
       <div class={`day-score lv-${score.level}`}>
         <span class="big">{score.free.length}<small>/{score.count}</small></span>
-        <span>
+        <span class="grow" aria-live="polite">
           <strong style={{ display: 'block' }}>{dayLabel(score)}</strong>
           <span class="small">{peopleLine(score)}</span>
         </span>
       </div>
+      {remind && score.unanswered > 0 && (
+        <p class="small day-remind"><RemindLink {...remind} ids={unansweredIds(score)} long /></p>
+      )}
+      {onStep && (
+        // The day before and after, to compare (the Left and Right keys do the same).
+        <div class="day-step">
+          <button type="button" class="btn sm" disabled={!canPrev} aria-label={`Previous day: ${fmtDay(addDays(ymd, -1))}`} onClick={() => step.current(-1)}>
+            <Icon name="chevL" size={18} /> {fmtDay(addDays(ymd, -1))}
+          </button>
+          <button type="button" class="btn sm" disabled={!canNext} aria-label={`Next day: ${fmtDay(addDays(ymd, 1))}`} onClick={() => step.current(1)}>
+            {fmtDay(addDays(ymd, 1))} <Icon name="chevR" size={18} />
+          </button>
+        </div>
+      )}
+      {family && (
+        <p class="notice small" style={{ marginTop: '10px' }}>Nobody has marked {family} busy, but most people have family plans. Check with everyone before suggesting it.</p>
+      )}
       {party && (
         <button class="list-item card flat" style={{ marginTop: '10px', borderRadius: 'var(--radius)' }} onClick={() => onParty(party)}>
           <Icon name="party" /><span class="grow"><span class="label">{party.title}</span>
@@ -639,16 +747,16 @@ export function DaySheet({ ymd, score, members, photos, evening, marks, party, o
         </button>
       )}
       {marks && marks.length > 0 && (
-        <ul class="stack sm" style={{ marginTop: '12px' }}>
+        <ul class="stack sm day-marks" style={{ marginTop: '12px' }}>
           {marks.map((m, i) => (
-            <li key={i} class="row small"><span class="marks" style={{ position: 'static', width: '14px' }}><i class={`mk mk-${m.type} lg`} /></span>{m.label}</li>
+            <li key={i} class="row small"><span class="mk-col sm" aria-hidden="true"><i class={`mk mk-${m.type} lg`} /></span>{m.label}</li>
           ))}
         </ul>
       )}
       <div class="who">
-        <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} evening={evening} ymd={ymd} />
-        <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} evening={evening} party={party} />
-        <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} evening={evening} party={party} />
+        <Who title="Free" kind="free" entries={score.free} byUid={byUid} photos={photos} when={when} ymd={ymd} />
+        <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} when={when} party={party} />
+        <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} when={when} party={party} />
       </div>
       <p class="tiny muted" style={{ marginTop: '14px' }}>
         {party && party.status === 'confirmed' ? 'Other calendars only see "Busy" for this day, never which party.' : 'Nobody ever sees why someone is busy.'}

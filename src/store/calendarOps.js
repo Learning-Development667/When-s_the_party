@@ -1,15 +1,17 @@
 // Everything that changes calendars: create, join, leave, delete and the admin tools.
 import {
-  doc, collection, writeBatch, getDocs, getDoc, getDocFromServer, updateDoc, deleteDoc, setDoc, serverTimestamp,
+  doc, collection, writeBatch, getDocs, getDoc, getDocFromCache, getDocFromServer, updateDoc, deleteDoc, setDoc, serverTimestamp,
   arrayUnion, arrayRemove, deleteField,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
-import { calendars, myCalendarIds } from './calendars.js';
+import { calendars, expectGone, myCalendarIds } from './calendars.js';
 import { readMyPhoto, settle } from './profile.js';
 import { randomToken } from '../lib/util.js';
+import { firstName } from '../lib/links.js';
 import { defaultBackground } from '../lib/backgrounds.js';
 import { autoFromParties, cleanAvailability, sameMap } from '../lib/scoring.js';
+import { changeWrite } from '../lib/availDiff.js';
 import { effect } from '@preact/signals';
 
 // A quiet safety cap, matching validSlot in firestore.rules. Not a feature: nobody
@@ -48,6 +50,24 @@ export function partyDays() {
   const all = myCalendarIds().map((id) => calendars.value[id]);
   if (all.some((c) => !c || c.status === 'loading' || (c.status === 'ok' && !c.partiesLoaded))) return null;
   return autoFromParties(all.flatMap((c) => (c.status === 'ok' ? c.parties : [])), uid());
+}
+
+/**
+ * The public face of an invite: the group's name and its owner's first name, so the
+ * sign in and join pages can say "started by Olive" even when a link lost its hints.
+ */
+function inviteDoc(calId, calName, ownerName) {
+  const owner = firstName(ownerName).slice(0, 30);
+  return { calId, calName, ...(owner ? { ownerName: owner } : {}), createdAt: serverTimestamp() };
+}
+/** The owner's name from what this phone already has (the group screen keeps the members loaded). */
+async function ownerNameOf(calId, cal) {
+  if (!cal || !cal.ownerId) return '';
+  if (cal.ownerId === uid()) return (profile.value && profile.value.displayName) || '';
+  try {
+    const snap = await getDocFromCache(memberRef(calId, cal.ownerId));
+    return snap.exists() ? snap.data().displayName || '' : '';
+  } catch { return ''; }
 }
 
 function memberCopy(role, token) {
@@ -95,7 +115,7 @@ export async function createCalendar(name, { home = false } = {}) {
     name: clean, ownerId: uid(), ownerSlot: slot, createdAt: serverTimestamp(), inviteToken: token, background: defaultBackground(clean),
   });
   batch.set(memberRef(ref.id), memberCopy('admin', token));
-  batch.set(doc(db, 'invites', token), { calId: ref.id, calName: clean, createdAt: serverTimestamp() });
+  batch.set(doc(db, 'invites', token), inviteDoc(ref.id, clean, profile.value.displayName));
   batch.set(doc(db, 'calendars', ref.id, 'availability', uid()), { ...av, updatedAt: serverTimestamp() });
   if (photo) batch.set(doc(db, 'calendars', ref.id, 'photos', uid()), { data: photo, v: profile.value.photoV || 0 });
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(ref.id), ...(home ? { homeCalId: ref.id } : {}) });
@@ -122,13 +142,7 @@ export async function ensureHomeCalendar() {
   } finally { makingHome = false; }
 }
 
-/** Accepts a full invite link or just the code. */
-export function tokenFromInput(text) {
-  const t = (text || '').trim();
-  const m = /\/join\/([A-Za-z0-9_-]+)/.exec(t);
-  if (m) return m[1];
-  return /^[A-Za-z0-9_-]{10,64}$/.test(t) ? t : null;
-}
+export { tokenFromInput } from '../lib/links.js';
 
 export async function previewInvite(token) {
   requireOnline();
@@ -213,15 +227,39 @@ export async function leaveCalendar(calId, { newOwnerId = null } = {}) {
   batch.delete(doc(db, 'calendars', calId, 'photos', uid()));
   batch.delete(doc(db, 'calendars', calId, 'availability', uid()));
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayRemove(calId) });
-  await batch.commit();
+  expectGone(calId);
+  try { await batch.commit(); } catch (err) { expectGone(calId, false); throw err; }
 }
 
-/** Owner only. Removes the calendar and everything in it. */
+/**
+ * Owner only. Removes the calendar and everything in it.
+ *
+ * It takes several writes, so it starts with one that closes the group: the invite link
+ * stops working and the calendar is marked "deleting", which members' phones treat as
+ * gone and the rules treat as closed to new members and parties. Then everything inside
+ * is removed, and last the calendar itself. If the app is closed or the signal drops part
+ * way, the owner's phone finishes the job next time it sees the group (resumeDeletes in
+ * calendars.js), and each step is safe to run again.
+ */
 export async function deleteCalendar(calId) {
   requireOnline();
+  // My own deletion: no "you're no longer in" message for it.
+  expectGone(calId);
+  try { await deleteEverything(calId); } catch (err) { expectGone(calId, false); throw err; }
+}
+async function deleteEverything(calId) {
   const cal = (await getDocFromServer(calRef(calId))).data();
-  if (!cal || cal.ownerId !== uid()) throw userError('Only the owner can delete this calendar.');
+  if (!cal) return; // already gone
+  if (cal.ownerId !== uid()) throw userError('Only the owner can delete this calendar.');
   const base = ['calendars', calId];
+  if (!cal.deleting) {
+    const batch = writeBatch(db);
+    // The invite is kept as a "revoked" marker so its token can never be reused.
+    const invite = await getDocFromServer(doc(db, 'invites', cal.inviteToken)).catch(() => null);
+    if (!invite || !invite.exists() || !invite.data().revoked) batch.set(doc(db, 'invites', cal.inviteToken), { calId, revoked: true });
+    batch.update(calRef(calId), { deleting: true, updatedAt: serverTimestamp() });
+    await batch.commit();
+  }
   for (const sub of ['parties', 'assets']) {
     const snap = await getDocs(collection(db, ...base, sub));
     await deleteAll(snap.docs.map((d) => d.ref));
@@ -232,8 +270,6 @@ export async function deleteCalendar(calId) {
   await deleteAll(others.flatMap((d) => [d.ref, doc(db, ...base, 'availability', d.id), doc(db, ...base, 'photos', d.id)]));
   const mySlots = await getDocs(collection(db, 'users', uid(), 'owned'));
   const batch = writeBatch(db);
-  // The invite is kept as a "revoked" marker so its token can never be reused.
-  batch.set(doc(db, 'invites', cal.inviteToken), { calId, revoked: true });
   batch.delete(doc(db, ...base, 'availability', uid()));
   batch.delete(doc(db, ...base, 'photos', uid()));
   batch.delete(memberRef(calId));
@@ -257,7 +293,7 @@ export async function renameCalendar(calId, name) {
   const current = cal.background || {};
   if (suggested.type === 'builtin' && current.type === 'gradient' && current.id === 'party') change.background = { ...suggested, v: Date.now() };
   batch.update(calRef(calId), change);
-  batch.set(doc(db, 'invites', cal.inviteToken), { calId, calName: clean, createdAt: serverTimestamp() });
+  batch.set(doc(db, 'invites', cal.inviteToken), inviteDoc(calId, clean, await ownerNameOf(calId, cal)));
   return settle(batch.commit());
 }
 
@@ -266,15 +302,15 @@ export async function resetInvite(calId) {
   const cal = (await getDocFromServer(calRef(calId))).data();
   const token = randomToken(24);
   const batch = writeBatch(db);
-  queueInviteReset(batch, calId, cal, token);
+  queueInviteReset(batch, calId, cal, token, await ownerNameOf(calId, cal));
   await batch.commit();
   return token;
 }
 
-function queueInviteReset(batch, calId, cal, token) {
+function queueInviteReset(batch, calId, cal, token, ownerName) {
   batch.update(calRef(calId), { inviteToken: token, updatedAt: serverTimestamp() });
   batch.set(doc(db, 'invites', cal.inviteToken), { calId, revoked: true });
-  batch.set(doc(db, 'invites', token), { calId, calName: cal.name, createdAt: serverTimestamp() });
+  batch.set(doc(db, 'invites', token), inviteDoc(calId, cal.name, ownerName));
 }
 
 /** background: { type: 'gradient' | 'builtin', id } or { type: 'custom', data } */
@@ -308,7 +344,7 @@ export async function removeMember(calId, memberId) {
   batch.delete(memberRef(calId, memberId));
   batch.delete(doc(db, 'calendars', calId, 'photos', memberId));
   batch.delete(doc(db, 'calendars', calId, 'availability', memberId));
-  queueInviteReset(batch, calId, cal, randomToken(24));
+  queueInviteReset(batch, calId, cal, randomToken(24), await ownerNameOf(calId, cal));
   batch.set(doc(db, 'outbox', `${calId}_${memberId}_member_removed`), {
     type: 'member_removed', calId, uid: memberId, by: uid(), at: serverTimestamp(),
   });
@@ -318,24 +354,24 @@ export async function removeMember(calId, memberId) {
 /* ---------- My dates ---------- */
 
 /**
- * Saves my dates once and mirrors them to every calendar I'm in.
- * Each calendar is written on its own, so one I've just been removed from
- * can't stop the rest from saving.
+ * Saves changes to my dates (see src/lib/availDiff.js) to my own copy and mirrors them
+ * to every calendar I'm in. Only the days and patterns that changed are written, so a
+ * second phone on the same account can't overwrite this one (or the other way round),
+ * and a half-finished save never wipes anything. Each calendar is written on its own,
+ * so one I've just been removed from can't stop the rest from saving.
  */
-export async function saveAvailability(av) {
-  // The "at a party" layer always comes from my calendars as they are right now.
-  const parties = partyDays();
-  const clean = cleanAvailability(parties ? { ...av, auto: parties } : av);
-  knownAuto = clean.auto;
+export async function saveAvailabilityChanges(diff) {
+  if (!diff || !Object.keys(diff).length) return 'saved';
   const stamp = serverTimestamp();
+  const { data, fields } = changeWrite(diff, deleteField(), { updatedAt: stamp });
   const batch = writeBatch(db);
-  batch.set(doc(db, 'users', uid(), 'private', 'availability'), { ...clean, updatedAt: stamp });
+  batch.set(doc(db, 'users', uid(), 'private', 'availability'), data, { mergeFields: fields });
   // "Last updated" only needs to be roughly right (it drives the 30 day nudge), so write it at most daily.
   const last = profile.value && profile.value.datesUpdatedAt && profile.value.datesUpdatedAt.toMillis ? profile.value.datesUpdatedAt.toMillis() : 0;
   if (Date.now() - last > 86400000) batch.update(doc(db, 'users', uid()), { datesUpdatedAt: stamp });
   const writes = [batch.commit()];
   for (const calId of myCalendarIds()) {
-    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), { ...clean, updatedAt: stamp })
+    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), data, { mergeFields: fields })
       .catch((err) => { if (!denied(err)) throw err; }));
   }
   return settle(Promise.all(writes));
@@ -344,7 +380,8 @@ export async function saveAvailability(av) {
 /* ---------- Parties make me busy everywhere ---------- */
 
 // When I'm going to a confirmed party in one calendar, my other calendars show
-// that day as Busy (and never why). This keeps that layer in step.
+// that day as Busy (and never why). This keeps that layer in step. Only the party
+// layer is written, whole, so it can never undo a date being marked at the same time.
 let knownAuto = null;
 let autoTimer = null;
 export function startPartyDays() {
@@ -357,9 +394,21 @@ export function startPartyDays() {
     autoTimer = setTimeout(async () => {
       try {
         const master = await readMaster();
-        if (sameMap(master.auto, target)) { knownAuto = master.auto; return; }
-        await saveAvailability(master);
+        if (!sameMap(master.auto, target)) await savePartyDays(target);
+        knownAuto = target;
       } catch (err) { console.warn('Party days not updated', err && (err.code || err.message)); }
     }, 2500);
   });
+}
+
+/** Replaces the party layer (and nothing else) on my own copy and in every calendar. */
+function savePartyDays(auto) {
+  const data = { auto, updatedAt: serverTimestamp() };
+  const opts = { mergeFields: ['auto', 'updatedAt'] };
+  const writes = [setDoc(doc(db, 'users', uid(), 'private', 'availability'), data, opts)];
+  for (const calId of myCalendarIds()) {
+    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), data, opts)
+      .catch((err) => { if (!denied(err)) throw err; }));
+  }
+  return settle(Promise.all(writes));
 }

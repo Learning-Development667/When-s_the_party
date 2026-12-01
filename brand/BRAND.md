@@ -22,7 +22,7 @@ App by Mark 1 Apps. Tagline: "Find the date. Throw the party."
 | `--paper` | #F3EEFB | Light app background |
 | Brand gradient | #7B2FF7 to #FF3D8B (top left to bottom right) | Hero areas, icon, splash glow |
 
-Availability scale (calendar heat map): everyone free = glowing mint #22E1A5; 80%+ = green #6FD98F; 60 to 79% = amber #FFC531; under 60% = muted #CFC6E3.
+Availability scale (calendar heat map): everyone free = calm mint #22E1A5 with a small star (the Best date card does the shouting, v1.12.43); 80%+ = green #6FD98F; 60 to 79% = amber #FFC531; under 60% = muted #CFC6E3.
 
 ## Fonts (free, SIL Open Font Licence, files in /fonts)
 - **Archivo Black:** logo, big headings, numbers on the calendar.

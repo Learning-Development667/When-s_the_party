@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, AppleLogo, GoogleLogo } from '../ui/icons.jsx';
 import { TopBar, Sheet, Avatar, Switch, Spinner, toast, confirmDialog, useAction } from '../ui/kit.jsx';
 import { ProfileForm } from '../ui/profileForm.jsx';
@@ -6,7 +6,7 @@ import { InstallHelp } from '../ui/install.jsx';
 import { tourReplay } from '../ui/tour.jsx';
 import { user, userTick, profile, myPhoto, signOut, linkProvider, resetPassword, providerName } from '../store/session.js';
 import { applyTheme, currentTheme, updateSettings, DEFAULT_NOTIFY, DEFAULT_OVERLAYS } from '../store/profile.js';
-import { pushState, refreshPushState, enablePush, disablePush } from '../store/push.js';
+import { pushState, pushOnElsewhere, refreshPushState, enablePush, disablePush } from '../store/push.js';
 import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWithPassword, confirmWithProvider } from '../store/account.js';
 import { LayerSwitches } from './DatesTab.jsx';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
@@ -37,6 +37,8 @@ function Notifications() {
   const state = pushState.value;
   useEffect(() => { refreshPushState(); }, [p.fcmTokens]);
   const on = state === 'on';
+  const elsewhere = pushOnElsewhere();
+  const locked = !on && !elsewhere;
   const toggleDevice = (value) => run(async () => {
     if (value) { await enablePush(); toast('Notifications are on for this device.'); }
     else { await disablePush(); toast('Notifications are off for this device.'); }
@@ -53,10 +55,20 @@ function Notifications() {
           <Switch checked={on} disabled={busy || !!PUSH_HELP[state]} onChange={toggleDevice} label="Notifications on this device" />
         </label>
         {PUSH_HELP[state] && <p class="list-item small" style={{ display: 'block' }} role="note">{PUSH_HELP[state]}</p>}
+      </div>
+      {/* The kinds of notification only matter once they're on somewhere: with no device on, they're
+          dimmed and locked, so the switches never look "on" when nothing can arrive. */}
+      <div class={`list notify-types${locked ? ' muted-group' : ''}`} role="group" aria-labelledby="set-notify-types" aria-describedby={on ? undefined : 'set-notify-why'}>
+        <p class="list-item small notify-types-head" id="set-notify-types">What to be told about</p>
+        {!on && (
+          <p class="list-item small" id="set-notify-why" style={{ display: 'block' }}>
+            {elsewhere ? 'Off on this device. These choices still apply on your other devices.' : 'Turn on notifications above to get these.'}
+          </p>
+        )}
         {NOTIFY_TYPES.map(([key, label, hint]) => (
           <label key={key} class="list-item">
             <span class="grow"><span class="label">{label}</span><span class="sub" style={{ display: 'block' }}>{hint}</span></span>
-            <Switch checked={notify[key] !== false} onChange={(v) => setType(key, v)} label={label} />
+            <Switch checked={notify[key] !== false} disabled={locked} onChange={(v) => setType(key, v)} label={label} />
           </label>
         ))}
       </div>
@@ -184,6 +196,7 @@ export function Settings() {
   const p = profile.value || {};
   const u = user.value;
   const [sheet, setSheet] = useState(null);
+  const profileDirty = useRef(false); // unsaved changes in the profile sheet
   const [theme, setTheme] = useState(currentTheme());
   const overlays = { ...DEFAULT_OVERLAYS, ...(p.overlays || {}) };
   const pf = platform();
@@ -258,8 +271,8 @@ export function Settings() {
       </main>
       {sheet === 'feedback' && <FeedbackSheet onClose={() => setSheet(null)} />}
       {sheet === 'profile' && (
-        <Sheet title="Your profile" onClose={() => setSheet(null)}>
-          {(close) => <ProfileForm onSaved={() => { toast('Profile saved'); close(); }} />}
+        <Sheet title="Your profile" onClose={() => setSheet(null)} dirty={() => profileDirty.current}>
+          {(close) => <ProfileForm dirtyRef={profileDirty} onSaved={() => { toast('Profile saved'); close(); }} />}
         </Sheet>
       )}
       {sheet === 'install' && <Sheet title="Add to your home screen" onClose={() => setSheet(null)}><InstallHelp /></Sheet>}

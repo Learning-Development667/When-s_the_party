@@ -7,7 +7,7 @@ export function Privacy() {
   return (
     <div class="screen">
       <TopBar title="Privacy policy" backTo="/" />
-      <main class="page prose">
+      <main id="main" class="page prose">
         <p class="muted small">The Get Together is made by Mark 1 Apps Ltd. Last updated: November 2026.</p>
 
         <h2>The short version</h2>
@@ -26,11 +26,12 @@ export function Privacy() {
 
         <h2>Importing from your own calendar</h2>
         <p>In the App Store and Google Play apps you can choose to import busy days from your phone's calendar (on the website this is coming soon). It only happens if you ask for it and allow it on your phone. The app reads your events' times, titles and which calendar they're in, only so it can show you, on your own phone, what each day is before you import it and when you tap What's on. Only Busy or Free for each day is saved, like days you mark yourself. Event titles, places, people, notes and links are never saved, uploaded or shown to anyone else. You choose which calendars count, and you can change or clear the imported days at any time.</p>
+        <p>"Add to my calendar" on a confirmed party opens your phone's own New Event screen with the party filled in. Nothing is added unless you tap Add there, and the app doesn't read your calendar to do it.</p>
 
         <h2>Who can see it</h2>
         <ul>
           <li>Only members of a calendar can see anything in that calendar. That includes your name, photo, birthday (day and month) and whether you're free on a date.</li>
-          <li>People who aren't in a calendar with you can't see anything about you.</li>
+          <li>People who aren't in a calendar with you can't see anything about you. The one exception is an invite link: anyone you send it to can see the group's name and the first name of the person who started it, so they know what they're joining.</li>
           <li>Your email address is never shown to other members.</li>
         </ul>
 

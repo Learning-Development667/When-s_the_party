@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { londonEndOfDay, londonYmd } from '../../src/lib/dates.js';
+import { londonEndOfDay, londonMoment, londonOffsetMinutes, londonYmd } from '../../src/lib/dates.js';
 import { canVoteNow, needsMyVote, openForVotes } from '../../src/lib/parties.js';
 import { scoreDay, withOwnParties } from '../../src/lib/scoring.js';
 
@@ -15,6 +15,31 @@ describe('voting deadlines are UK days', () => {
   it('reads back as the same day wherever the phone is', () => {
     expect(londonYmd(londonEndOfDay('2027-07-15'))).toBe('2027-07-15');
     expect(londonYmd(londonEndOfDay('2027-03-28'))).toBe('2027-03-28'); // the day the clocks change
+  });
+});
+
+describe('parties are UK events', () => {
+  it('a party time is UK time, in winter (GMT) and summer (BST)', () => {
+    expect(londonMoment('2026-12-04', '19:00').toISOString()).toBe('2026-12-04T19:00:00.000Z');
+    expect(londonMoment('2027-06-12', '19:30').toISOString()).toBe('2027-06-12T18:30:00.000Z');
+    expect(londonMoment('2027-06-12').toISOString()).toBe('2027-06-11T23:00:00.000Z');
+  });
+  it('gets the days the clocks change right', () => {
+    // 28 March 2027: clocks go forward at 1am. 9pm that evening is BST.
+    expect(londonMoment('2027-03-28', '21:00').toISOString()).toBe('2027-03-28T20:00:00.000Z');
+    expect(londonMoment('2027-03-28', '00:30').toISOString()).toBe('2027-03-28T00:30:00.000Z');
+    // 31 October 2027: clocks go back at 2am. 7pm that evening is GMT.
+    expect(londonMoment('2027-10-31', '19:00').toISOString()).toBe('2027-10-31T19:00:00.000Z');
+    expect(londonMoment('2027-10-30', '19:00').toISOString()).toBe('2027-10-30T18:00:00.000Z');
+  });
+  it('knows how far UK clocks are from universal time', () => {
+    expect(londonOffsetMinutes(Date.UTC(2027, 0, 15, 12))).toBe(0);
+    expect(londonOffsetMinutes(Date.UTC(2027, 6, 15, 12))).toBe(60);
+  });
+  it('the same moment for everyone, whatever their phone is set to', () => {
+    // Worked out from the date alone, never from the phone's own clock.
+    const a = londonMoment('2026-12-04', '19:00').getTime();
+    expect(a).toBe(Date.UTC(2026, 11, 4, 19, 0));
   });
 });
 

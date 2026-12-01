@@ -1,4 +1,7 @@
 import { inviteHints } from '../ui/invite.jsx';
+import { linkHints } from '../lib/pending.js';
+import { looksLikeInviteToken } from '../lib/links.js';
+import { previewInvite } from '../store/calendarOps.js';
 import { IPHONE_APP, onAppleWeb } from '../lib/appLinks.js';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { prepareAppleWeb } from '../lib/appleWeb.js';
@@ -10,20 +13,39 @@ import {
   signInWith, signInWithEmail, signUpWithEmail, resetPassword, pendingLink, clearPendingLink, providerName, authError,
 } from '../store/session.js';
 import { friendlyError } from '../lib/util.js';
+import { authErrorField, loginProblem } from '../lib/forms.js';
+import { takeAccountDeleted } from '../lib/firstRun.js';
 import { VERSION, COPYRIGHT } from '../version.js';
 
 // New people (and anyone opening an invite) start on Create account; a device that has
 // signed in before starts on Sign in.
 const hadAccount = () => { try { return localStorage.getItem('gt.hadAccount') === '1'; } catch { return false; } };
 
-export function Login({ joining }) {
+export function Login({ joining, inviteToken = null, party = false }) {
   const [mode, setMode] = useState(() => (joining || !hadAccount() ? 'signup' : 'signin'));
+  // Straight after deleting an account on this device: a goodbye, shown once.
+  const [goodbye] = useState(() => takeAccountDeleted());
+  // Check the invite before anyone signs up, so a reset link says so now rather than after.
+  // undefined = checking (or couldn't check), null = expired, 'bad' = not a real link, else the invite.
+  const [invite, setInvite] = useState(undefined);
+  useEffect(() => {
+    setInvite(undefined);
+    if (!joining || !inviteToken) return undefined;
+    if (!looksLikeInviteToken(inviteToken)) { setInvite('bad'); return undefined; }
+    let live = true;
+    previewInvite(inviteToken).then((d) => { if (live) setInvite(d || null); }).catch(() => { /* offline: say nothing yet */ });
+    return () => { live = false; };
+  }, [joining, inviteToken]);
+  const deadInvite = joining && (invite === null || invite === 'bad');
   const [providerMsg, setProviderMsg] = useState(null); // { text, code }
   const providerBox = useRef(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [error, setError] = useState('');
+  // Which box the error is about ('email' or 'password'), so it is tied to that box and focused.
+  const [errorField, setErrorField] = useState(null);
+  const [focusNext, setFocusNext] = useState(null);
   const [forgot, setForgot] = useState(false);
   const [busy, run] = useAction();
   const link = pendingLink.value;
@@ -33,9 +55,20 @@ export function Login({ joining }) {
   const [still, setStill] = useState(false);
   useEffect(() => { const t = setTimeout(() => setStill(true), 8000); return () => clearTimeout(t); }, []);
 
+  const showError = (text, field) => { setError(text); setErrorField(field); setFocusNext(field || 'login-submit'); };
+  const clearError = () => { setError(''); setErrorField(null); };
+  // Put the cursor back where the problem is once the buttons are usable again, so
+  // keyboard and screen reader users aren't left at the top of the page.
+  useEffect(() => {
+    if (busy || !focusNext) return;
+    const el = document.getElementById(focusNext);
+    if (el) el.focus();
+    setFocusNext(null);
+  }, [busy, focusNext]);
   const fail = (err) => {
-    if (err && err.code === 'gt/account-exists') { setError(''); return; }
-    setError(friendlyError(err));
+    if (err && err.code === 'gt/account-exists') { clearError(); return; }
+    const text = friendlyError(err);
+    if (text) showError(text, authErrorField(err)); else clearError();
   };
   // Apple and Google failures get their own wording, plus Firebase's own reason,
   // so a setup problem is easy to spot (it is never about an email or password).
@@ -44,11 +77,13 @@ export function Login({ joining }) {
     if (err && err.code === 'gt/account-exists') { setProviderMsg(null); return; }
     setProviderMsg(providerError(name, err));
   };
-  const provider = (name) => { setError(''); setProviderMsg(null); authError.value = null; run(() => signInWith(name), failProvider(name)); };
+  const provider = (name) => { clearError(); setProviderMsg(null); authError.value = null; run(() => signInWith(name), failProvider(name)); };
   const submit = (e) => {
     e.preventDefault();
-    setError('');
-    if (mode === 'signup' && password.length < 8) { setError('Please choose a password with at least 8 characters.'); return; }
+    clearError();
+    authError.value = null;
+    const problem = loginProblem(mode, email, password);
+    if (problem) { showError(problem.text, problem.field); return; }
     run(() => (mode === 'signup' ? signUpWithEmail(email, password) : signInWithEmail(email, password)), fail);
   };
   const ae = authError.value;
@@ -75,16 +110,38 @@ export function Login({ joining }) {
         </div>
         <p class="login-pill" aria-hidden="true">Saturday: everyone's free</p>
       </div>
-      <main class="login-panel">
+      <main id="main" class="login-panel">
         <div class="login-inner stack lg">
+          {goodbye && (
+            <p class="notice" role="status"><strong>Your account and everything in it have been deleted.</strong> Thanks for giving The Get Together a go.</p>
+          )}
           <header class="login-welcome">
-            <h1>{joining ? 'You\'re invited!' : signup ? 'Create your free account' : 'Welcome back'}</h1>
-            <p>{signup ? 'It takes a few seconds. Then find a date that works for everyone.' : 'Sign in to see your groups and dates.'}</p>
+            <h1>{deadInvite ? (invite === 'bad' ? 'That link isn\'t quite right' : 'This invite has expired') : joining ? 'You\'re invited!' : signup ? 'Create your free account' : 'Welcome back'}</h1>
+            {!deadInvite && <p>{signup ? 'It takes a few seconds. Then find a date that works for everyone.' : 'Sign in to see your groups and dates.'}</p>}
           </header>
-          {joining && (() => { const h = inviteHints(); return (
-            <p class="notice" role="status"><strong>{h.by ? `${h.by} invited you` : 'You\'ve been invited'}{h.group ? ` to ${h.group}` : ' to a group'}.</strong> Create a free account (or sign in) to join and help pick the date.
-              {onAppleWeb() && <> Prefer the app? <a href={IPHONE_APP} target="_blank" rel="noopener">Get it for iPhone</a>, then tap Join a group in the app and paste this link.</>}</p>
-          ); })()}
+          {deadInvite && (
+            <p class="notice warn" role="status">
+              <strong>{invite === 'bad' ? 'That invite link looks cut short or mistyped.' : 'This invite link no longer works. It was reset, or the group has gone.'}</strong>{' '}
+              Ask your friend to send the link again. You can still create a free account (or sign in) and start your own group.
+            </p>
+          )}
+          {joining && !deadInvite && (() => {
+            const h = inviteHints(inviteToken);
+            // The group's real name once the invite has been checked; the link's own hint until then.
+            const group = (invite && invite.calName) || h.group;
+            const owner = !h.by && invite && invite.ownerName;
+            return (
+              <p class="notice" role="status"><strong>{h.by ? `${h.by} invited you` : 'You\'ve been invited'}{group ? ` to ${group}` : ' to a group'}{owner ? `, started by ${owner}` : ''}.</strong> Create a free account (or sign in) to join and help pick the date.
+                {onAppleWeb() && <> Prefer the app? <a href={IPHONE_APP} target="_blank" rel="noopener">Get it for iPhone</a>, then tap Join a group in the app and paste this link.</>}</p>
+            );
+          })()}
+          {party && !joining && (() => {
+            const h = linkHints();
+            return (
+              <p class="notice" role="status"><strong>Sign in to see {h.party ? `"${h.party}"` : 'this party'}{h.group ? ` in ${h.group}` : ''}.</strong>{' '}
+                New here? Create a free account first. If you're not in the group yet, ask whoever sent it for the group's invite link.</p>
+            );
+          })()}
           {link && (
             <div class="notice warn" role="alert">
               <strong>You already have an account{link.email ? ` for ${link.email}` : ''}.</strong>{' '}
@@ -93,8 +150,8 @@ export function Login({ joining }) {
             </div>
           )}
           <div class="seg auth-switch" role="group" aria-label="Create an account or sign in">
-            <button aria-pressed={signup} onClick={() => { setMode('signup'); setError(''); }}>Create account</button>
-            <button aria-pressed={!signup} onClick={() => { setMode('signin'); setError(''); }}>Sign in</button>
+            <button aria-pressed={signup} onClick={() => { setMode('signup'); clearError(); }}>Create account</button>
+            <button aria-pressed={!signup} onClick={() => { setMode('signin'); clearError(); }}>Sign in</button>
           </div>
           <div class="stack" ref={providerBox}>
             <button class="btn apple block" onClick={() => provider('apple')} disabled={busy}><AppleLogo /> Continue with Apple</button>
@@ -111,7 +168,7 @@ export function Login({ joining }) {
             <div class="field">
               <label for="email">Email</label>
               <input id="email" class="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" spellcheck={false}
-                aria-invalid={shownError ? 'true' : undefined} aria-describedby={shownError ? 'login-error' : undefined}
+                aria-invalid={error && errorField === 'email' ? 'true' : undefined} aria-describedby={error && errorField === 'email' ? 'login-error' : undefined}
                 required value={email} onInput={(e) => setEmail(e.currentTarget.value)} placeholder="you@example.com" />
             </div>
             <div class="field">
@@ -119,19 +176,24 @@ export function Login({ joining }) {
               <div class="pw-wrap">
               <input id="password" class="input" type={showPw ? 'text' : 'password'} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
                 required minLength={mode === 'signup' ? 8 : undefined} value={password} onInput={(e) => setPassword(e.currentTarget.value)}
-                aria-describedby={mode === 'signup' ? 'pw-hint' : undefined} />
+                aria-invalid={error && errorField === 'password' ? 'true' : undefined}
+                aria-describedby={[error && errorField === 'password' && 'login-error', mode === 'signup' && 'pw-hint'].filter(Boolean).join(' ') || undefined} />
               <button type="button" class="pw-toggle" aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>{showPw ? 'Hide' : 'Show'}</button>
               </div>
               {mode === 'signup' && <span id="pw-hint" class="hint">At least 8 characters. We'll email you a link to confirm your address (optional, but it lets friends invite you by email).</span>}
             </div>
             {shownError && <p class="error-text" id="login-error" role="alert">{shownError}</p>}
-            <button class="btn primary block" type="submit" disabled={busy || !email || !password}>
+            <button id="login-submit" class="btn primary block" type="submit" disabled={busy}>
               {busy ? (signup ? 'Creating your account...' : 'Signing in...') : signup ? 'Create account' : 'Sign in'}
             </button>
             <div class="row wrap" style={{ justifyContent: 'space-between', gap: '0 12px' }}>
               {mode === 'signin' && <button type="button" class="link-btn" onClick={() => setForgot(true)}>Forgot password?</button>}
             </div>
           </form>
+          {/* Invite pages already offer the store app; offer it here too for iPhone visitors. */}
+          {onAppleWeb() && !joining && IPHONE_APP && (
+            <p class="small center">On iPhone? <a href={IPHONE_APP} target="_blank" rel="noopener">Get the app</a>, or put this page on your home screen.</p>
+          )}
           <InstallHelp compact />
           <footer class="login-foot small muted center">
             <a href="/privacy">Privacy policy</a>
@@ -149,27 +211,36 @@ function ForgotPassword({ email: initial, onClose }) {
   const [email, setEmail] = useState(initial || '');
   const [error, setError] = useState('');
   const [busy, run] = useAction();
-  const send = (close) => run(async () => {
-    setError('');
-    await resetPassword(email);
-    toast('If there\'s an account for that email, a reset link is on its way.', { duration: 6000 });
-    close();
-  }, (err) => {
-    // Don't reveal whether an account exists.
-    if (err && err.code === 'auth/user-not-found') { toast('If there\'s an account for that email, a reset link is on its way.', { duration: 6000 }); onClose(); }
-    else setError(friendlyError(err));
-  });
+  const send = (close) => {
+    if (!email.trim()) {
+      setError('Enter your email address.');
+      const el = document.getElementById('reset-email');
+      if (el) el.focus();
+      return undefined;
+    }
+    return run(async () => {
+      setError('');
+      await resetPassword(email);
+      toast('If there\'s an account for that email, a reset link is on its way.', { duration: 6000 });
+      close();
+    }, (err) => {
+      // Don't reveal whether an account exists.
+      if (err && err.code === 'auth/user-not-found') { toast('If there\'s an account for that email, a reset link is on its way.', { duration: 6000 }); onClose(); }
+      else setError(friendlyError(err));
+    });
+  };
   return (
     <Sheet title="Forgot password" onClose={onClose}
-      footer={(close) => <button class="btn primary" disabled={busy || !email} onClick={() => send(close)}><Icon name="mail" size={18} /> Email me a reset link</button>}>
+      footer={(close) => <button class="btn primary" disabled={busy} onClick={() => send(close)}><Icon name="mail" size={18} /> Email me a reset link</button>}>
       <div class="stack">
         <p class="muted">Enter your email and we'll send you a link to choose a new password.</p>
         <div class="field">
           <label for="reset-email">Email</label>
           <input id="reset-email" class="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" data-autofocus
+            aria-invalid={error ? 'true' : undefined} aria-describedby={error ? 'reset-error' : undefined}
             value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
         </div>
-        {error && <p class="error-text" role="alert">{error}</p>}
+        {error && <p class="error-text" id="reset-error" role="alert">{error}</p>}
       </div>
     </Sheet>
   );

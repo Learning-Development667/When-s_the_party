@@ -134,7 +134,7 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
               let me = attendees.first(where: { $0.isCurrentUser }) else {
             return false
         }
-        return me.participationStatus == .declined
+        return me.participantStatus == .declined
     }
 
     /// Opens the phone's own "New Event" screen, filled in with a confirmed party.

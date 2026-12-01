@@ -10,7 +10,7 @@ import { haptic } from '../lib/util.js';
 import { publicOrigin } from '../native.js';
 import { inviteMessage } from '../lib/appLinks.js';
 import { linkHints } from '../lib/pending.js';
-import { QUEUED } from '../lib/settle.js';
+import { QUEUED, savedText } from '../lib/settle.js';
 import { firstName } from '../lib/links.js';
 
 // The link says who it's from and what it's for, so the sign in page can say so before anyone signs in.
@@ -71,7 +71,12 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
       title: 'Reset the invite?', danger: true, confirmLabel: 'Reset invite',
       body: 'The current link and QR code will stop working straight away. People already in the group are not affected.',
     });
-    if (ok) run(async () => { await resetInvite(calId); toast('New invite link ready. The old one no longer works.'); });
+    if (ok) {
+      run(async () => {
+        const { saved } = await resetInvite(calId);
+        toast(savedText(saved, 'New invite link ready. The old one no longer works.', QUEUED.done), { duration: saved === 'queued' ? 6000 : 3800 });
+      });
+    }
   };
   return (
     <Sheet title="Invite people" onClose={onClose}>

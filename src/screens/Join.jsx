@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Busy, Empty, confirmDialog, toast, useAction } from '../ui/kit.jsx';
-import { myPhoto, profile, signOut, user } from '../store/session.js';
+import { myPhoto, okToSignOut, profile, signOut, unsentChanges, user } from '../store/session.js';
 import { previewInvite, joinCalendar } from '../store/calendarOps.js';
 import { myCalendarIds } from '../store/calendars.js';
 import { navigate } from '../router.js';
@@ -47,11 +47,12 @@ export function Join({ token, onDone }) {
   // A shared phone or iPad: say whose account this is, and offer to switch before joining.
   const switchAccount = async () => {
     const who = firstName(p.displayName) || 'this account';
+    const unsent = unsentChanges(); // checked while the question is open (beta round 3)
     const ok = await confirmDialog({
       title: 'Use a different account?', confirmLabel: 'Sign out and switch',
       body: `This signs ${who} out on this device. Then sign in or create your own free account, and this invite opens again.`,
     });
-    if (!ok) return;
+    if (!ok || !(await okToSignOut(unsent))) return;
     const group = (invite && invite.calName) || hints.group;
     const to = switchAccountPath(token, { group, by: hints.by, party: hints.party, partyPath: invite && invite.calId ? afterJoin.peek(invite.calId) : '' });
     run(() => signOut({ to }));

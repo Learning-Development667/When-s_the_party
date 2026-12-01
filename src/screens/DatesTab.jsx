@@ -9,7 +9,7 @@ import { DEFAULT_OVERLAYS, updateSettings } from '../store/profile.js';
 import { buildMarks, OVERLAY_TYPES } from '../lib/overlays.js';
 import { DAYS, WEEK_ORDER, addDays, daysBetween, dowOf, fmtDay, fmtLong, fmtMonthKey, isValidYmd, rangeOf, rollingMonths, todayYmd, ukTodayYmd } from '../lib/dates.js';
 import {
-  activeFilterCount, countParts, topDates, applyBrush, withOwnParties, dayLabel, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
+  activeFilterCount, countParts, topDates, applyBrush, withOwnParties, dayLabel, peopleLine, cleanAvailability, cycleOnFor, hasAnyDates, markingMode, normalizeFilters, quietFamilyDay, scoreRange, setCycle, setMarkingMode, setRepeat, statusOn, unansweredIds, withoutDates, STATUS_ABOUT, STATUS_FULL, STATUS_LABEL,
 } from '../lib/scoring.js';
 import { RemindLink } from '../ui/remind.jsx';
 import { haptic, reducedMotion } from '../lib/util.js';
@@ -20,7 +20,9 @@ import { reimportPlan } from '../lib/reimport.js';
 import { loadImported } from '../store/importMemory.js';
 import { navigate } from '../router.js';
 import { BestStrip, Recommendations, FilterChips, FilterSheet } from './Recommendations.jsx';
-import { useToday } from '../lib/useToday.js';
+import { useUkToday } from '../lib/useToday.js';
+import { addedDatesLine, waitingTitle } from '../lib/countWords.js';
+import { remindMonth } from '../lib/remindText.js';
 import { useStickyArea } from '../lib/useSticky.js';
 import { openForVotes } from '../lib/parties.js';
 import { dayMarkLine } from '../lib/dayMark.js';
@@ -48,7 +50,10 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
   const members = detail.members.value;
   const remote = detail.availability.value;
   const photos = detail.photos.value;
-  const today = useToday();
+  // The group view goes by the UK date, like everything about parties (and the Suggest a party
+  // form): a friend in Sydney sees the same past days and the same Best date as friends in the
+  // UK (beta round 3). My dates keeps the phone's own date.
+  const today = useUkToday();
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
 
@@ -191,8 +196,9 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
           {activeFilterCount(filters) > 0 && <span class="badge">{activeFilterCount(filters)}</span>}
         </button>
       </div>
-      <p class="based-on"><span>{scored.total === 1 ? (scored.counted ? 'You\'ve added your dates' : 'You haven\'t added dates yet')
-        : scored.counted === scored.total ? `All ${scored.total} have added dates` : `${scored.counted} of ${scored.total} have added dates`}</span></p>
+      <p class="based-on"><span>{addedDatesLine(scored.total, scored.total - withoutDates(members, remote, today).length)}</span>
+        {/* Abroad, the calendar's today follows the UK date: say so where it isn't the phone's. */}
+        {todayYmd() !== today && <span>It's {fmtDay(today, { weekday: 'long', month: 'long' })} in the UK</span>}</p>
       {noDatesYet && !mineEmpty && (
         <p class="notice" style={{ marginBottom: '12px' }}>
           Nobody has added dates yet, so every day looks free. <button class="link-btn" onClick={() => editMine()}>Mark your dates</button>
@@ -269,7 +275,8 @@ export function DatesTab({ calId, cal, detail, onNominate, onInvite }) {
 }
 
 export function LayerSwitches({ toggles }) {
-  const set = (key, value) => updateSettings({ overlays: { ...toggles, [key]: value } }).catch(() => toast('Couldn\'t save that. Try again.', { bad: true }));
+  // Only the switch that changed, so it can't put back one changed on my other device (beta round 3).
+  const set = (key, value) => updateSettings({ [`overlays.${key}`]: value }).catch(() => toast('Couldn\'t save that. Try again.', { bad: true }));
   return (
     <div class="list">
       {OVERLAY_TYPES.map((o) => (
@@ -810,11 +817,11 @@ export function DaySheet({ ymd, score, members, photos, when = 'any', marks, par
         <span class="big" aria-hidden="true">{countParts(score).sure}<small>/{score.count}</small>{score.unanswered > 0 && <small class="waiting">+{score.unanswered}?</small>}</span>
         <span class="grow" aria-live="polite">
           <strong style={{ display: 'block' }}>{dayLabel(score)}</strong>
-          <span class="small">{peopleLine(score)}</span>
+          <span class="small">{peopleLine(score, { forDay: true })}</span>
         </span>
       </div>
       {remind && score.unanswered > 0 && (
-        <p class="small day-remind"><RemindLink {...remind} ids={unansweredIds(score)} long /></p>
+        <p class="small day-remind"><RemindLink {...remind} ids={unansweredIds(score)} month={remindMonth(score)} long /></p>
       )}
       {onStep && (
         // The day before and after, to compare (the Left and Right keys do the same).
@@ -848,7 +855,7 @@ export function DaySheet({ ymd, score, members, photos, when = 'any', marks, par
         <Who title="Free" kind="free" entries={score.free.filter((e) => !e.noDates)} byUid={byUid} photos={photos} when={when} party={party} ymd={ymd} />
         <Who title="Maybe" kind="maybe" entries={score.maybe} byUid={byUid} photos={photos} when={when} party={party} />
         <Who title="Busy" kind="busy" entries={score.busy} byUid={byUid} photos={photos} when={when} party={party} />
-        <Who title="Haven't added dates" kind="waiting" entries={score.free.filter((e) => e.noDates)} byUid={byUid} photos={photos} when={when} ymd={ymd} />
+        <Who title={waitingTitle(score.unanswered)} kind="waiting" entries={score.free.filter((e) => e.noDates)} byUid={byUid} photos={photos} when={when} ymd={ymd} />
       </div>
       <p class="tiny muted" style={{ marginTop: '14px' }}>
         {party && party.status === 'confirmed' ? 'Your other groups only see "Busy" for this day, never which party.' : 'Nobody ever sees why someone is busy.'}

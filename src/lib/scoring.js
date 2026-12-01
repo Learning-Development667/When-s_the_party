@@ -84,6 +84,19 @@ export function hasAnyDates(av) {
 }
 
 /**
+ * The people who haven't added any dates yet (no day marked from today on, no weekly
+ * pattern), in the group's order. One count for the Dates tab's "15 of 18 have added dates",
+ * the People tab's "3 still to add dates" and its reminder, so the numbers always agree.
+ * Replies to a party aren't dates: someone who has only voted still counts as not added.
+ */
+export function withoutDates(members, availability, today = todayYmd()) {
+  return (members || []).filter((m) => {
+    const av = cleanAvailability(availability ? availability[m.uid] : null, today);
+    return !(Object.keys(av.days).some((k) => k >= today) || Object.keys(av.repeat).length || Object.keys(av.cycle || {}).length);
+  });
+}
+
+/**
  * Is a cycle "on" for this date? Weeks are counted from its start date; before it, and
  * after its end date (if it has one), it's off. off = 0 means every week.
  */
@@ -283,9 +296,11 @@ export function rotaLines(av) {
  * (vote), which is never saved, so it never changes which months someone has filled in.
  * Parties still being voted on count too (Going and Might go only), so a party sent back to a
  * vote never shows someone as Going and busy at once (beta round 2).
+ * cantIsBusy: the party's own page, where a Can't is about that very day, so it counts as busy
+ * there too: its summary must never call someone free right under their Can't (beta round 3).
  */
 const VOTE_STATUS = { going: 'f', maybe: 'm', cant: 'b' };
-export function withOwnParties(availability, parties) {
+export function withOwnParties(availability, parties, { cantIsBusy = false } = {}) {
   const own = (parties || []).filter((p) => (p.status === 'confirmed' || p.status === 'proposed') && p.votes && p.date);
   if (!own.length) return availability;
   const out = { ...availability };
@@ -296,7 +311,7 @@ export function withOwnParties(availability, parties) {
       // A party still being voted on: Going and Might go say when someone can come (so a busy
       // day left over from it being confirmed before can't show next to "Going"). Can't is
       // only about this party, so their own marks stand.
-      if (p.status === 'proposed' && v === 'cant') continue;
+      if (p.status === 'proposed' && v === 'cant' && !cantIsBusy) continue;
       const av = out[uid] || { days: {} };
       out[uid] = { ...av, vote: { ...(av.vote || {}), [p.date]: VOTE_STATUS[v] } };
     }
@@ -509,7 +524,12 @@ export function dayLabel(s) {
     return s.level === 'low' ? 'Nobody sure yet' : 'Nobody busy, some maybes';
   }
   if (s.busy.length * 2 > s.count) return 'Most can\'t make it';
-  if (s.level === 'low') return s.free.length * 2 === s.count ? 'Half can make it' : 'Many can\'t make it';
+  // "Half" only when exactly half have said they're free: people who haven't added dates are
+  // never counted as free in the line under it (beta round 3: "Half can make it" over "1 of 4 free").
+  if (s.level === 'low') {
+    if ((s.free.length - waiting) * 2 === s.count) return 'Half can make it';
+    return s.busy.length * 2 === s.count ? 'Half can\'t make it' : 'Many can\'t make it';
+  }
   return 'Some can\'t make it';
 }
 
@@ -556,9 +576,10 @@ export function scoreDay(members, availability, ymd, { when = 'any', evening = f
 /**
  * People first: "All 4 can make it" or "3 of 5 free, 1 PM free, 1 busy". People who haven't
  * added dates for the day are never counted in "free": "2 of 3 free, 1 hasn't added dates",
- * the same numbers as countLabel's "2/3 +1?".
+ * the same numbers as countLabel's "2/3 +1?". forDay says "for this day" after them, where a
+ * group-wide "15 of 18 have added dates" is on the same screen (beta round 3).
  */
-export function peopleLine(s) {
+export function peopleLine(s, { forDay = false } = {}) {
   if (!s || !s.count) return '';
   const { sure, waiting } = countParts(s);
   if (waiting >= s.count) return s.count === 1 ? 'No dates added for this day yet' : 'Nobody has added dates for this day yet';
@@ -571,7 +592,7 @@ export function peopleLine(s) {
   if (part.a) bits.push(`${part.a} AM free`);
   if (part.m) bits.push(`${part.m} maybe`);
   if (s.busy.length) bits.push(`${s.busy.length} busy`);
-  if (waiting) bits.push(`${waiting} ${waiting === 1 ? 'hasn\'t' : 'haven\'t'} added dates`);
+  if (waiting) bits.push(`${waiting} ${waiting === 1 ? 'hasn\'t' : 'haven\'t'} added dates${forDay ? ' for this day' : ''}`);
   return bits.join(', ');
 }
 

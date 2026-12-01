@@ -38,13 +38,13 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCalendarsFullAccessUsageDescription</key>
-	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only Busy or Free for each day is saved. Your events, their titles and details are never uploaded or shared.</string>
+	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only a mark for each day, such as Busy, Maybe or Free, is saved. Your events, their titles and details are never uploaded or shared.</string>
 	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
 	<string>Lets you add a confirmed party to your calendar. Only the party you choose is added, and only when you tap Add. Nothing in your calendar is read or uploaded.</string>
 	<key>NSCalendarsUsageDescription</key>
-	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only Busy or Free for each day is saved. Your events, their titles and details are never uploaded or shared.</string>
+	<string>If you choose to import your busy days, The Get Together checks when you are busy and shows you what each day is, on this phone only. Only a mark for each day, such as Busy, Maybe or Free, is saved. Your events, their titles and details are never uploaded or shared.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo for your profile or a calendar background.</string>
+	<string>Take a photo for your profile or a group background. Only the photo you choose is saved.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>

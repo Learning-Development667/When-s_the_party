@@ -4,11 +4,17 @@ import { TopBar, Sheet, Avatar, Switch, Spinner, toast, confirmDialog, useAction
 import { ProfileForm } from '../ui/profileForm.jsx';
 import { InstallHelp } from '../ui/install.jsx';
 import { tourReplay } from '../ui/tour.jsx';
-import { user, userTick, profile, myPhoto, signOut, linkProvider, resetPassword, providerName } from '../store/session.js';
+import {
+  user, userTick, profile, myPhoto, signOut, linkProvider, resetPassword, providerName, okToSignOut, unsentChanges,
+} from '../store/session.js';
 import { applyTheme, currentTheme, updateSettings, DEFAULT_NOTIFY, DEFAULT_OVERLAYS } from '../store/profile.js';
 import { themeShown } from '../lib/twoDevices.js';
 import { pushState, pushOnElsewhere, refreshPushState, enablePush, disablePush } from '../store/push.js';
-import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWithPassword, confirmWithProvider } from '../store/account.js';
+import {
+  deletionPlan, deleteAccount, needsFreshSignIn, needsAppleConfirm, signInMethods, confirmWithPassword, confirmWithProvider,
+} from '../store/account.js';
+import { prepareAppleWeb } from '../lib/appleWeb.js';
+import { isNative } from '../native.js';
 import { LayerSwitches } from './DatesTab.jsx';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { AppFooter } from '../ui/footer.jsx';
@@ -44,7 +50,8 @@ function Notifications() {
     if (value) { await enablePush(); toast('Notifications are on for this device.'); }
     else { await disablePush(); toast('Notifications are off for this device.'); }
   });
-  const setType = (key, value) => updateSettings({ notify: { ...notify, [key]: value } }).catch(() => toast('Couldn\'t save that. Try again.', { bad: true }));
+  // Only the switch that changed, so it can't put back one changed on my other device (beta round 3).
+  const setType = (key, value) => updateSettings({ [`notify.${key}`]: value }).catch(() => toast('Couldn\'t save that. Try again.', { bad: true }));
   return (
     <section class="settings-group" aria-labelledby="set-notify">
       <h2 id="set-notify">Notifications</h2>
@@ -83,8 +90,10 @@ function SignInMethods() {
   const u = user.value;
   const linked = u.providerData.map((p) => p.providerId);
   const [busy, run] = useAction();
-  const link = (name, label) => run(async () => { await linkProvider(name); toast(`${label} is now linked to your account.`); },
-    (err) => { const m = friendlyError(err); if (m) toast(m, { bad: true }); });
+  // Apple on the website opens straight from the tap, so get it ready first (beta round 3).
+  useEffect(() => { if (!isNative && !linked.includes('apple.com')) prepareAppleWeb().catch(() => {}); }, []);
+  const link = (name, label) => run(async () => { if (await linkProvider(name)) toast(`${label} is now linked to your account.`); },
+    (err) => { const m = (err && err.userMessage) || friendlyError(err); if (m) toast(m, { bad: true }); });
   const changePassword = () => run(async () => { await resetPassword(u.email); toast('We\'ve emailed you a link to choose a new password.', { duration: 6000 }); });
   return (
     <section class="settings-group" aria-labelledby="set-signin">
@@ -116,8 +125,14 @@ function DeleteAccount({ onClose }) {
   const [step, setStep] = useState('');
   const [password, setPassword] = useState('');
   const [fresh, setFresh] = useState(!needsFreshSignIn());
+  // Apple asks that deleting the account also tells Apple to forget the app, which needs a
+  // fresh "confirm with Apple". If Apple won't work, the person can still delete (beta round 3).
+  const [appleNeeded, setAppleNeeded] = useState(needsAppleConfirm());
+  const [appleTrouble, setAppleTrouble] = useState(false);
+  const [skipApple, setSkipApple] = useState(false);
   const [busy, run] = useAction();
   const methods = signInMethods();
+  useEffect(() => { if (!isNative && methods.includes('apple.com')) prepareAppleWeb().catch(() => {}); }, []);
 
   useEffect(() => {
     let alive = true;
@@ -127,14 +142,24 @@ function DeleteAccount({ onClose }) {
 
   const fail = (err) => setError((err && err.userMessage) || friendlyError(err) || 'That didn\'t work. Please try again.');
   const confirmPassword = () => run(async () => { setError(''); await confirmWithPassword(password); setFresh(true); }, fail);
-  const confirmProvider = (id) => run(async () => { setError(''); await confirmWithProvider(id); setFresh(true); }, fail);
+  const confirmProvider = (id) => run(async () => {
+    setError('');
+    if (await confirmWithProvider(id) === false) return; // closed Apple's window
+    setFresh(true);
+    if (id === 'apple.com') { setAppleNeeded(needsAppleConfirm()); setAppleTrouble(false); }
+  }, (err) => {
+    if (!(err && err.userMessage) && friendlyError(err) === '') return; // closed the sheet
+    if (id === 'apple.com' && !['gt/apple-loading', 'auth/network-request-failed'].includes(err && err.code)) setAppleTrouble(true);
+    fail(err);
+  });
   const go = () => run(async () => {
     setError('');
-    await deleteAccount(plan, setStep);
+    await deleteAccount(plan, setStep, { skipApple });
   }, (err) => {
     setStep('');
     if (err && err.code === 'gt/almost') { toast(err.userMessage, { duration: 9000 }); return; }
     if (err && err.code === 'gt/reauth') setFresh(false);
+    if (err && err.code === 'gt/apple-confirm') setAppleNeeded(true);
     fail(err);
   });
 
@@ -183,8 +208,21 @@ function DeleteAccount({ onClose }) {
                 {methods.includes('google.com') && <button class="btn google block" disabled={busy} onClick={() => confirmProvider('google.com')}><GoogleLogo /> Confirm with Google</button>}
               </div>
             )}
+            {fresh && appleNeeded && !skipApple && (
+              <div class="card flat stack">
+                <strong>One more step: confirm with Apple</strong>
+                <p class="small muted">This tells Apple to forget The Get Together too, so it no longer shows under your Apple ID.</p>
+                <button class="btn apple block" disabled={busy} onClick={() => confirmProvider('apple.com')}><AppleLogo /> Confirm with Apple</button>
+                {appleTrouble && (
+                  <>
+                    <p class="small">If Apple won't work, you can still delete your account. Afterwards, remove The Get Together from your Apple ID: on an iPhone, open Settings, tap your name, then Sign-In &amp; Security, then Sign in with Apple. Or go to <a href="https://account.apple.com" target="_blank" rel="noopener noreferrer">account.apple.com</a>.</p>
+                    <button class="btn outline block" disabled={busy} onClick={() => { setSkipApple(true); setError(''); }}>Delete without Apple</button>
+                  </>
+                )}
+              </div>
+            )}
             {step && <p class="row" role="status"><Spinner /> {step}…</p>}
-            <button class="btn danger block" disabled={busy || !fresh} onClick={go}><Icon name="trash" size={18} /> Delete my account for good</button>
+            <button class="btn danger block" disabled={busy || !fresh || (appleNeeded && !skipApple)} onClick={go}><Icon name="trash" size={18} /> Delete my account for good</button>
           </>
         )}
         {error && <p class="error-text" role="alert">{error}</p>}
@@ -208,9 +246,12 @@ export function Settings() {
     updateSettings({ theme: t }).catch(() => {});
   };
   const leave = async () => {
-    if (await confirmDialog({ title: 'Sign out?', body: 'You can sign back in at any time. Notifications will stop on this device.', confirmLabel: 'Sign out' })) {
-      await signOut();
-    }
+    // Checked while the question is open: signing out clears the phone, so anything still
+    // waiting for a signal would be lost (beta round 3).
+    const unsent = unsentChanges();
+    if (!(await confirmDialog({ title: 'Sign out?', body: 'You can sign back in at any time. Notifications will stop on this device.', confirmLabel: 'Sign out' }))) return;
+    if (!(await okToSignOut(unsent))) return;
+    await signOut();
   };
 
   return (

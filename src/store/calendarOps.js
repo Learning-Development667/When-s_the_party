@@ -231,11 +231,14 @@ async function detachFromParties(calId, batch, isAdmin) {
  */
 export async function leaveCalendar(calId, { newOwnerId = null } = {}) {
   requireOnline();
-  const [calSnap, meSnap] = await Promise.all([getDocFromServer(calRef(calId)), getDocFromServer(memberRef(calId))]);
+  // On one bar of signal the reads give up after READ_MS with a plain message, and the saves
+  // stop being waited for after WRITE_MS: 'queued' means done on this phone, finishing when
+  // the signal is back (beta round 3). Returns 'saved' or 'queued'.
+  const [calSnap, meSnap] = await inTime(Promise.all([getDocFromServer(calRef(calId)), getDocFromServer(memberRef(calId))]), READ_MS);
   const cal = calSnap.data();
   if (cal && cal.ownerId === uid()) {
     if (!newOwnerId) throw userError('Choose someone to take over as admin first.', 'gt/needs-owner');
-    const next = await getDocFromServer(memberRef(calId, newOwnerId));
+    const next = await inTime(getDocFromServer(memberRef(calId, newOwnerId)), READ_MS);
     if (!next.exists()) throw userError('That person is no longer in the group.');
     // Handing over first, on its own, while I'm still an admin: the invite page then says who
     // runs the group now ("started by Dee"), not me, once I've gone (beta round 2). If leaving
@@ -245,16 +248,20 @@ export async function leaveCalendar(calId, { newOwnerId = null } = {}) {
     // The calendar keeps using one of my slots until it is deleted.
     handover.update(calRef(calId), { ownerId: newOwnerId });
     handover.set(doc(db, 'invites', cal.inviteToken), inviteDoc(calId, cal.name, next.data().displayName || ''));
-    await handover.commit();
+    // If it's still on its way, the leave below is queued behind it and the two arrive in order.
+    await settle(handover.commit(), WRITE_MS);
   }
   const batch = writeBatch(db);
-  await detachFromParties(calId, batch, meSnap.exists() && meSnap.data().role === 'admin');
+  await inTime(detachFromParties(calId, batch, meSnap.exists() && meSnap.data().role === 'admin'), READ_MS);
   batch.delete(memberRef(calId));
   batch.delete(doc(db, 'calendars', calId, 'photos', uid()));
   batch.delete(doc(db, 'calendars', calId, 'availability', uid()));
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayRemove(calId) });
   expectGone(calId);
-  try { await batch.commit(); } catch (err) { expectGone(calId, false); throw err; }
+  const commit = batch.commit();
+  // Refused later, once the signal is back: the group comes back on my list.
+  commit.catch(() => expectGone(calId, false));
+  return settle(commit, WRITE_MS);
 }
 
 /**
@@ -271,24 +278,39 @@ export async function deleteCalendar(calId) {
   requireOnline();
   // My own deletion: no "you're no longer in" message for it.
   expectGone(calId);
-  try { await deleteEverything(calId); } catch (err) { expectGone(calId, false); throw err; }
+  try { return await deleteEverything(calId); } catch (err) { expectGone(calId, false); throw err; }
 }
+/**
+ * Returns 'saved', or 'queued' when the signal was too weak to wait for: the group is closed
+ * (or closing) on this phone and the rest finishes by itself (resumeDelete), so the button
+ * never stays greyed out (beta round 3).
+ */
 async function deleteEverything(calId) {
-  const cal = (await getDocFromServer(calRef(calId))).data();
-  if (!cal) return; // already gone
+  const cal = (await inTime(getDocFromServer(calRef(calId)), READ_MS)).data();
+  if (!cal) return 'saved'; // already gone
   if (cal.ownerId !== uid()) throw userError('Only the owner can delete this group.');
-  const base = ['calendars', calId];
   if (!cal.deleting) {
     const batch = writeBatch(db);
     // The invite is kept as a "revoked" marker so its token can never be reused.
-    const invite = await getDocFromServer(doc(db, 'invites', cal.inviteToken)).catch(() => null);
+    const invite = await inTime(getDocFromServer(doc(db, 'invites', cal.inviteToken)), READ_MS).catch(() => null);
     if (!invite || !invite.exists() || !invite.data().revoked) batch.set(doc(db, 'invites', cal.inviteToken), { calId, revoked: true });
     batch.update(calRef(calId), { deleting: true, updatedAt: serverTimestamp() });
     // Asks the scheduled job to take this group's parties off everyone's dates in their other
     // groups (their own phones do it too, but only when they next open the app).
     queuePartyDays(batch, calId);
-    await batch.commit();
+    const closing = batch.commit();
+    if ((await settle(closing, WRITE_MS)) === 'queued') {
+      // Still on its way: the clearing out follows by itself once it arrives.
+      closing.then(() => clearOut(calId)).catch((err) => console.warn('Group deletion not finished yet', err && (err.code || err.message)));
+      return 'queued';
+    }
   }
+  // The group is closed now. Clearing out what's in it can take a while on a weak signal: it
+  // carries on (and resumeDelete picks it up next time if the app is closed part way).
+  return settle(clearOut(calId), WRITE_MS);
+}
+async function clearOut(calId) {
+  const base = ['calendars', calId];
   // Invites I sent to this group stop showing on friends' Home pages. (Ones other members sent
   // disappear by themselves: the app hides invites to a group that has closed.)
   const sent = await getDocs(query(collection(db, 'directInvites'), where('fromUid', '==', uid()), where('calId', '==', calId))).catch(() => null);
@@ -340,14 +362,14 @@ export async function renameCalendar(calId, name) {
   return settle(batch.commit());
 }
 
+/** Returns { token, saved }: saved is 'queued' when the new link is only on this phone so far. */
 export async function resetInvite(calId) {
   requireOnline();
-  const cal = (await getDocFromServer(calRef(calId))).data();
+  const cal = (await inTime(getDocFromServer(calRef(calId)), READ_MS)).data();
   const token = randomToken(24);
   const batch = writeBatch(db);
   queueInviteReset(batch, calId, cal, token, await ownerNameOf(calId, cal));
-  await batch.commit();
-  return token;
+  return { token, saved: await settle(batch.commit(), WRITE_MS) };
 }
 
 function queueInviteReset(batch, calId, cal, token, ownerName) {
@@ -382,7 +404,7 @@ export function setRole(calId, memberId, role) {
  */
 export async function removeMember(calId, memberId) {
   requireOnline();
-  const cal = (await getDocFromServer(calRef(calId))).data();
+  const cal = (await inTime(getDocFromServer(calRef(calId)), READ_MS)).data();
   const batch = writeBatch(db);
   batch.delete(memberRef(calId, memberId));
   batch.delete(doc(db, 'calendars', calId, 'photos', memberId));
@@ -391,7 +413,8 @@ export async function removeMember(calId, memberId) {
   batch.set(doc(db, 'outbox', `${calId}_${memberId}_member_removed`), {
     type: 'member_removed', calId, uid: memberId, by: uid(), at: serverTimestamp(),
   });
-  await batch.commit();
+  // 'saved', or 'queued' when it's only on this phone so far.
+  return settle(batch.commit(), WRITE_MS);
 }
 
 /* ---------- My dates ---------- */

@@ -2,6 +2,9 @@
 // Google Play) rather than in a browser. Native code is only loaded when it is
 // actually running natively, so the web version stays small.
 
+// The app's name as the phone lists it in Settings.
+const PHONE_APP_NAME = 'Get Together';
+
 const cap = typeof window !== 'undefined' ? window.Capacitor : null;
 export const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
 /** 'ios' | 'android' | 'web' */
@@ -32,7 +35,7 @@ async function calendarPlugin() {
   const { BusyCalendar } = await import('busy-calendar');
   const access = await timeout(BusyCalendar.requestAccess(), 60000, 'Your phone didn\'t answer about calendar access. Please try again.');
   if (!access || !access.granted) {
-    throw fail('Calendar access is switched off for The Get Together. You can allow it in your phone\'s Settings, then try again.', 'gt/calendar-denied');
+    throw fail(`Calendar access is switched off for The Get Together. You can allow it in your phone's Settings, under ${PHONE_APP_NAME}, then try again.`, 'gt/calendar-denied');
   }
   // Never return a plugin straight from an async function: Capacitor plugins answer to
   // any property, including "then", so the promise would wait on it for ever (the
@@ -100,7 +103,7 @@ export async function addPhoneEvent(event) {
     const text = `${(err && err.code) || ''} ${(err && err.message) || ''}`;
     if (/UNIMPLEMENTED|not implemented/i.test(text)) throw fail('', 'gt/not-available');
     if (/DENIED|not been allowed/i.test(text)) {
-      throw fail('Calendar access is switched off for The Get Together. You can allow it in your phone\'s Settings, or use Google Calendar instead.', 'gt/calendar-denied');
+      throw fail(`Calendar access is switched off for The Get Together. You can allow it in your phone's Settings, under ${PHONE_APP_NAME}, or use Google Calendar instead.`, 'gt/calendar-denied');
     }
     if (/NO_CALENDAR_APP/.test(text)) throw fail('There\'s no calendar app on this phone. Try Google Calendar instead.', 'gt/no-calendar-app');
     throw fail('Your calendar couldn\'t be opened. Try Google Calendar instead.', 'gt/calendar-failed');
@@ -111,7 +114,8 @@ export async function addPhoneEvent(event) {
 
 /**
  * Runs the phone's own Google or Apple sign in sheet and returns what the
- * Firebase web SDK needs to finish the job: { providerId, idToken, accessToken, rawNonce }.
+ * Firebase web SDK needs to finish the job: { providerId, idToken, accessToken, rawNonce },
+ * plus { authorizationCode, displayName } when the phone gives them.
  */
 export async function nativeCredential(name) {
   const { FirebaseAuthentication } = await import('@capacitor-firebase/authentication');
@@ -128,7 +132,18 @@ export async function nativeCredential(name) {
   }
   const c = (result && result.credential) || {};
   if (!c.idToken) throw fail('That sign in didn\'t finish. Please try again.', 'gt/no-credential');
-  return { providerId: name === 'google' ? 'google.com' : 'apple.com', idToken: c.idToken, accessToken: c.accessToken || null, rawNonce: c.nonce || null };
+  // Apple gives the person's name only on their very first sign in (Apple asks apps not to ask
+  // for it again), and an authorisation code that lets the app revoke the sign in when the
+  // account is deleted.
+  const u = (result && result.user) || {};
+  return {
+    providerId: name === 'google' ? 'google.com' : 'apple.com',
+    idToken: c.idToken,
+    accessToken: c.accessToken || null,
+    rawNonce: c.nonce || null,
+    authorizationCode: c.authorizationCode || null,
+    displayName: typeof u.displayName === 'string' ? u.displayName.trim().slice(0, 40) : '',
+  };
 }
 
 export async function nativeSignOut() {

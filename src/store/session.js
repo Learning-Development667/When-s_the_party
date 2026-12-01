@@ -4,13 +4,16 @@ import {
   onAuthStateChanged, GoogleAuthProvider, OAuthProvider, OAuthCredential, signInWithPopup, signInWithRedirect,
   getRedirectResult, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail,
   sendEmailVerification, linkWithCredential, linkWithPopup, linkWithRedirect, signInWithCredential, signOut as fbSignOut,
+  updateProfile,
 } from 'firebase/auth';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { doc, onSnapshot, waitForPendingWrites } from 'firebase/firestore';
 import { auth, db, wipeLocalData } from '../firebase.js';
 import { platform } from '../lib/util.js';
 import { appleWebFailed, appleWebReady, appleWebSignIn, prepareAppleWeb } from '../lib/appleWeb.js';
 import { isNative, nativeCredential, nativeSignOut } from '../native.js';
-import { toast } from '../ui/kit.jsx';
+import { keepAppleGrant } from '../lib/appleAccount.js';
+import { confirmDialog, toast } from '../ui/kit.jsx';
+import { datesWaiting, finishesWithin, pendingDatesKey, UNSENT_DIALOG } from '../lib/unsent.js';
 
 export const authReady = signal(false);
 export const user = signal(null);
@@ -19,6 +22,8 @@ export const profile = signal(undefined);
 export const myPhoto = signal(null);
 /** Bumped when the signed in user's linked sign in methods change. */
 export const userTick = signal(0);
+/** The name Apple gave on someone's very first Apple sign in: the profile screen starts with it. */
+export const nameFromSignIn = signal('');
 /** Set when someone tries a sign in that matches an existing account. */
 export const pendingLink = signal(null);
 
@@ -155,29 +160,67 @@ export function clearPendingLink() {
   pendingLink.value = null;
 }
 
-export async function signInWith(name) {
-  if (isNative) {
-    const cred = credentialFrom(await nativeCredential(name));
-    try { await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
-    return;
-  }
-  // Apple on the website: Apple's own sign in hands back a signed token for Firebase to check.
-  // appleWebSignIn() must run straight from the tap, before anything is awaited.
-  // Not ready yet: get it ready and ask for another tap, rather than using Firebase's own
-  // route, which needs a private key and failed for Mark (invalid_client).
-  if (name === 'apple' && !appleWebReady()) {
+/**
+ * Apple on the website: Apple's own sign in hands back a signed token for Firebase to check.
+ * Call it straight from the tap, before anything is awaited (browsers only allow Apple's window
+ * then). Not ready yet: gets it ready and asks for another tap, rather than using Firebase's own
+ * route, which needs a private key and failed for Mark (invalid_client).
+ * Resolves to what Apple returned (see appleWebSignIn), or null if they closed Apple's window.
+ */
+export function appleWebTap() {
+  if (!appleWebReady()) {
     const blocked = appleWebFailed();
     prepareAppleWeb().catch(() => {});
     const e = new Error(blocked ? 'apple-blocked' : 'apple-loading');
     e.code = blocked ? 'gt/apple-blocked' : 'gt/apple-loading';
-    throw e;
+    return Promise.reject(e);
+  }
+  return appleWebSignIn().then((got) => {
+    if (!got) return null;
+    if (!got.idToken) { const e = new Error('Apple sent back no sign in token.'); e.code = 'apple/no-token'; throw e; }
+    keepAppleGrant({ code: got.code, redirectUri: got.redirectUri });
+    return got;
+  }, (err) => {
+    // In Settings this is the message shown; the sign in page words Apple's problems itself.
+    if (err && !err.userMessage) err.userMessage = 'Apple couldn\'t confirm it\'s you. Please try again.';
+    throw err;
+  });
+}
+export const appleWebCredential = (got) => new OAuthProvider('apple.com').credential({ idToken: got.idToken, rawNonce: got.rawNonce });
+
+/** Apple or Google on the phone: its own sheet. Keeps Apple's code and first time name. */
+export async function nativeTap(name) {
+  const got = await nativeCredential(name);
+  if (got.providerId === 'apple.com') keepAppleGrant({ code: got.authorizationCode, accessToken: got.accessToken });
+  return got;
+}
+
+/** Apple sends the name only the first time: keep it on the account, so nobody types it twice. */
+async function keepGivenName(u, name) {
+  if (!name) return;
+  nameFromSignIn.value = name;
+  if (!u || u.displayName) return;
+  try { await updateProfile(u, { displayName: name }); userTick.value += 1; } catch { /* the profile screen still has it */ }
+}
+
+export async function signInWith(name) {
+  if (isNative) {
+    const got = await nativeTap(name);
+    const cred = credentialFrom(got);
+    if (got.displayName) nameFromSignIn.value = got.displayName;
+    let res = null;
+    try { res = await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
+    await keepGivenName(res && res.user, got.displayName);
+    return;
   }
   if (name === 'apple') {
-    const got = await appleWebSignIn();
+    const got = await appleWebTap();
     if (!got) return; // they closed Apple's window
-    if (!got.idToken) { const e = new Error('Apple sent back no sign in token.'); e.code = 'apple/no-token'; throw e; }
-    const cred = new OAuthProvider('apple.com').credential({ idToken: got.idToken, rawNonce: got.rawNonce });
-    try { await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
+    const cred = appleWebCredential(got);
+    if (got.name) nameFromSignIn.value = got.name;
+    let res = null;
+    try { res = await signInWithCredential(auth, cred); } catch (err) { handleAuthError(err, cred); }
+    await keepGivenName(res && res.user, got.name);
     return;
   }
   const provider = providerFor(name);
@@ -201,22 +244,54 @@ export async function signUpWithEmail(email, password) {
 export const signInWithEmail = (email, password) => signInWithEmailAndPassword(auth, email.trim(), password);
 export const resetPassword = (email) => sendPasswordResetEmail(auth, email.trim());
 
+/** Links Apple or Google to this account. Resolves false if the person closed Apple's window. */
 export async function linkProvider(name) {
   if (isNative) {
-    await linkWithCredential(auth.currentUser, credentialFrom(await nativeCredential(name)));
+    await linkWithCredential(auth.currentUser, credentialFrom(await nativeTap(name)));
     userTick.value += 1;
-    return;
+    return true;
+  }
+  // Apple on the website: the same Apple route as signing in (Firebase's own one fails).
+  if (name === 'apple') {
+    const got = await appleWebTap();
+    if (!got) return false;
+    await linkWithCredential(auth.currentUser, appleWebCredential(got));
+    userTick.value += 1;
+    return true;
   }
   const provider = providerFor(name);
   const { iOS, standalone } = platform();
   try {
-    if (iOS || standalone) { await linkWithRedirect(auth.currentUser, provider); return; }
+    if (iOS || standalone) { await linkWithRedirect(auth.currentUser, provider); return false; }
     await linkWithPopup(auth.currentUser, provider);
   } catch (err) {
-    if (err && REDIRECT_CODES.includes(err.code)) { await linkWithRedirect(auth.currentUser, provider); return; }
+    if (err && REDIRECT_CODES.includes(err.code)) { await linkWithRedirect(auth.currentUser, provider); return false; }
     throw err;
   }
   userTick.value += 1;
+  return true;
+}
+
+/**
+ * Is anything only on this phone so far? Looks at My dates' own "still to send" store, and
+ * gives Firestore's queue of writes up to `ms` to reach the server (beta round 3).
+ */
+export async function unsentChanges(ms = 2000) {
+  const u = user.value;
+  let raw = null;
+  try { raw = u ? localStorage.getItem(pendingDatesKey(u.uid)) : null; } catch { /* ignore */ }
+  if (datesWaiting(raw)) return true;
+  return !(await finishesWithin(Promise.resolve().then(() => waitForPendingWrites(db)), ms));
+}
+
+/**
+ * Before signing out: signing out clears the phone, so anything not sent yet would be lost.
+ * If something is waiting, says so and lets the person choose. `check` is an unsentChanges()
+ * started earlier (while the "Sign out?" question was open), so there's no extra wait.
+ */
+export async function okToSignOut(check) {
+  if (!(await (check || unsentChanges()))) return true;
+  return confirmDialog(UNSENT_DIALOG);
 }
 
 /**

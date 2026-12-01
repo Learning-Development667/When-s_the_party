@@ -1,10 +1,12 @@
 // Nominating, voting on and confirming parties.
-import { doc, collection, writeBatch, updateDoc, deleteField, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, collection, writeBatch, updateDoc, deleteField, serverTimestamp, Timestamp, getDocFromServer } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user } from './session.js';
 import { settle } from './profile.js';
 import { addDays, londonEndOfDay, ukTodayYmd } from '../lib/dates.js';
 import { votesAfterMove } from '../lib/parties.js';
+import { inTime } from '../lib/settle.js';
+import { partyChange, partyChangeText } from '../lib/twoDevices.js';
 
 const uid = () => user.value.uid;
 const partyRef = (calId, id) => doc(db, 'calendars', calId, 'parties', id);
@@ -82,11 +84,48 @@ export function castVote(calId, partyId, value) {
   return settle(updateDoc(partyRef(calId, partyId), { [`votes.${uid()}`]: value || deleteField() }));
 }
 
-export async function confirmParty(calId, partyId) {
+/**
+ * A change refused because the party moved or was called off on another phone first: the
+ * plain reason, read from the server, instead of "You don't have permission" (beta round 3).
+ */
+async function explainRefusal(err, calId, partyId, shown, kind) {
+  if (!err || (err.code !== 'permission-denied' && err.code !== 'not-found')) return err;
+  try {
+    const snap = await inTime(getDocFromServer(partyRef(calId, partyId)), 4000);
+    const live = snap.exists() ? snap.data() : null;
+    const why = partyChange(shown, live);
+    if (!why) return err;
+    const e = new Error(partyChangeText(why, kind, live));
+    e.userMessage = e.message;
+    e.code = 'gt/party-changed';
+    return e;
+  } catch { return err; }
+}
+
+/**
+ * Confirms the party on the date the person saw (shownDate). The date is written too, and the
+ * rules refuse a confirm that changes the date, so if the party was moved on another phone
+ * meanwhile the confirm is refused rather than landing on a date nobody replied to.
+ */
+export async function confirmParty(calId, partyId, shownDate, { onLateRefusal } = {}) {
   const batch = writeBatch(db);
-  batch.update(partyRef(calId, partyId), { status: 'confirmed', confirmedBy: uid(), confirmedAt: serverTimestamp() });
+  batch.update(partyRef(calId, partyId), {
+    status: 'confirmed', confirmedBy: uid(), confirmedAt: serverTimestamp(), ...(shownDate ? { date: shownDate } : {}),
+  });
   ask(batch, 'party_confirmed', calId, partyId);
-  return settle(batch.commit());
+  const commit = batch.commit();
+  let saved;
+  try { saved = await settle(commit); }
+  catch (err) { throw await explainRefusal(err, calId, partyId, { date: shownDate }, 'confirm'); }
+  // Kept on this phone with no signal: if the party moved meanwhile, the server refuses it once
+  // the signal is back, and onLateRefusal gets the reason so the screen can say so.
+  if (saved === 'queued' && onLateRefusal) {
+    commit.catch(async (err) => {
+      const e = await explainRefusal(err, calId, partyId, { date: shownDate }, 'confirm');
+      if (e && e.userMessage) onLateRefusal(e.userMessage);
+    });
+  }
+  return saved;
 }
 
 /**
@@ -105,7 +144,7 @@ export function reopenParty(calId, party) {
   batch.update(partyRef(calId, party.id), changes);
   ask(batch, 'party_updated', calId, party.id);
   askPartyDays(batch, calId);
-  return settle(batch.commit());
+  return settle(batch.commit()).catch(async (err) => { throw await explainRefusal(err, calId, party.id, { date: party.date }, 'reopen'); });
 }
 
 /**
@@ -119,5 +158,5 @@ export function deleteParty(calId, party) {
     type: 'party_cancelled', calId, partyId: party.id, title: party.title, date: party.date, by: uid(), at: serverTimestamp(),
   });
   askPartyDays(batch, calId);
-  return settle(batch.commit());
+  return settle(batch.commit()).catch(async (err) => { throw await explainRefusal(err, calId, party.id, {}, 'remove'); });
 }

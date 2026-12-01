@@ -7,7 +7,7 @@ import { createCalendar, ownedSlots, MAX_OWNED } from '../store/calendarOps.js';
 import { joinPathFromInput } from '../lib/links.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate } from '../router.js';
-import { countdownParts, fmtDay, fmtTime, phoneOffUkTime, relativeDay, ukTodayYmd } from '../lib/dates.js';
+import { countdownParts, fmtDay, fmtTime, phoneOffUkTime, todayYmd, ukRelativeDay, ukTodayYmd } from '../lib/dates.js';
 import { haptic, plural } from '../lib/util.js';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { AppFooter } from '../ui/footer.jsx';
@@ -28,7 +28,7 @@ function Countdown({ next }) {
   const { party, cal, start } = next;
   const c = countdownParts(start);
   return (
-    <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={`Next party: ${party.title}, ${relativeDay(party.date, ukTodayYmd())}`}>
+    <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={`Next party: ${party.title}, ${ukRelativeDay(party.date, ukTodayYmd())}`}>
       <span class="kicker">Next party · {cal.data.name}</span>
       <h2>{party.title}</h2>
       <span>{fmtDay(party.date, { weekday: 'long', month: 'long' })}{party.time ? ` at ${fmtTime(party.time)}${phoneOffUkTime(start) ? ' UK time' : ''}` : ''}</span>
@@ -55,7 +55,7 @@ function CalCard({ cal, today }) {
       <span class="body">
         <h3>{cal.data.name}</h3>
         <span class="meta">
-          {upcoming ? <span class="tag pink">Party {upcoming.date === today ? 'today' : fmtDay(upcoming.date, { weekday: 'short', month: 'short' })}</span> : null}
+          {upcoming ? <span class="tag pink">Party {upcoming.date === today && today === todayYmd() ? 'today' : fmtDay(upcoming.date, { weekday: 'short', month: 'short' })}</span> : null}
           {voting ? <span class="tag sun">{plural(voting, 'vote')} open</span> : null}
           {mine ? <span class="tag">Yours</span> : null}
           {!upcoming && !voting && !mine ? <span>Tap to open</span> : null}

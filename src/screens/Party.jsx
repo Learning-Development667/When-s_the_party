@@ -1,22 +1,26 @@
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon, WhatsAppLogo } from '../ui/icons.jsx';
-import { Avatar, Busy, Empty, TopBar, toast, confirmDialog, useAction } from '../ui/kit.jsx';
+import { Avatar, Busy, Empty, TopBar, toast, closeDialog, confirmDialog, useAction } from '../ui/kit.jsx';
 import { profile, user } from '../store/session.js';
 import { calendars, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { castVote, confirmParty, deleteParty, reopenParty } from '../store/partyOps.js';
+import { focusWhenReady } from '../lib/focusLater.js';
+import { placeLink } from '../lib/a11yText.js';
 import { NominateSheet, voteCounts } from './PartiesTab.jsx';
 import { NotInGroup } from './Calendar.jsx';
 import { canVoteNow, votingOpen } from '../lib/parties.js';
 import { useUkToday } from '../lib/useToday.js';
-import { fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, relativeDay, ukTodayYmd } from '../lib/dates.js';
+import { deadlineWords, fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, ukRelativeDay, ukTodayYmd } from '../lib/dates.js';
 import { scoreDay, dayLabel, countParts, peopleLine, withOwnParties } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
 import { navigate } from '../router.js';
 import { addPhoneEvent, isNative, publicOrigin } from '../native.js';
-import { googleCalendarUrl, partyShareText, partyUrl, phoneEvent } from '../lib/partyLinks.js';
+import { googleCalendarUrl, partyRemindText, partyShareText, partyUrl, phoneEvent } from '../lib/partyLinks.js';
+import { RemindLink } from '../ui/remind.jsx';
 import { QUEUED, savedText } from '../lib/settle.js';
+import { partyChange, partyChangeText } from '../lib/twoDevices.js';
 
 const VOTES = [['going', 'Going', 'check'], ['maybe', 'Maybe', 'help'], ['cant', 'Can\'t', 'x']];
 const celebratedKey = (id) => `gt.celebrated.${id}`;
@@ -84,10 +88,38 @@ export function PartyScreen({ calId, partyId }) {
     celebrate();
   }, [confirmed, partyId]);
 
+  // A question about this party (confirm, back to voting, call off) is about the party as it
+  // was when it opened. If another phone moves it, confirms it, sends it back or calls it off
+  // meanwhile, the question closes and says why, and nothing is done (beta round 3).
+  const asking = useRef(null);
+  useEffect(() => {
+    const a = asking.current;
+    if (!a) return;
+    const why = partyChange(a.shown, party || null);
+    if (!why) return;
+    asking.current = null;
+    closeDialog();
+    toast(partyChangeText(why, a.kind, party || null), { duration: 6000 });
+  }, [party ? party.date : null, party ? party.status : null, !!party]);
+  /** Asks, then hands back the party as it is now (null if the answer was no, or it changed meanwhile). */
+  const askAbout = async (kind, question) => {
+    const shown = { date: party.date, status: party.status };
+    asking.current = { kind, shown };
+    const ok = await confirmDialog(question);
+    const stillAsking = asking.current;
+    asking.current = null;
+    if (!ok || !stillAsking) return null;
+    const live = (detail.parties.value || []).find((p) => p.id === partyId) || null;
+    const why = partyChange(shown, live);
+    if (why) { toast(partyChangeText(why, kind, live), { duration: 6000 }); return null; }
+    return live;
+  };
+
   const score = useMemo(
     // The replies to this party are what count on its own day here (see withOwnParties), so
-    // someone Going is never also counted busy because of it.
-    () => (party && availability && members.length ? scoreDay(members, withOwnParties(availability, [party]), party.date) : null),
+    // someone Going is never also counted busy because of it, and someone who said Can't is
+    // never counted free right under their reply (beta round 3).
+    () => (party && availability && members.length ? scoreDay(members, withOwnParties(availability, [party], { cantIsBusy: true }), party.date) : null),
     [party, availability, members],
   );
 
@@ -120,37 +152,52 @@ export function PartyScreen({ calId, partyId }) {
   // someone not in the group yet joins on the way to the party: one link, no dead end.
   // Calendar entries use the plain link above.
   const shareUrl = partyUrl(publicOrigin(), calId, partyId, { title: party.title, group: cal.name, by: profile.value && profile.value.displayName, join: cal.inviteToken });
-  const whatsapp = `https://wa.me/?text=${encodeURIComponent(partyShareText(party, shareUrl, { group: cal.name, joins: !!cal.inviteToken }))}`;
+  // Up for a vote, the message says so and when voting closes (beta round 3): the organiser
+  // can send the vote round before it's confirmed.
+  const voteBy = open && !confirmed ? deadline : '';
+  const whatsapp = `https://wa.me/?text=${encodeURIComponent(partyShareText(party, shareUrl, { group: cal.name, joins: !!cal.inviteToken, deadline: voteBy }))}`;
+  // Sharing while it can still be answered: a vote still open, or a confirmed party ahead.
+  const canShare = !past && (confirmed || open);
 
   const vote = (value) => run(async () => {
     haptic(12);
     await castVote(calId, partyId, myVote === value ? null : value);
   });
   const confirm = async () => {
-    const ok = await confirmDialog({
+    const live = await askAbout('confirm', {
       title: 'Confirm this party?', confirmLabel: 'Yes, it\'s on',
       body: `Everyone in ${cal.name} will be told that "${party.title}" is happening on ${fmtDay(party.date, { weekday: 'long', month: 'long' })}.`,
     });
-    if (!ok) return;
+    if (!live) return;
+    // The Confirm button goes once it's on, so keyboard focus moves to the party's heading (beta round 3).
+    focusWhenReady('#party-title');
     run(async () => {
       try { localStorage.setItem(celebratedKey(partyId), '1'); } catch { /* ignore */ }
-      const saved = await confirmParty(calId, partyId);
+      // On the date the question named: if it has moved on the server meanwhile, this is refused.
+      const saved = await confirmParty(calId, partyId, live.date, {
+        // Confirmed with no signal, but it had moved on another phone: the server said no once the signal was back.
+        onLateRefusal: (why) => toast(`It wasn't confirmed after all. ${why}`, { bad: true, duration: 9000 }),
+      });
       celebrate();
       toast(savedText(saved, 'It\'s on! Now spread the word.', QUEUED.confirm), { duration: saved === 'queued' ? 6000 : 3800 });
     });
   };
   const remove = async () => {
-    const ok = await confirmDialog({ title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: `The party and everyone's votes will be deleted${confirmed ? ', and everyone in ' + cal.name + ' will be told it\'s off' : ''}. This can't be undone.` });
-    if (ok) run(async () => { await deleteParty(calId, party); toast('Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
+    const live = await askAbout('remove', { title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: `The party and everyone's votes will be deleted${confirmed ? ', and everyone in ' + cal.name + ' will be told it\'s off' : ''}. This can't be undone.` });
+    if (live) run(async () => { await deleteParty(calId, live); toast('Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
   };
   const reopen = async () => {
     // Everyone was told it's on, so one stray tap shouldn't quietly un-confirm it.
-    const ok = await confirmDialog({
+    const live = await askAbout('reopen', {
       title: 'Back to voting?', confirmLabel: 'Back to voting',
       body: `"${party.title}" won't be confirmed any more, and everyone in ${cal.name} will be told it's back to a vote. Replies are kept.`,
     });
-    if (ok) run(async () => { const saved = await reopenParty(calId, party); toast(savedText(saved, 'Back to voting. Everyone will be told.', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 }); });
+    if (live) focusWhenReady('#party-title');
+    if (live) run(async () => { const saved = await reopenParty(calId, live); toast(savedText(saved, 'Back to voting. Everyone will be told.', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 }); });
   };
+
+  // A pasted map link shows as "Open map" rather than a web address too long for a phone (beta round 3).
+  const placeUrl = placeLink(party.place);
 
   return (
     <div class="screen">
@@ -159,11 +206,13 @@ export function PartyScreen({ calId, partyId }) {
         <div class="stack lg">
           <section class={`party-hero${confirmed ? ' confirmed' : ''}`}>
             <span class="kicker">{past ? (confirmed ? 'It happened' : 'This one has passed') : confirmed ? 'It\'s on!' : open ? 'Up for a vote' : 'Voting closed'}</span>
-            <h1>{party.title}</h1>
+            <h1 id="party-title" tabIndex={-1}>{party.title}</h1>
             <ul class="party-facts">
-              <li><Icon name="calendar" size={18} /> <span>{fmtLong(party.date)}{!past ? ` (${relativeDay(party.date, today)})` : ''}</span></li>
+              <li><Icon name="calendar" size={18} /> <span>{fmtLong(party.date)}{!past ? ` (${ukRelativeDay(party.date, today)})` : ''}</span></li>
               {party.time && <li><Icon name="clock" size={18} /> <span>{fmtTime(party.time)}{phoneOffUkTime(londonMoment(party.date, party.time).getTime()) ? ' UK time' : ''}</span></li>}
-              {party.place && <li><Icon name="pin" size={18} /> <span>{party.place}</span></li>}
+              {party.place && <li><Icon name="pin" size={18} /> {placeUrl
+                ? <span><a class="place-link" href={placeUrl.href} target="_blank" rel="noopener noreferrer">{placeUrl.label}</a> <span class="place-host">({placeUrl.host})</span></span>
+                : <span>{party.place}</span>}</li>}
             </ul>
           </section>
 
@@ -186,8 +235,9 @@ export function PartyScreen({ calId, partyId }) {
             <h2 class="rec-title" id="pd-vote">Are you in?</h2>
             <p class="small muted" style={{ marginBottom: '10px' }}>
               {!deadline || confirmed || past ? '' : open
-                ? `Voting closes ${fmtDay(deadline, { weekday: 'long', month: 'long' })} (${relativeDay(deadline, today)}).`
-                : `Voting closed on ${fmtDay(deadline, { weekday: 'long', month: 'long' })}.`}
+                // Abroad, the UK closing time and the phone's own come too (beta round 3).
+                ? `Voting closes ${deadlineWords(deadline, { ukToday: today })}.`
+                : `Voting closed on ${deadlineWords(deadline, { ukToday: today, withDay: false })}.`}
             </p>
             <div class="vote-row" role="group" aria-label="Your vote">
               {VOTES.map(([id, label, icon]) => (
@@ -212,6 +262,12 @@ export function PartyScreen({ calId, partyId }) {
                   <ul class="who-chips quiet">
                     {counts.none.map((m) => <li key={m.uid}><Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={28} /> {m.displayName}</li>)}
                   </ul>
+                  {canShare && (
+                    <p class="small" style={{ marginTop: '6px' }}>
+                      <RemindLink ids={counts.none.map((m) => m.uid)} members={members} me={me} calId={calId}
+                        what="haven't replied" message={(names) => partyRemindText(party, url, { names, deadline: voteBy })} />
+                    </p>
+                  )}
                 </section>
               )}
             </div>
@@ -222,10 +278,16 @@ export function PartyScreen({ calId, partyId }) {
               {/* The same count as the calendar: "2/3 +1?" when 1 hasn't added dates for this day. */}
               <span class="big" aria-hidden="true">{countParts(score).sure}<small>/{score.count}</small>{score.unanswered > 0 && <small class="waiting">+{score.unanswered}?</small>}</span>
               <span><strong style={{ display: 'block' }}>{dayLabel(score)} on this date</strong>
-                <span class="small">From everyone's dates: {peopleLine(score)}</span></span>
+                <span class="small">From everyone's dates and replies: {peopleLine(score)}</span></span>
             </p>
           )}
 
+          {/* Up for a vote: send it round before it's confirmed (beta round 3). */}
+          {canShare && !confirmed && (
+            <div class="party-actions">
+              <a class="btn whatsapp" style={{ gridColumn: '1 / -1' }} href={whatsapp} target="_blank" rel="noopener noreferrer"><WhatsAppLogo /> Share to WhatsApp</a>
+            </div>
+          )}
           <p class="small muted">Suggested by {organiser ? organiser.displayName : 'someone who has left'}.</p>
 
           {canManage && (

@@ -799,7 +799,7 @@ describe('beta round 1: words agree with the colour', () => {
   });
   it('every label belongs to its colour', () => {
     const byLevel = { best: ['Everyone free'], open: ['Nobody busy so far', 'No dates added yet'], good: ['Nearly everyone free', 'Nearly everyone free so far'],
-      ok: ['Some can\'t make it', 'Nobody busy, some maybes', 'Some free for part of the day'], low: ['Many can\'t make it', 'Most can\'t make it', 'Half can make it', 'Nobody sure yet', 'Only free for part of the day'] };
+      ok: ['Some can\'t make it', 'Nobody busy, some maybes', 'Some free for part of the day'], low: ['Many can\'t make it', 'Most can\'t make it', 'Half can make it', 'Half can\'t make it', 'Nobody sure yet', 'Only free for part of the day'] };
     const opts = [null, 'b', 'm', 'a', 'e', 'f'];
     for (const x of opts) for (const y of opts) for (const z of opts) for (const w of opts) {
       const s = at({ a: x, b: y, c: z, e: w });

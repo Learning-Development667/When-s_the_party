@@ -134,7 +134,11 @@ export async function acceptInvite(inv) {
   }
 }
 
-export const declineInvite = (inv) => deleteDoc(doc(db, 'directInvites', inv.id));
+/**
+ * Says no to an invite. Not waited on for ever: offline it's done on this phone and reaches the
+ * server later, so the other invites' buttons don't stay greyed out (beta round 3).
+ */
+export const declineInvite = (inv) => settle(deleteDoc(doc(db, 'directInvites', inv.id)));
 
 /**
  * People I already share a calendar with, who aren't in this one yet: [{ uid, name, calNames }].

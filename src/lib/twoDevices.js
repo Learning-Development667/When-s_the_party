@@ -2,7 +2,8 @@
 // stop one device quietly undoing what the other has just done. Pure, so they can be tested.
 import { availDiff, valueAt } from './availDiff.js';
 import { groupCopy } from './partyFold.js';
-import { cleanAvailability } from './scoring.js';
+import { cleanAvailability, markingMode, setMarkingMode } from './scoring.js';
+import { fmtDay } from './dates.js';
 
 const same = (a, b) => (a && typeof a === 'object' ? JSON.stringify(a) === JSON.stringify(b) : (a ?? null) === (b ?? null));
 const cleanName = (s) => String(s || '').trim().replace(/\s+/g, ' ');
@@ -74,4 +75,54 @@ export function themeShown(synced, stored) {
   const ok = (t) => t === 'light' || t === 'dark' || t === 'system';
   if (ok(synced)) return synced;
   return ok(stored) ? stored : 'system';
+}
+
+/**
+ * Switching the way I mark days, once the question has been answered: worked out from my dates
+ * as they are now (latest), not the copy the question was written from, so a day marked on my
+ * other device while it was open is kept. null when they're already marked that way.
+ */
+export function switchedWay(latest, next) {
+  if (markingMode(latest) === next) return null;
+  return setMarkingMode(latest, next);
+}
+
+/**
+ * A text box that follows a value changed elsewhere (a group's name renamed on another phone)
+ * until it's typed in. start is what the box opened with. Returns the new { value, start }
+ * when the box was untouched and the live value has moved, otherwise null.
+ */
+export function followField(value, start, live) {
+  if (live == null || value !== start || live === start) return null;
+  return { value: live, start: live };
+}
+
+/** Has the box really been changed: different from what it opened with and from the live value? */
+export function fieldEdited(value, start, live) {
+  const v = cleanName(value);
+  return v !== '' && v !== cleanName(start) && v !== cleanName(live);
+}
+
+/**
+ * What has happened to a party since a question about it opened (shown is { date, status } as
+ * the question showed it; live is the party now, or null if it has gone): 'gone', 'moved',
+ * 'status' (confirmed or sent back to a vote), or null when nothing that matters has changed.
+ */
+export function partyChange(shown, live) {
+  if (!live) return 'gone';
+  if (shown.date && live.date !== shown.date) return 'moved';
+  if (shown.status && live.status !== shown.status) return 'status';
+  return null;
+}
+
+/**
+ * The words for a question about a party that was overtaken by another phone, so nothing was
+ * done. why is from partyChange; kind is 'confirm', 'reopen' or 'remove'.
+ */
+export function partyChangeText(why, kind, live) {
+  if (why === 'gone' || !live) return 'This party has been called off.';
+  const look = kind === 'confirm' ? 'Have a look before confirming.' : kind === 'remove' ? 'Have a look before calling it off.' : 'Have a look before changing it.';
+  if (why === 'moved') return `This party has just moved to ${fmtDay(live.date, { weekday: 'long', month: 'long' })}. ${look}`;
+  if (live.status === 'confirmed') return kind === 'confirm' ? 'Someone has just confirmed this party, so it\'s already on.' : `This party has just been confirmed. ${look}`;
+  return kind === 'reopen' ? 'This party has just gone back to voting already.' : `This party has just gone back to voting. ${look}`;
 }

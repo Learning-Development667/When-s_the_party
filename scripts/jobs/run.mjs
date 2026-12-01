@@ -474,7 +474,9 @@ async function runTidy() {
   const logs = await deleteQuery(db.collection('notifyLog').where('at', '<', Timestamp.fromMillis(Date.now() - 400 * DAY)).limit(300));
   const birthdays = await deleteQuery(db.collection('birthdayLog').where('at', '<', Timestamp.fromMillis(Date.now() - 21 * DAY)).limit(300));
   const invites = await deleteQuery(db.collection('directInvites').where('createdAt', '<', Timestamp.fromMillis(Date.now() - 30 * DAY)).limit(300));
-  console.log(`Tidy: removed ${outbox + reminders + logs + birthdays + invites} old record(s).`);
+  // The privacy policy promises feedback is kept for up to 12 months.
+  const feedback = await deleteQuery(db.collection('feedback').where('at', '<', Timestamp.fromMillis(Date.now() - 365 * DAY)).limit(300));
+  console.log(`Tidy: removed ${outbox + reminders + logs + birthdays + invites + feedback} old record(s).`);
 }
 
 /**

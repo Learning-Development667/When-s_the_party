@@ -1,6 +1,6 @@
 // Live data: the list of my calendars (for Home) and the full detail of the one that is open.
 import { signal, effect } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useMemo } from 'preact/hooks';
 import {
   doc, collection, onSnapshot, query, where, orderBy, updateDoc, arrayRemove, waitForPendingWrites, getDocFromServer, getDocFromCache,
 } from 'firebase/firestore';
@@ -218,22 +218,83 @@ export const myCalendarIds = () => (profile.value && profile.value.calendarIds) 
 
 /* ---------- The open calendar ---------- */
 
+/*
+ * The members, dates and parties of the group on screen. Kept warm for 30 seconds after the
+ * last screen lets go, so moving between screens doesn't reload everything.
+ *
+ * Only started once the group is on my list: before that the rules refuse every listener, and
+ * a refused listener never recovers. A detail whose listener fails is never handed out again
+ * (beta round 3): it stops, leaves the cache, and the screens holding it are moved to a fresh
+ * one once this phone's own writes (a join that is still on its way) have reached the server.
+ */
 const details = new Map();
+/** Bumped when a detail has failed and is worth starting again: the screens then pick up a new one. */
+export const detailEpoch = signal(0);
+/** calId -> { n, at }: recent failures, so a group that keeps refusing isn't retried for ever. */
+const failures = new Map();
+const MAX_RETRIES = 3;
 
-function getDetail(calId) {
-  let d = details.get(calId);
-  if (d) return d;
-  d = {
+function makeDetail() {
+  return {
     refs: 0,
+    failed: false,
     members: signal(null),      // array once loaded
     photos: signal({}),         // uid -> data URL
     availability: signal(null), // uid -> { days, repeat } once loaded
     parties: signal(null),      // array once loaded
     stops: [],
   };
+}
+
+/** A detail with no listeners, for a group I'm not in (yet): nothing loads, nothing is cached. */
+const idle = new Map();
+function idleDetail(calId) {
+  let d = idle.get(calId);
+  if (!d) { d = { ...makeDetail(), idle: true }; idle.set(calId, d); if (idle.size > 20) idle.delete(idle.keys().next().value); }
+  return d;
+}
+
+/**
+ * What to do when one of a detail's listeners fails: 'retry' while the group is still on my
+ * list and it hasn't failed MAX_RETRIES times in the last minute, otherwise 'give-up'.
+ * Exported for the unit tests.
+ */
+export function afterDetailFailure(calId, onList, now = Date.now()) {
+  const prev = failures.get(calId);
+  const n = prev && now - prev.at < 60000 ? prev.n + 1 : 1;
+  failures.set(calId, { n, at: now });
+  return onList && n <= MAX_RETRIES ? 'retry' : 'give-up';
+}
+
+function failDetail(calId, d) {
+  if (d.failed) return;
+  d.failed = true;
+  d.stops.forEach((s) => s());
+  d.stops = [];
+  if (details.get(calId) === d) details.delete(calId);
+  if (afterDetailFailure(calId, myCalendarIds().includes(calId)) === 'retry') {
+    // Most often my own join hasn't reached the server yet: wait for it, then start again.
+    waitForPendingWrites(db).catch(() => {}).then(() => {
+      setTimeout(() => { detailEpoch.value += 1; }, 300 * (failures.get(calId) || { n: 1 }).n);
+    });
+    return;
+  }
+  // Still refused (removed, or the group has gone): show what there is rather than a spinner.
+  if (d.members.value === null) d.members.value = [];
+  if (d.availability.value === null) d.availability.value = {};
+  if (d.parties.value === null) d.parties.value = [];
+}
+
+/** Exported for the unit tests. */
+export function getDetail(calId) {
+  let d = details.get(calId);
+  if (d && !d.failed) return d;
+  d = makeDetail();
+  const fail = () => failDetail(calId, d);
   const base = ['calendars', calId];
   const photoVersions = {}; // uid -> version loaded (or loading)
   d.stops.push(onSnapshot(collection(db, ...base, 'members'), (snap) => {
+    if (!snap.metadata.fromCache) failures.delete(calId);
     const list = snap.docs.map((x) => x.data()).sort((a, b) => (a.displayName || '').localeCompare(b.displayName || ''));
     d.members.value = list;
     const present = new Set(list.map((m) => m.uid));
@@ -253,16 +314,16 @@ function getDetail(calId) {
       });
     }
     if (changed) d.photos.value = next;
-  }, () => { if (d.members.value === null) d.members.value = []; }));
+  }, fail));
   d.stops.push(onSnapshot(collection(db, ...base, 'availability'), (snap) => {
     const out = {};
     snap.forEach((x) => { out[x.id] = x.data(); });
     d.availability.value = out;
-  }, () => { if (d.availability.value === null) d.availability.value = {}; }));
+  }, fail));
   // Parties from the last six months onwards: older ones aren't worth the reads.
   d.stops.push(onSnapshot(query(collection(db, ...base, 'parties'), where('date', '>=', addDays(todayYmd(), -183)), orderBy('date')), (snap) => {
     d.parties.value = snap.docs.map((x) => ({ id: x.id, ...x.data() }));
-  }, () => { if (d.parties.value === null) d.parties.value = []; }));
+  }, fail));
   details.set(calId, d);
   scheduleClose(calId, d);
   return d;
@@ -277,13 +338,19 @@ function scheduleClose(calId, d) {
   }, 30000);
 }
 
-/** Subscribes to everything inside one calendar while the calling screen is shown. */
+/**
+ * Subscribes to everything inside one calendar while the calling screen is shown. Nothing is
+ * started until the group is on my list; the moment it is (a join from a party link), or after
+ * a failed listener, the screen is handed a fresh detail with no reload.
+ */
 export function useCalendarDetail(calId) {
-  const d = getDetail(calId);
+  const member = myCalendarIds().includes(calId);
+  const epoch = detailEpoch.value;
+  const d = useMemo(() => (member ? getDetail(calId) : idleDetail(calId)), [calId, member, epoch]);
   useEffect(() => {
-    const held = getDetail(calId);
-    held.refs += 1;
-    return () => { held.refs -= 1; if (held.refs <= 0) scheduleClose(calId, held); };
-  }, [calId]);
+    if (d.idle) return undefined;
+    d.refs += 1;
+    return () => { d.refs -= 1; if (d.refs <= 0) scheduleClose(calId, d); };
+  }, [d]);
   return d;
 }

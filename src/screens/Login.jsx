@@ -12,7 +12,7 @@ import { InstallHelp } from '../ui/install.jsx';
 import {
   signInWith, signInWithEmail, signUpWithEmail, resetPassword, pendingLink, clearPendingLink, providerName, authError,
 } from '../store/session.js';
-import { friendlyError } from '../lib/util.js';
+import { friendlyError, platform } from '../lib/util.js';
 import { authErrorField, loginProblem } from '../lib/forms.js';
 import { takeAccountDeleted } from '../lib/firstRun.js';
 import { VERSION, COPYRIGHT } from '../version.js';
@@ -49,6 +49,7 @@ export function Login({ joining, inviteToken = null, party = false }) {
   const [forgot, setForgot] = useState(false);
   const [busy, run] = useAction();
   const link = pendingLink.value;
+  const standalone = platform().standalone;
   // Load Apple's sign in in advance, so tapping the button opens it at once.
   useEffect(() => { if (!isNative) prepareAppleWeb().catch((e) => console.warn('Apple sign in not ready', e)); }, []);
   // Moving decoration stops after 8 seconds (WCAG 2.2.2 Pause, Stop, Hide).
@@ -195,10 +196,19 @@ export function Login({ joining, inviteToken = null, party = false }) {
             </div>
           </form>
           {/* Invite pages already offer the store app; offer it here too for iPhone visitors. */}
-          {onAppleWeb() && !joining && IPHONE_APP && (
+          {onAppleWeb() && !joining && !party && IPHONE_APP && (
             <p class="small center">On iPhone? <a href={IPHONE_APP} target="_blank" rel="noopener">Get the app</a>, or put this page on your home screen.</p>
           )}
-          <InstallHelp compact />
+          {/* On an invite or a party link, putting the page on the home screen first loses the invite
+              (an iPhone home screen app doesn't share Safari's storage), so it waits until they're in
+              (beta round 3). A home screen app opened by someone with no account yet says how to
+              bring the invite in. */}
+          {joining || party
+            ? !standalone && <p class="small muted center">Once you're in, you can add the app to your home screen from Settings.</p>
+            : <InstallHelp compact />}
+          {standalone && !isNative && !joining && !party && mode === 'signup' && (
+            <p class="small muted center">Came from an invite? Create your account, then tap Join a group and paste the link.</p>
+          )}
           <footer class="login-foot small muted center">
             <a href="/privacy">Privacy policy</a>
             <span>by Mark 1 Apps · v{VERSION}</span>

@@ -2,9 +2,12 @@
 import { Icon } from '../ui/icons.jsx';
 import { Avatar, Sheet } from '../ui/kit.jsx';
 import { fmtDay, relativeDay } from '../lib/dates.js';
-import { activeFilterCount, answeredForAll, bestMonths, countParts, daysFilterName, peopleLine, shortLine, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
+import { activeFilterCount, bestMonths, countParts, daysFilterName, peopleLine, shortLine, topDates, unansweredIds, DEFAULT_FILTERS } from '../lib/scoring.js';
 import { haptic, plural } from '../lib/util.js';
 import { RemindLink } from '../ui/remind.jsx';
+import { remindMonth } from '../lib/remindText.js';
+import { basedOnLine, hasHave, topTitle } from '../lib/countWords.js';
+import { mustHaveLabel, mustHaveSpoken } from '../lib/a11yText.js';
 
 /**
  * A best month in words, the same words as the colour key: "3 days everyone's free · 5 nearly
@@ -16,7 +19,7 @@ function monthLine(r, join = ', ') {
   add(r.best, 'everyone\'s free');
   add(r.open || 0, 'nobody\'s busy so far');
   add(r.good, 'nearly everyone');
-  if (r.count > 1 && r.answered < r.count) bits.push(`${r.answered} of ${r.count} have added dates`);
+  if (r.count > 1 && r.answered < r.count) bits.push(`${r.answered} of ${r.count} ${hasHave(r.answered)} added dates`);
   return bits.join(join);
 }
 
@@ -28,15 +31,6 @@ export function CountMark({ s, class: cls = '' }) {
       <span>{sure}/{count}</span>{waiting > 0 && <small class="waiting">+{waiting}?</small>}
     </span>
   );
-}
-
-/** "Based on all 4 people" or "Based on 2 of 4 people · 2 haven't added dates for these days". */
-function basedOnLine(scores, total) {
-  const n = answeredForAll(scores);
-  if (total === 1) return n ? 'Based on your dates' : 'You haven\'t added dates for these days yet';
-  if (n >= total) return `Based on all ${total} people`;
-  const k = total - n;
-  return `Based on ${n} of ${total} people · ${k} ${k === 1 ? 'hasn\'t' : 'haven\'t'} added dates for these days`;
 }
 
 export function Recommendations({ months, scored, today, onPickDate, onPickMonth, filters, marksFor, exclude = [], notice = 7, remind }) {
@@ -60,9 +54,9 @@ export function Recommendations({ months, scored, today, onPickDate, onPickMonth
   return (
     <div class="recs">
       <section class="card" aria-labelledby="top-dates">
-        <h2 class="rec-title" id="top-dates" tabIndex={-1}><Icon name="star" size={18} /> Top 5 best dates</h2>
+        <h2 class="rec-title" id="top-dates" tabIndex={-1}><Icon name="star" size={18} /> {topTitle(dates.length)}</h2>
         <p class="small muted">{basedOnLine(dates, scored.total)}{filtered ? ' · filters on' : ''}
-          {remind && <> <RemindLink {...remind} ids={unansweredIds(dates)} /></>}</p>
+          {remind && <> <RemindLink {...remind} ids={unansweredIds(dates)} month={remindMonth(dates)} /></>}</p>
         <div>
           {dates.map((s, i) => (
             <button key={s.ymd} class="top-date" onClick={() => onPickDate(s.ymd)}>
@@ -113,8 +107,9 @@ const WHEN_NAME = { day: 'Daytime', evening: 'Evening' };
 export function FilterChips({ filters, setFilters, members }) {
   if (!activeFilterCount(filters)) return null;
   const names = (filters.mustHave || []).map((id) => (members.find((m) => m.uid === id) || {}).displayName).filter(Boolean);
-  const chip = (label, clear) => (
-    <button class="chip" onClick={() => { haptic(6); clear(); }} aria-label={`Remove filter: ${label}`}>{label} <Icon name="x" size={14} /></button>
+  // A long label wraps onto a second line rather than pushing the page sideways (beta round 3).
+  const chip = (label, clear, spoken = label) => (
+    <button class="chip chip-wrap" onClick={() => { haptic(6); clear(); }} aria-label={`Remove filter: ${spoken}`}><span class="chip-label">{label}</span> <Icon name="x" size={14} /></button>
   );
   return (
     <div class="chips" style={{ marginBottom: '10px' }} aria-label="Filters in use">
@@ -124,7 +119,7 @@ export function FilterChips({ filters, setFilters, members }) {
         `${filters.from ? fmtDay(filters.from, { weekday: '' }) : 'Now'} to ${filters.to ? fmtDay(filters.to, { weekday: '' }) : 'the end'}`,
         () => setFilters({ ...filters, from: '', to: '' }),
       )}
-      {names.length > 0 && chip(`Must have: ${names.join(', ')}`, () => setFilters({ ...filters, mustHave: [] }))}
+      {names.length > 0 && chip(mustHaveLabel(names), () => setFilters({ ...filters, mustHave: [] }), mustHaveSpoken(names))}
     </div>
   );
 }
@@ -202,7 +197,7 @@ export function FilterSheet({ filters, setFilters, members, photos, minDate, max
           <div class="chips" role="group" aria-labelledby="must-label">
             {members.map((m) => (
               <button key={m.uid} class="chip" role="checkbox" aria-checked={filters.mustHave.includes(m.uid)} onClick={() => toggleMust(m.uid)} style={{ paddingLeft: '5px' }}>
-                <Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={30} /> {m.displayName}
+                <Avatar name={m.displayName} uid={m.uid} photo={photos[m.uid]} size={30} /> <span class="chip-label">{m.displayName}</span>
               </button>
             ))}
           </div>
@@ -227,7 +222,7 @@ export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, excl
   // "Nobody busy so far" counts when at least some of the group have said they're free.
   const strong = dates[0].level === 'best' || dates[0].level === 'good' || (dates[0].level === 'open' && countParts(dates[0]).sure > 0);
   const [top, ...rest] = strong ? dates : dates.slice(0, 1);
-  const who = (s) => (s.count === 1 && s.level === 'best' ? 'You\'re free' : peopleLine(s));
+  const who = (s) => (s.count === 1 && s.level === 'best' ? 'You\'re free' : peopleLine(s, { forDay: true }));
   const name = (ymd) => { const n = dayNames(marksFor, ymd); return n ? n.slice(3) : ''; };
   return (
     <section class="best-hero" aria-labelledby="best-hero-title">
@@ -237,7 +232,7 @@ export function BestStrip({ scored, today, onPickDate, marksFor, onSuggest, excl
         <span>{who(top)}{name(top.ymd) ? ` · ${name(top.ymd)}` : ''}</span>
       </button>
       {onSuggest && <button class="wn-btn" onClick={() => onSuggest(top.ymd)}><Icon name="party" size={18} /> Suggest this date</button>}
-      {remind && top.unanswered > 0 && <RemindLink {...remind} ids={unansweredIds(top)} class="best-remind" long />}
+      {remind && top.unanswered > 0 && <RemindLink {...remind} ids={unansweredIds(top)} month={remindMonth(top)} class="best-remind" long />}
       {rest.length > 0 && (
         <div class="best-next">
           <span class="small">Also good:</span>

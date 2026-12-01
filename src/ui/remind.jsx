@@ -3,22 +3,11 @@
 import { Icon } from './icons.jsx';
 import { haptic } from '../lib/util.js';
 import { firstName } from '../lib/links.js';
+import { remindMessage, remindWho } from '../lib/remindText.js';
 import { publicOrigin } from '../native.js';
 
-/** "Fred", "Fred and Gina", "Fred, Gina and Hal", or "everyone" for more. */
-export function namesList(names) {
-  const n = names.filter(Boolean);
-  if (!n.length || n.length > 3) return '';
-  if (n.length === 1) return n[0];
-  return `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
-}
-
-/** The message: who it's for (by first name, up to 3), what to do and the group's link. */
-export function remindMessage({ names = [], group, url }) {
-  const who = namesList(names.map(firstName));
-  const ask = `${who ? `${who}, can you` : 'Can you'} add your dates on The Get Together${group ? ` for "${group}"` : ''}?`;
-  return `${ask} Then we can find a day everyone can make: ${url}`;
-}
+// The words live in lib/remindText.js (tested there); these stay here for older imports.
+export { namesList, remindMessage } from '../lib/remindText.js';
 
 export const groupUrl = (calId) => `${publicOrigin()}/c/${calId}`;
 
@@ -33,18 +22,21 @@ export async function sendReminder(text) {
 
 /**
  * A small "Remind them" link. ids: who hasn't answered; members: [{ uid, displayName }].
- * Hidden when there's nobody to remind but me.
+ * Hidden when there's nobody to remind but me. By default it asks for dates (for `month`
+ * when that's all they're missing); message (first names -> text) and what ("haven't
+ * replied") make it about something else, a party. label replaces the button's words.
  */
-export function RemindLink({ ids, members, me, calId, group, class: cls = 'link-btn', long = false }) {
+export function RemindLink({ ids, members, me, calId, group, class: cls = 'link-btn', long = false, message = null, what = 'haven\'t added dates', tail = ' to add dates', month = '', label: fixed = '' }) {
   const others = (ids || []).filter((id) => id !== me);
   if (!others.length || !calId) return null;
   const names = others.map((id) => (members.find((m) => m.uid === id) || {}).displayName).filter(Boolean);
-  const text = remindMessage({ names, group, url: groupUrl(calId) });
-  const who = names.length === 1 ? firstName(names[0]) : 'them';
-  const label = `Remind ${who}${long ? ' to add dates' : ''}`;
+  const text = message ? message(names.map(firstName)) : remindMessage({ names, group, url: groupUrl(calId), month });
+  // It always says who it chases: "Remind Mia", "Remind Mia and Ravi", "Remind the 5" (beta round 3).
+  const label = fixed || `Remind ${names.length ? remindWho(names) : 'them'}${long ? tail : ''}`;
+  const spoken = names.length > 2 ? `: ${names.map(firstName).join(', ')} ${what}` : '';
   return (
     <button type="button" class={cls} onClick={() => sendReminder(text)}
-      aria-label={`${label}${names.length === 1 ? '' : `: ${others.length} people haven't added dates`}. Opens sharing`}>
+      aria-label={`${label}${spoken}. Opens sharing`}>
       <Icon name="bell" size={15} /> {label}
     </button>
   );

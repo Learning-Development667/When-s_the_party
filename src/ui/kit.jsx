@@ -5,6 +5,7 @@ import { createPortal } from 'preact/compat';
 import { Icon } from './icons.jsx';
 import { initials, colourFor, haptic, friendlyError } from '../lib/util.js';
 import { back } from '../router.js';
+import { focusEl, restoreTarget } from '../lib/focusLater.js';
 
 /* ---------- Toasts ---------- */
 const toasts = signal([]);
@@ -129,7 +130,9 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
       node.removeEventListener('keydown', onKey);
       openSheets -= 1;
       if (openSheets <= 0) { openSheets = 0; document.body.style.overflow = ''; }
-      if (previous && previous.focus) { try { previous.focus({ preventScroll: true }); } catch { /* ignore */ } }
+      // Back to what opened it, or the page's heading if that has gone (beta round 3).
+      const to = restoreTarget(previous);
+      if (to) focusEl(to, { preventScroll: true });
     };
   }, []);
   const id = labelledBy || 'sheet-title';
@@ -154,6 +157,13 @@ export function Sheet({ title, onClose, children, footer, labelledBy, dirty }) {
 const dialog = signal(null);
 export function confirmDialog({ title, body, confirmLabel = 'OK', cancelLabel = 'Cancel', danger = false }) {
   return new Promise((resolve) => { dialog.value = { title, body, confirmLabel, cancelLabel, danger, resolve }; });
+}
+/** Closes the open question as if Cancel was tapped: what it asked about has just changed (beta round 3). */
+export function closeDialog() {
+  const d = dialog.value;
+  if (!d) return;
+  dialog.value = null;
+  d.resolve(false);
 }
 export function Dialogs() {
   const d = dialog.value;

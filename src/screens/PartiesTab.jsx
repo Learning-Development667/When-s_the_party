@@ -3,7 +3,9 @@ import { Icon } from '../ui/icons.jsx';
 import { confirmDialog, Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
 import { nominateParty, updateParty } from '../store/partyOps.js';
-import { addDays, fmtDay, fmtTime, isValidYmd, londonYmd, MONTHS_SHORT, relativeDay, rollingMonths } from '../lib/dates.js';
+import { focusWhenReady } from '../lib/focusLater.js';
+import { placeShort } from '../lib/a11yText.js';
+import { addDays, fmtDay, fmtTime, isValidYmd, londonMoment, londonYmd, MONTHS_SHORT, phoneOffUkTime, rollingMonths, ukRelativeDay, yourTime } from '../lib/dates.js';
 import { activeFilterCount, dayLabel, peopleLine, quietFamilyDay, scoreRange, shortLine, topDates, withOwnParties } from '../lib/scoring.js';
 import { loadFilters } from './DatesTab.jsx';
 import { haptic } from '../lib/util.js';
@@ -40,10 +42,10 @@ function PartyCard({ calId, party, members, today }) {
       <span class="grow">
         <span class="row" style={{ gap: '6px', flexWrap: 'wrap' }}>
           {past ? <span class="tag">{confirmed ? 'Happened' : 'Not confirmed'}</span> : confirmed ? <span class="tag pink">It's on</span> : votingOpen(party) ? <span class="tag purple">Voting open</span> : <span class="tag sun">Voting closed</span>}
-          {!past && <span class="tiny muted">{relativeDay(party.date, today)}</span>}
+          {!past && <span class="tiny muted">{ukRelativeDay(party.date, today)}</span>}
         </span>
         <span class="title">{party.title}</span>
-        <span class="sub">{fmtDay(party.date, { weekday: 'long' })}{party.time ? ` at ${fmtTime(party.time)}` : ''}{party.place ? ` · ${party.place}` : ''}</span>
+        <span class="sub">{fmtDay(party.date, { weekday: 'long' })}{party.time ? ` at ${fmtTime(party.time)}${phoneOffUkTime(londonMoment(party.date, party.time).getTime()) ? ' UK time' : ''}` : ''}{party.place ? ` · ${placeShort(party.place)}` : ''}</span>
         <span class="sub">Going {counts.going.length} · Maybe {counts.maybe.length} · Can't {counts.cant.length}
           {prompt === 'needed' ? <strong class="needs-vote"> · Your vote needed</strong> : prompt === 'going?' ? <strong class="needs-vote"> · Are you going?</strong> : null}</span>
       </span>
@@ -70,7 +72,9 @@ export function PartiesTab({ calId, detail, onNominate }) {
       <button class="btn party block" onClick={() => onNominate(null)}><Icon name="party" size={18} /> Suggest a party</button>
       {upcoming.length === 0 && (
         <div class="card">
-          <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a mint day (or the Best date at the top of Dates) and suggest one.</Empty>
+          {past.length > 0
+            ? <Empty icon="party" title="Nothing coming up">Time for the next one. Pick a mint day (or the Best date at the top of Dates) and suggest it.</Empty>
+            : <Empty icon="party" title="No parties yet">Somebody has to go first. Pick a mint day (or the Best date at the top of Dates) and suggest one.</Empty>}
         </div>
       )}
       {confirmed.length > 0 && <h2 class="section-title" style={{ margin: '12px 4px 0' }}>Confirmed</h2>}
@@ -154,6 +158,10 @@ export function NominateSheet({ calId, detail, initialDate, party: live, onClose
     setDate(d);
     if (!touchedDeadline && isValidYmd(d)) setDeadline(startDeadline(d));
   };
+  // Party times are UK times: abroad, the box says so and what that is on this phone (beta round 3).
+  const timeDay = isValidYmd(date) ? date : today;
+  const abroad = phoneOffUkTime(londonMoment(timeDay, /^\d{2}:\d{2}$/.test(time) ? time : '12:00').getTime());
+  const abroadHint = abroad && /^\d{2}:\d{2}$/.test(time) ? yourTime(timeDay, time) : '';
   const chosen = isValidYmd(date) && date >= today && byDay[date] && byDay[date].count ? byDay[date] : null;
   const others = suggestions.filter((s) => s.ymd !== date);
   const { problems, moved, askDeadline } = partyProblems({ title, date, deadline, today, party, existingDeadline, parties: detail.parties.value || [] });
@@ -201,6 +209,8 @@ export function NominateSheet({ calId, detail, initialDate, party: live, onClose
       toast(savedText(saved, 'Suggested! Everyone can vote now.', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
       close();
       navigate(`/c/${calId}/party/${id}`);
+      // Keyboard and screen reader users land on the new party's heading, not the top of the page.
+      focusWhenReady('#party-title');
     });
   };
 
@@ -220,7 +230,7 @@ export function NominateSheet({ calId, detail, initialDate, party: live, onClose
             {chosen && (
               <div class={`np-chosen lv-${chosen.level}`} role="status">
                 <strong>{fmtDay(date, { weekday: 'long', month: 'long' })}</strong>
-                <span>{members.length > 1 && chosen.level !== 'best' ? `${dayLabel(chosen)} · ${peopleLine(chosen)}` : peopleLine(chosen)}</span>
+                <span>{members.length > 1 && chosen.level !== 'best' ? `${dayLabel(chosen)} · ${peopleLine(chosen, { forDay: true })}` : peopleLine(chosen, { forDay: true })}</span>
                 {quietFamilyDay(chosen) && <span>Nobody has marked it busy, but most people have family plans that day. Check first.</span>}
               </div>
             )}
@@ -242,8 +252,9 @@ export function NominateSheet({ calId, detail, initialDate, party: live, onClose
           </div>
           <div class="row" style={{ alignItems: 'flex-start' }}>
             <div class="field grow">
-              <label for="np-time">Time <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
-              <input id="np-time" class="input" type="time" value={time} onInput={(e) => setTime(e.currentTarget.value)} />
+              <label for="np-time">{abroad ? 'UK time' : 'Time'} <span class="muted" style={{ fontWeight: 400 }}>(optional)</span></label>
+              <input id="np-time" class="input" type="time" value={time} aria-describedby={abroadHint ? 'np-time-hint' : undefined} onInput={(e) => setTime(e.currentTarget.value)} />
+              {abroadHint && <span class="hint" id="np-time-hint">That's {abroadHint} where you are</span>}
             </div>
             {askDeadline && (
               <div class="field grow">

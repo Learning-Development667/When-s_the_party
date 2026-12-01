@@ -5,6 +5,7 @@ import { DAYS, addDays, fmtDay, rangeOf, WEEK_ORDER } from '../lib/dates.js';
 import { countParts, dayLabel, peopleLine, STATUS_LABEL, statusOn, isAutoDay, weeklyOn, freeCoverage } from '../lib/scoring.js';
 import { dowOf } from '../lib/dates.js';
 import { haptic } from '../lib/util.js';
+import { todayLabel } from '../lib/a11yText.js';
 
 const WEEK_LETTERS = WEEK_ORDER.map((d) => DAYS[d][0]);
 const HOLD_MS = 280;
@@ -276,8 +277,9 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
     return (
       <button key={ymd} type="button" class={cls} data-ymd={ymd} onClick={() => onDay(ymd)}
         tabIndex={ymd === tabDay ? 0 : -1} onFocus={() => onActive(ymd)}
-        aria-label={(unset ? `${fmtDay(ymd, { weekday: 'long', month: 'long' })}. Not marked yet: your groups see that you haven't added dates for this month`
-          : describe(ymd, mode, score, status, marks, party) + (pick ? '. One of the best dates' : '') + (cls.includes(' rep') && !partyDay ? '. Repeats' : '') + (partyDay ? '. Marked because you are going to a party' : ''))} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
+        aria-current={ymd === today ? 'date' : undefined}
+        aria-label={todayLabel(unset ? `${fmtDay(ymd, { weekday: 'long', month: 'long' })}. Not marked yet: your groups see that you haven't added dates for this month`
+          : describe(ymd, mode, score, status, marks, party) + (pick ? '. One of the best dates' : '') + (cls.includes(' rep') && !partyDay ? '. Repeats' : '') + (partyDay ? '. Marked because you are going to a party' : ''), ymd === today)} aria-pressed={mode === 'mine' ? status !== blank : undefined}>
         {inner}
       </button>
     );

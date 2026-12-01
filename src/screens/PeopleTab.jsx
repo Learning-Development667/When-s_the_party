@@ -4,7 +4,11 @@ import { Avatar, Sheet, toast, confirmDialog, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
 import { setRole, removeMember } from '../store/calendarOps.js';
 import { MONTHS } from '../lib/dates.js';
-import { hasAnyDates } from '../lib/scoring.js';
+import { withoutDates } from '../lib/scoring.js';
+import { useUkToday } from '../lib/useToday.js';
+import { RemindLink } from '../ui/remind.jsx';
+import { firstName } from '../lib/links.js';
+import { QUEUED } from '../lib/settle.js';
 
 export function PeopleTab({ calId, cal, detail, isAdmin, onInvite }) {
   const members = detail.members.value || [];
@@ -12,23 +16,36 @@ export function PeopleTab({ calId, cal, detail, isAdmin, onInvite }) {
   const availability = detail.availability.value || {};
   const [picked, setPicked] = useState(null);
   const me = user.value.uid;
-  const waiting = members.filter((m) => !hasAnyDates(availability[m.uid])).length;
+  const today = useUkToday();
+  // The same count as the Dates tab's "15 of 18 have added dates" (withoutDates), and the
+  // people still to add dates come first, with one button to remind them (beta round 3).
+  const known = !!detail.availability.value;
+  const missing = known ? new Set(withoutDates(members, availability, today).map((m) => m.uid)) : new Set();
+  const waiting = missing.size;
+  const listed = [...members.filter((m) => missing.has(m.uid)), ...members.filter((m) => !missing.has(m.uid))];
+  const others = members.filter((m) => missing.has(m.uid) && m.uid !== me);
+  const remindLabel = others.length === 1 ? `Remind ${firstName(others[0].displayName)} to add dates` : `Remind the ${others.length} who haven't added any dates`;
 
   return (
     <div class="stack">
       <div class="row" style={{ marginTop: '4px' }}>
         <p class="grow muted small">
           {members.length} {members.length === 1 ? 'person' : 'people'}
-          {waiting > 0 && detail.availability.value ? ` · ${waiting} still to add dates` : ''}
+          {waiting > 0 ? ` · ${waiting} still to add dates` : ''}
         </p>
         <button class="btn primary sm" onClick={onInvite}><Icon name="plus" size={16} /> Invite</button>
       </div>
+      {others.length > 0 && (
+        <p class="small" style={{ margin: '-4px 2px 0' }}>
+          <RemindLink ids={others.map((m) => m.uid)} members={members} me={me} calId={calId} group={cal.name} label={remindLabel} />
+        </p>
+      )}
       {detail.members.value === null ? (
         <div class="stack">{[0, 1, 2].map((i) => <div key={i} class="skel" style={{ height: '64px' }} aria-hidden="true" />)}</div>
       ) : (
         <ul class="list">
-          {members.map((m) => {
-            const noDates = detail.availability.value && !hasAnyDates(availability[m.uid]);
+          {listed.map((m) => {
+            const noDates = missing.has(m.uid);
             const canManage = isAdmin && m.uid !== me && m.uid !== cal.ownerId;
             const Row = canManage ? 'button' : 'div';
             return (
@@ -74,11 +91,11 @@ function MemberSheet({ calId, member, photo, onInvite, onClose }) {
     });
     if (!ok) return;
     run(async () => {
-      await removeMember(calId, member.uid);
+      const saved = await removeMember(calId, member.uid);
       close();
       // One tap to send the new link to anyone still to join (the old one stopped working).
-      toast(`${member.displayName} has been removed. The invite link is new: share it again with anyone still to join.`, {
-        duration: 9000, action: onInvite ? { label: 'Share link', run: onInvite } : null,
+      toast(saved === 'queued' ? QUEUED.done : `${member.displayName} has been removed. The invite link is new: share it again with anyone still to join.`, {
+        duration: 9000, action: onInvite && saved !== 'queued' ? { label: 'Share link', run: onInvite } : null,
       });
     });
   };

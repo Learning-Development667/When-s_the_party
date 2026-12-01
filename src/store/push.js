@@ -70,7 +70,7 @@ export async function enablePush() {
     const token = await fetchToken({ ask: true });
     if (!token) {
       await refreshNativePushState();
-      throw Object.assign(new Error('denied'), { userMessage: 'Notifications are switched off for The Get Together. You can allow them in your phone\'s Settings.' });
+      throw Object.assign(new Error('denied'), { userMessage: 'Notifications are switched off for The Get Together. You can allow them in your phone\'s Settings, under Get Together.' });
     }
     await saveToken(token);
     await refreshNativePushState();

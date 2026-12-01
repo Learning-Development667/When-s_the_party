@@ -570,7 +570,11 @@ service cloud.firestore {
               )
               && confirmedByOk()
             )
-          );
+          )
+          // Confirming never moves it: a confirm from a phone that hadn't seen the party move
+          // (it writes the date it showed) is refused, not confirmed for a date nobody answered (beta round 3).
+          && (request.resource.data.status != 'confirmed' || resource.data.status == 'confirmed'
+              || request.resource.data.date == resource.data.date);
 
         allow delete: if isMember(calId) && (resource.data.createdBy == me() || isAdmin(calId));
       }

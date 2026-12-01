@@ -8,6 +8,8 @@ import { makeBackground, pickImage } from '../lib/images.js';
 import { CameraSheet, canUseCamera } from '../ui/camera.jsx';
 import { navigate } from '../router.js';
 import { haptic } from '../lib/util.js';
+import { fieldEdited, followField } from '../lib/twoDevices.js';
+import { QUEUED, savedText } from '../lib/settle.js';
 
 /** One background choice. The chosen one has a tick as well as the outline. */
 function Swatch({ name, on, disabled, onClick, background }) {
@@ -22,7 +24,15 @@ function Swatch({ name, on, disabled, onClick, background }) {
 export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClose, onInvite }) {
   const me = user.value.uid;
   const isOwner = cal.ownerId === me;
+  // The name the box opened with. While it hasn't been typed in, the box follows a rename
+  // made on another phone, so Save can't quietly put the old name back (beta round 3).
   const [name, setName] = useState(cal.name);
+  const [startName, setStartName] = useState(cal.name);
+  useEffect(() => {
+    const next = followField(name, startName, cal.name);
+    if (next) { setName(next.value); setStartName(next.start); }
+  }, [cal.name]);
+  const nameEdited = fieldEdited(name, startName, cal.name);
   const [choosingOwner, setChoosingOwner] = useState(false);
   const [busy, run] = useAction();
   useEffect(() => { loadBuiltins(); }, []);
@@ -35,6 +45,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
   const saveName = () => run(async () => {
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     await renameCalendar(calId, name);
+    setStartName(name); // the box now holds the saved name, so it follows renames again
     haptic(10);
     setSavedName(true);
     setTimeout(() => setSavedName(false), 2500);
@@ -71,7 +82,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
       title: `Leave ${cal.name}?`, danger: true, confirmLabel: 'Leave',
       body: 'Your dates and votes will be removed from this group. You can rejoin later with an invite link.',
     });
-    if (ok) run(async () => { await leaveCalendar(calId); toast(`You've left ${cal.name}.`); navigate('/', { replace: true }); });
+    if (ok) run(async () => { const saved = await leaveCalendar(calId); toast(savedText(saved, `You've left ${cal.name}.`, QUEUED.done), { duration: saved === 'queued' ? 6000 : 3800 }); navigate('/', { replace: true }); });
   };
   const handOver = async (newOwnerId, close) => {
     const who = (detail && detail.members && (detail.members.value || []).find((m) => m.uid === newOwnerId)) || {};
@@ -82,9 +93,9 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
     if (ok) doHandOver(newOwnerId, close);
   };
   const doHandOver = (newOwnerId, close) => run(async () => {
-    await leaveCalendar(calId, { newOwnerId });
+    const saved = await leaveCalendar(calId, { newOwnerId });
     close();
-    toast(`You've left ${cal.name}.`);
+    toast(savedText(saved, `You've left ${cal.name}.`, QUEUED.done), { duration: saved === 'queued' ? 6000 : 3800 });
     navigate('/', { replace: true });
   });
   const remove = async (alone = false) => {
@@ -94,11 +105,11 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
         ? 'You\'re the only one here, so leaving deletes the group and everything in it. This can\'t be undone.'
         : 'This deletes the group for everyone, including all dates and parties. This can\'t be undone.',
     });
-    if (ok) run(async () => { await deleteCalendar(calId); toast('Group deleted.'); navigate('/', { replace: true }); });
+    if (ok) run(async () => { const saved = await deleteCalendar(calId); toast(savedText(saved, 'Group deleted.', QUEUED.done), { duration: saved === 'queued' ? 6000 : 3800 }); navigate('/', { replace: true }); });
   };
 
   return (
-    <Sheet title="Group settings" onClose={onClose} dirty={() => isAdmin && name.trim() !== cal.name && name.trim() !== ''}>
+    <Sheet title="Group settings" onClose={onClose} dirty={() => isAdmin && nameEdited}>
       {camera && <CameraSheet title="Background photo" shape="wide" facing="environment" file={camera.file} onCapture={save} onClose={() => setCamera(false)} />}
       <div class="stack lg">
         {isAdmin ? (
@@ -106,8 +117,8 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
             <label for="cs-name">Name</label>
             <div class="row">
               <input id="cs-name" class="input" value={name} maxLength={60} onInput={(e) => setName(e.currentTarget.value)} enterKeyHint="done"
-                onKeyDown={(e) => { if (e.key === 'Enter' && name.trim() && name.trim() !== cal.name) { e.preventDefault(); saveName(); } }} />
-              <button class={`btn primary${savedName ? ' saved' : ''}`} disabled={!savedName && (busy || !name.trim() || name.trim() === cal.name)} onClick={saveName} aria-live="polite">{savedName ? <><Icon name="check" size={16} /> Saved</> : 'Save'}</button>
+                onKeyDown={(e) => { if (e.key === 'Enter' && nameEdited) { e.preventDefault(); saveName(); } }} />
+              <button class={`btn primary${savedName ? ' saved' : ''}`} disabled={!savedName && (busy || !nameEdited)} onClick={saveName} aria-live="polite">{savedName ? <><Icon name="check" size={16} /> Saved</> : 'Save'}</button>
             </div>
           </div>
         ) : (

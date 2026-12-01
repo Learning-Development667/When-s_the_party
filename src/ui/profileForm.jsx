@@ -8,13 +8,14 @@ import { CameraSheet, canUseCamera } from './camera.jsx';
 import { profileFormDirty } from '../lib/forms.js';
 import { followProfile, profileChanges } from '../lib/twoDevices.js';
 import { saveProfile } from '../store/profile.js';
-import { user, profile, myPhoto } from '../store/session.js';
+import { user, profile, myPhoto, nameFromSignIn } from '../store/session.js';
 
 /** dirtyRef (optional): kept up to date with whether there are unsaved changes, for the sheet's "Discard this?" check. */
 export function ProfileForm({ submitLabel = 'Save', onSaved, dirtyRef }) {
   const p = profile.value;
   const u = user.value;
-  const [name, setName] = useState((p && p.displayName) || (u && u.displayName) || '');
+  // Apple gives the name only on the first sign in, so it fills the box here (Apple's review rule).
+  const [name, setName] = useState((p && p.displayName) || (u && u.displayName) || nameFromSignIn.value || '');
   const [day, setDay] = useState(p && p.birthday ? String(p.birthday.d) : '');
   const [month, setMonth] = useState(p && p.birthday ? String(p.birthday.m) : '');
   const [photo, setPhoto] = useState(undefined); // undefined = unchanged

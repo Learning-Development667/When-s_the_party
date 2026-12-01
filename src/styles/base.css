@@ -205,6 +205,12 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
   background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line), 0 1px 2px rgba(30, 11, 58, .06); font-size: 14px; font-weight: 600; color: var(--text);
   transition: background .2s, box-shadow .2s, transform .15s var(--ease); white-space: nowrap;
 }
+/* A chip never grows wider than its row: a long label ends in "..." (beta round 3: a must-have filter pushed the page sideways). */
+.chip { max-width: 100%; min-width: 0; }
+.chip svg, .chip .avatar { flex: none; }
+.chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.chip-wrap { border-radius: 22px; padding-block: 6px; text-align: left; }
+.chip.chip-wrap .chip-label { white-space: normal; overflow-wrap: anywhere; }
 .chip:active { transform: scale(.96); }
 .chip[aria-pressed="true"], .chip[aria-checked="true"] { background: var(--purple); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18), 0 4px 12px -4px var(--purple); }
 .chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 2px 16px; }
@@ -231,7 +237,8 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .sheet-head h2 { flex: 1 1 auto; font-size: 20px; min-width: 0; }
 .sheet-grip { width: 44px; height: 5px; border-radius: 5px; background: var(--surface-3); margin: 8px auto 0; flex: none; }
 .sheet-body { padding: 8px 20px calc(24px + var(--safe-b)); overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
-.sheet-foot { padding: 12px 20px calc(16px + var(--safe-b)); border-top: 1px solid var(--line); flex: none; display: flex; gap: 10px; }
+.sheet-foot { padding: 12px 20px calc(16px + var(--safe-b)); border-top: 1px solid var(--line); flex: none; display: flex; flex-wrap: wrap; gap: 10px; }
+/* Two long answers on a small phone ("Stay signed in", "Sign out anyway") go one above the other rather than off the edge. */
 .sheet-foot .btn { flex: 1 1 0; }
 .sheet-foot + .sheet-pad { display: none; }
 .overlay.closing { animation: fadeOut .2s ease both; }
@@ -297,7 +304,9 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 .btn.primary.saved { background: var(--mint); color: var(--night); }
 
 /* Focus you can always see (WCAG 2.4.7), including on photos and purple headers. */
-.on-image:focus-visible, .cal-hero :focus-visible, .update-bar :focus-visible, .invitation :focus-visible, .feedback-big:focus-visible {
+/* The purple cards (Best date, What's next, a party's header) get the white ring too, in both themes (beta round 3). */
+.on-image:focus-visible, .cal-hero :focus-visible, .update-bar :focus-visible, .invitation :focus-visible, .feedback-big:focus-visible,
+.best-hero :focus-visible, .whats-next :focus-visible, .party-hero :focus-visible {
   outline: 3px solid #FFFFFF; outline-offset: 2px; box-shadow: 0 0 0 6px rgba(30, 11, 58, .65); }
 .input:focus-visible, .select:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* Keep the focused day clear of the sticky bars and the bottom marking bar (WCAG 2.4.11). */
@@ -313,3 +322,28 @@ html { scroll-padding-top: calc(var(--sticky-h, calc(130px + var(--safe-t))) + 8
 .topbar.wide { --bar-w: 1180px; }
 .page { padding-left: calc(16px + var(--safe-l)); padding-right: calc(16px + var(--safe-r)); }
 img, video, canvas { max-width: 100%; }
+
+/* ---------- Windows contrast themes (forced colours) ---------- */
+/* Backgrounds and shadows are replaced by the system's colours, so anything shown only by a
+   background or shadow needs a border or a system highlight instead (beta round 3). */
+@media (forced-colors: active) {
+  .switch .track { forced-color-adjust: none; background: Canvas; border: 2px solid CanvasText; }
+  .switch .track::after { top: 4px; left: 4px; width: 20px; height: 20px; background: CanvasText; box-shadow: none; }
+  .switch input:checked + .track { background: Highlight; border-color: Highlight; }
+  .switch input:checked + .track::after { background: HighlightText; }
+  .switch input:focus-visible + .track { outline: 3px solid CanvasText; }
+  .switch input:disabled + .track { opacity: 1; border-color: GrayText; }
+  .switch input:disabled + .track::after { background: GrayText; }
+  .switch input:checked:disabled + .track { background: GrayText; }
+  .switch input:checked:disabled + .track::after { background: Canvas; }
+  /* Choices: every one gets an edge, and the chosen one is filled with the highlight colour. */
+  .chip, .seg, .btn, .tool-btn, .vote-btn, .brush, .mood, .wn-btn, .best-mini { border: 1px solid ButtonText; }
+  .chip[aria-pressed="true"], .chip[aria-checked="true"], .seg button[aria-pressed="true"], .seg button[aria-selected="true"],
+  .tool-btn[aria-pressed="true"], .vote-btn[aria-pressed="true"], .brush[aria-checked="true"], .mood[aria-checked="true"] {
+    forced-color-adjust: none; background: Highlight; color: HighlightText; outline: 3px solid Highlight; outline-offset: 1px; }
+  .bg-swatch[aria-pressed="true"] { outline: 4px solid Highlight; }
+  /* Cards and pop-ups keep their edges. */
+  .card, .list, .sheet, .toast, .update-bar, .party-card, .best-hero, .whats-next, .party-hero, .notice { outline: 1px solid CanvasText; }
+  .tag, .tab-badge, .badge { border: 1px solid CanvasText; }
+  :focus-visible { outline: 3px solid Highlight !important; }
+}

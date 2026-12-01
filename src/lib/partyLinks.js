@@ -1,6 +1,6 @@
-// Links and calendar entries for a confirmed party. Pure, covered by unit tests.
+// Links, messages and calendar entries for a party. Pure, covered by unit tests.
 // Parties are UK events: times are UK times, written so a phone abroad files them right.
-import { addDays, fmtLong, fmtTime, londonMoment } from './dates.js';
+import { addDays, fmtDay, fmtLong, fmtTime, londonMoment } from './dates.js';
 import { firstName, looksLikeInviteToken } from './links.js';
 
 export const PARTY_HOURS = 3;
@@ -50,16 +50,35 @@ export function phoneEvent(party, calName, url) {
 }
 
 /**
- * The WhatsApp message for a confirmed party: one link for everyone. When the link
- * carries the group's invite (joins: true), people not in the group yet join on the
- * way to the party. A separate invite link (joinUrl) is only for a link without one.
+ * The WhatsApp message for a party: one link for everyone. When the link carries the group's
+ * invite (joins: true), people not in the group yet join on the way to the party. A separate
+ * invite link (joinUrl) is only for a link without one. A party still up for a vote says so,
+ * and when voting closes (deadline, a UK date), so the organiser can share it before it's on.
  */
-export function partyShareText(party, url, { joinUrl = '', group = '', joins = false } = {}) {
+export function partyShareText(party, url, { joinUrl = '', group = '', joins = false, deadline = '' } = {}) {
   const when = `${fmtLong(party.date)}${party.time ? ` at ${fmtTime(party.time)}` : ''}`;
-  const lines = [`\u{1F389} It's on! ${party.title}`, when];
+  const voting = party.status === 'proposed';
+  const lines = [voting ? `\u{1F5F3}\u{FE0F} Up for a vote: ${party.title}` : `\u{1F389} It's on! ${party.title}`, when];
   if (party.place) lines.push(party.place);
-  lines.push('', `Details and RSVP: ${url}`);
+  lines.push('', voting
+    ? `${deadline ? `Vote by ${fmtDay(deadline, { weekday: 'long', month: 'long' })}` : 'Can you make it? Vote here'}: ${url}`
+    : `Details and RSVP: ${url}`);
   if (joins) lines.push(`Not in ${group || 'the group'} yet? The same link lets you join first.`);
   else if (joinUrl) lines.push(`Not in ${group || 'the group'} yet? Join here first: ${joinUrl}`);
   return lines.join('\n');
+}
+
+/**
+ * The nudge to the people who haven't replied to a party, sent by the person themselves
+ * (share sheet or WhatsApp). names: their first names (up to 3 are named).
+ */
+export function partyRemindText(party, url, { names = [], deadline = '' } = {}) {
+  const n = names.filter(Boolean);
+  const who = n.length && n.length <= 3 ? (n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`) : '';
+  const day = fmtDay(party.date, { weekday: 'long', month: 'long' });
+  if (party.status === 'confirmed') {
+    return `${who ? `${who}, are` : 'Are'} you coming to ${party.title} on ${day}? It's on! Reply here: ${url}`;
+  }
+  const by = deadline ? `Vote by ${fmtDay(deadline, { weekday: 'long', month: 'long' })}` : 'Vote here';
+  return `${who ? `${who}, can` : 'Can'} you make ${party.title} on ${day}? ${by}: ${url}`;
 }

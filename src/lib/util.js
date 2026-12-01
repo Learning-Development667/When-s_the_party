@@ -92,6 +92,8 @@ export function friendlyError(err) {
     'auth/credential-already-in-use': 'That sign in is already used by another account.',
     'auth/provider-already-linked': 'That sign in is already linked.',
     'auth/unauthorized-domain': 'This web address isn\'t approved for sign in yet.',
+    'gt/apple-loading': 'Apple is just getting ready. Please tap again in a moment.',
+    'gt/apple-blocked': 'Apple sign in couldn\'t load. Check your connection (or any content blocker) and try again.',
     'permission-denied': 'You don\'t have permission to do that.',
     'unavailable': 'You seem to be offline. Try again when you\'re connected.',
     'resource-exhausted': 'The app is very busy right now. Please try again in a little while.',

@@ -46,4 +46,5 @@ export const QUEUED = {
   create: 'Created on this phone. It will finish setting up when your connection is back.',
   join: 'You\'ve joined on this phone. The group will open properly when you\'re back online.',
   invite: 'Saved on this phone. The invite will send when you\'re back online.',
+  done: 'Done on this phone. It will finish when you\'re back online.',
 };

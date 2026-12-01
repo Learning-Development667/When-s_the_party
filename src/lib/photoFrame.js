@@ -60,6 +60,9 @@ export function photoStyle(view, w, h, ratio) {
   return { width: pct(w / r.sw), height: pct(h / r.sh), left: pct(-r.sx / r.sw), top: pct(-r.sy / r.sh) };
 }
 
+/** The app's name as the phone lists it, under the icon and in Settings (shorter than the brand name). */
+export const PHONE_APP_NAME = 'Get Together';
+
 /**
  * What to say when the camera has been turned off for the app, with the route on this
  * kind of device. pf is platform() from lib/util.js.
@@ -67,8 +70,8 @@ export function photoStyle(view, w, h, ratio) {
 export function cameraBlockedHelp(pf) {
   const p = pf || {};
   const end = ' Or choose a photo instead.';
-  if (p.native && p.iOS) return `The camera is turned off for The Get Together. To turn it on, open your iPhone's Settings, scroll down to The Get Together and switch on Camera.${end}`;
-  if (p.native && p.android) return `The camera is turned off for The Get Together. To turn it on, open your phone's Settings, then Apps, The Get Together, Permissions, Camera, and choose Allow.${end}`;
+  if (p.native && p.iOS) return `The camera is turned off for The Get Together. To turn it on, open your iPhone's Settings, find ${PHONE_APP_NAME} (under Apps at the bottom on newer iPhones) and switch on Camera.${end}`;
+  if (p.native && p.android) return `The camera is turned off for The Get Together. To turn it on, open your phone's Settings, then Apps, ${PHONE_APP_NAME}, Permissions, Camera, and choose Allow only while using the app.${end}`;
   if (p.iOS && p.safari) return `Safari isn't allowed to use the camera here. To allow it, open your iPhone's Settings, then Safari (under Apps on newer iPhones), then Camera, and choose Ask or Allow.${end}`;
   if (p.iOS) return `Your browser isn't allowed to use the camera. To allow it, open your iPhone's Settings, find your browser and switch on Camera.${end}`;
   if (p.android) return `Chrome isn't allowed to use the camera here. Tap the icon to the left of the web address, then Permissions, and allow Camera.${end}`;

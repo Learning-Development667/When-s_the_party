@@ -661,6 +661,21 @@ describe('admins and the owner', () => {
     await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { theme: 'dark', notify: { partyNew: false }, overlays: { f1: false }, tourSeen: true, datesUpdatedAt: serverTimestamp(), homeCalId: 'cal1' }));
     await assertFails(updateDoc(doc(bob, 'users/bob'), { homeCalId: big }));
   });
+  it('one notification or calendar-layer switch can be saved on its own (beta round 3)', async () => {
+    const bob = as('bob');
+    await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { notify: { partyNew: true, voteClosing: true }, overlays: { f1: false, bankHolidays: true } }));
+    await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { 'notify.partyConfirmed': false }));
+    await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { 'overlays.bankHolidays': false }));
+    await assertSucceeds(updateDoc(doc(bob, 'users/bob'), { 'overlays.f1': true }));
+    // The other switches stay as they were.
+    const saved = (await getDoc(doc(bob, 'users/bob'))).data();
+    if (saved.notify.partyNew !== true || saved.notify.partyConfirmed !== false || saved.overlays.f1 !== true || saved.overlays.bankHolidays !== false) {
+      throw new Error(`switches not kept: ${JSON.stringify({ notify: saved.notify, overlays: saved.overlays })}`);
+    }
+    await assertFails(updateDoc(doc(bob, 'users/bob'), { 'notify.everything': true }));
+    await assertFails(updateDoc(doc(bob, 'users/bob'), { 'overlays.f1': 'yes' }));
+    await assertFails(updateDoc(doc(as('alice'), 'users/bob'), { 'notify.nudges': false }));
+  });
 });
 
 describe('parties and votes', () => {
@@ -740,6 +755,16 @@ describe('parties and votes', () => {
     await assertFails(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { ...move, votes: { bob: 'going', alice: 'going' } }));
     await assertFails(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { votes: { bob: 'going' } }));
     await assertSucceeds(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { ...move, votes: { bob: 'going' } }));
+  });
+  it('a confirm can never move the party: one from a phone that missed a move is refused (beta round 3)', async () => {
+    const confirmOn = (date) => ({ status: 'confirmed', confirmedBy: 'bob', confirmedAt: serverTimestamp(), date });
+    // Moved on another phone to 11 September, while this phone still showed 12 June.
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { date: '2027-09-11', votes: { bob: 'going' }, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), confirmOn('2027-06-12')));
+    // Confirming on the date it's really on works.
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), confirmOn('2027-09-11')));
+    // Once confirmed, moving it still works (it goes back to a vote), as before.
+    await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { date: '2027-09-18', votes: { bob: 'going' }, status: 'proposed', confirmedBy: null, confirmedAt: null, updatedAt: serverTimestamp() }));
   });
   it('a member who does not run a party cannot move it keeping the organiser', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {

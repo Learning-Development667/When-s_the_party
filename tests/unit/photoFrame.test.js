@@ -56,8 +56,9 @@ describe('framing a photo', () => {
 describe('camera turned off', () => {
   it('names the route for each kind of device, and offers the photo library', () => {
     const cases = [
-      [{ native: true, iOS: true }, /iPhone's Settings, scroll down to The Get Together/],
-      [{ native: true, android: true }, /Apps, The Get Together, Permissions, Camera/],
+      // The phone lists the app as "Get Together" (beta round 3).
+      [{ native: true, iOS: true }, /iPhone's Settings, find Get Together .*switch on Camera/],
+      [{ native: true, android: true }, /Apps, Get Together, Permissions, Camera, and choose Allow only while using the app/],
       [{ iOS: true, safari: true }, /Safari \(under Apps on newer iPhones\), then Camera/],
       [{ iOS: true }, /find your browser/],
       [{ android: true }, /left of the web address, then Permissions/],

@@ -165,3 +165,38 @@ export function londonEndOfDay(ymd) {
 export function phoneOffUkTime(ms = Date.now()) {
   return -new Date(ms).getTimezoneOffset() !== londonOffsetMinutes(ms);
 }
+
+/**
+ * relativeDay for a party, whose "today" is the UK date. Where the phone's own date would
+ * give a different word, it says so: "today in the UK" for a friend in New York on Friday
+ * evening when the party is on Saturday (beta round 3).
+ */
+export function ukRelativeDay(ymd, ukToday = ukTodayYmd(), phoneToday = todayYmd()) {
+  const word = relativeDay(ymd, ukToday);
+  if (ukToday === phoneToday || word === relativeDay(ymd, phoneToday)) return word;
+  return /^(today|tomorrow|yesterday)$/.test(word) ? `${word} in the UK` : word;
+}
+
+/**
+ * A UK time on a UK day, as the phone's own clock shows it: "9pm", or "10.59am Saturday" when
+ * it falls on another day there. For "(9pm your time)" next to a UK time.
+ */
+export function yourTime(ymd, hhmm) {
+  const at = londonMoment(ymd, hhmm);
+  const time = fmtTime(`${pad(at.getHours())}:${pad(at.getMinutes())}`);
+  const day = toYmd(at);
+  return day === ymd ? time : `${time} ${DAYS[at.getDay()]}`;
+}
+
+/**
+ * When voting closes or closed (23:59 UK time on the deadline day), in words. On UK time:
+ * "Friday 4 December (today)". Abroad the UK time and the phone's own come too:
+ * "Friday 4 December (today in the UK) at 11.59pm UK time, 6.59pm your time".
+ */
+export function deadlineWords(ymd, { ukToday = ukTodayYmd(), now = Date.now(), withDay = true } = {}) {
+  const day = fmtDay(ymd, { weekday: 'long', month: 'long' });
+  const rel = withDay ? ` (${ukRelativeDay(ymd, ukToday, toYmd(new Date(now)))})` : '';
+  const end = londonEndOfDay(ymd).getTime();
+  if (!phoneOffUkTime(end)) return `${day}${rel}`;
+  return `${day}${rel} at 11.59pm UK time, ${yourTime(ymd, '23:59')} your time`;
+}

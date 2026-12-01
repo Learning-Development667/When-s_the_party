@@ -18,7 +18,8 @@ import { DEFAULT_OVERLAYS } from '../store/profile.js';
 import { buildMarks } from '../lib/overlays.js';
 import { saveAvailabilityChanges } from '../store/calendarOps.js';
 import { applyDiff, availDiff, mergeDiffs, pendingFrom, restorePaths, staleChanges } from '../lib/availDiff.js';
-import { undoChanges } from '../lib/twoDevices.js';
+import { switchedWay, undoChanges } from '../lib/twoDevices.js';
+import { pendingDatesKey } from '../lib/unsent.js';
 import { addDays, fmtMonthKey, rollingMonths } from '../lib/dates.js';
 import { useToday } from '../lib/useToday.js';
 import { useStickyArea } from '../lib/useSticky.js';
@@ -34,7 +35,7 @@ import { brushesFor, DayCheckSheet, ImportSheet, RangeSheet, RepeatSheet, SAVE_T
 
 const EMPTY = { days: {}, repeat: {}, auto: {} };
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
-const pendingKey = (uid) => `gt.pendingDates.${uid}`;
+const pendingKey = pendingDatesKey;
 
 /** My master dates, live. undefined while loading. */
 function useMasterDates() {
@@ -189,7 +190,8 @@ function useMyDates(remote) {
     window.addEventListener('pagehide', flush);
     return () => { document.removeEventListener('visibilitychange', onHide); window.removeEventListener('pagehide', flush); flush(); };
   }, []);
-  return { draft, setDraft, state, flush, undo, undoTo, canUndo: history.length > 0 };
+  // latest() is what's on screen right now, for anything that acts after a question has been open (beta round 3).
+  return { draft, latest: current, setDraft, state, flush, undo, undoTo, canUndo: history.length > 0 };
 }
 
 export function MyDatesScreen() {
@@ -203,7 +205,7 @@ function MyDatesEditor({ remote }) {
   useStickyArea();
   const months = useMemo(() => rollingMonths(today, 12), [today]);
   const allDays = useMemo(() => months.flatMap((m) => m.days), [months]);
-  const { draft, setDraft, state, flush, undo, undoTo, canUndo } = useMyDates(remote);
+  const { draft, latest, setDraft, state, flush, undo, undoTo, canUndo } = useMyDates(remote);
   const way = markingMode(draft);
   // 'look' (the default) opens a day to see it and change it; the others paint days quickly.
   const [brush, setBrush] = useState('look');
@@ -250,6 +252,7 @@ function MyDatesEditor({ remote }) {
   // changes, everything marked stays (patterns named in words), and switching back puts it all back.
   const chooseWay = async (next) => {
     if (next === way) return;
+    // Only for the question's words: what's saved is worked out again once it's answered.
     const after = setMarkingMode(draft, next);
     const rotas = rotaLines(after);
     const rotaText = rotas.length ? ` Your repeating patterns keep the same days: ${rotas.join('; ')}.` : '';
@@ -276,8 +279,10 @@ function MyDatesEditor({ remote }) {
       });
       if (!ok) return;
     }
-    haptic(8);
-    setDraft(after);
+    // Built again from my dates as they are now, not as they were when the question opened:
+    // a day marked on my other device meanwhile stays marked (beta round 3).
+    const now = switchedWay(latest(), next);
+    if (now) { haptic(8); setDraft(now); }
     setBrush('look');
   };
   const [checkDay, setCheckDay] = useState(null);
@@ -371,7 +376,9 @@ function MyDatesEditor({ remote }) {
       <main id="main" class="page mydates-page">
         <section class="mydates-intro">
           <p class="small muted">{way === 'free'
-            ? 'Mark the days you can do. Blank days count as busy.'
+            // Only a month with a day marked Free counts its blank days as busy: before that, the
+            // month says "Not marked yet" (beta round 3: the intro used to say busy outright).
+            ? 'Mark the days you can do. In a month where you\'ve marked a day Free, blank days count as busy.'
             : 'Mark the days you can\'t do. Blank days count as free.'} Tap a day to see it and change it, or choose Busy, Free or Part day below to mark lots of days quickly.</p>
           {way === 'free' && (() => {
             const c = freeCoverage(draft);
@@ -400,7 +407,9 @@ function MyDatesEditor({ remote }) {
               {way === 'free' && <li><i class="sw my-unset" aria-hidden="true" />A dashed outline: not marked yet (your groups see that you haven't added dates for that month)</li>}
             </ul>
             <p class="small">Busy days have fine stripes, so they stand out without relying on colour.</p>
-            <p class="small" id="way-label" style={{ marginTop: '12px' }}>Prefer to mark the days you <em>can</em> do instead?</p>
+            <p class="small" id="way-label" style={{ marginTop: '12px' }}>{way === 'free'
+              ? <>Prefer to mark the days you <em>can't</em> do instead?</>
+              : <>Prefer to mark the days you <em>can</em> do instead?</>}</p>
             <div class="seg" role="group" aria-labelledby="way-label">
               <button aria-pressed={way === 'busy'} onClick={() => chooseWay('busy')}>I'll mark busy days</button>
               <button aria-pressed={way === 'free'} onClick={() => chooseWay('free')}>I'll mark free days</button>

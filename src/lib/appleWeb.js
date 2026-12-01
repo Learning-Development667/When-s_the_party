@@ -10,6 +10,8 @@
 // code) is done in advance by prepareAppleWeb(), and appleWebSignIn() opens
 // Apple's window at once.
 
+import { nameFromApple } from './appleAccount.js';
+
 const SCRIPT = 'https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_GB/appleid.auth.js';
 // The Services ID set up in Apple's developer site, and an address registered
 // with it (Apple insists on a registered one, even though nothing is sent there).
@@ -41,6 +43,8 @@ async function makeNonce() {
   return { raw, hashed };
 }
 
+const redirectUri = () => `${location.origin}/__/auth/handler`;
+
 /** Gets Apple's sign in ready, so a tap can open it straight away. Safe to call more than once. */
 export async function prepareAppleWeb() {
   failed = false;
@@ -49,7 +53,7 @@ export async function prepareAppleWeb() {
   window.AppleID.auth.init({
     clientId: CLIENT_ID,
     scope: 'name email',
-    redirectURI: `${location.origin}/__/auth/handler`,
+    redirectURI: redirectUri(),
     state: next.raw.slice(0, 16),
     nonce: next.hashed,
     usePopup: true,
@@ -64,13 +68,18 @@ export const appleWebFailed = () => failed && !window.AppleID;
 
 /**
  * Opens Apple's sign in. Call it straight from the tap, with nothing awaited first.
- * Resolves to { idToken, rawNonce }, or null if the person closed Apple's window.
+ * Resolves to { idToken, rawNonce, code, redirectUri, name }, or null if the person closed
+ * Apple's window. name is only there the very first time someone signs in with Apple;
+ * code is the one-off authorisation code used to revoke the sign in when an account is deleted.
  */
 export function appleWebSignIn() {
   const used = nonce;
   nonce = null;
   const result = window.AppleID.auth.signIn().then(
-    (res) => ({ idToken: res && res.authorization && res.authorization.id_token, rawNonce: used.raw }),
+    (res) => {
+      const a = (res && res.authorization) || {};
+      return { idToken: a.id_token, rawNonce: used.raw, code: a.code || null, redirectUri: redirectUri(), name: nameFromApple(res && res.user) };
+    },
     (err) => {
       const code = (err && err.error) || '';
       if (code === 'popup_closed_by_user' || code === 'user_cancelled_authorize') return null;
@@ -80,6 +89,7 @@ export function appleWebSignIn() {
     },
   );
   // Ready for another go straight after.
-  result.finally(() => { prepareAppleWeb().catch(() => {}); });
+  const again = () => { prepareAppleWeb().catch(() => {}); };
+  result.then(again, again);
   return result;
 }

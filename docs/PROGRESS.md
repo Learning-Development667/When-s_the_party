@@ -53,6 +53,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - All 84 open points from the reviews and the user group test are done (57 fixed in v1.12.60, 27 already done). See DECISIONS.md.
 - Beta round 1 (1 Dec): 22 problems confirmed, all fixed in v1.12.62 (one only partly: on the smallest iPhone, days are 42px, as 44px won't fit seven across).
 - Beta round 2 (1 Dec): 28 problems confirmed, all fixed in v1.12.65. One needs a real iPhone: declined calendar invitations are now left out on iPhone (Swift change, compiled only by the store build). Next: round 3.
+- Beta round 3 (1 Dec): 27 problems confirmed, all fixed in v1.12.67 (the Android camera needs a real phone check). Highlights: signing out offline now warns before unsent dates are lost; two devices can no longer undo each other's renames, switches or marking way; joining from a party link loads at once; friends abroad see the same best date; deleting an account now tells Apple. Next: rounds 4 and 5, then one combined fix.
 - New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
 ## Release rhythm (Mark, 29 Nov)
@@ -129,6 +130,21 @@ Claude builds next:
 - "TOGETHER" in the logo is now all pink everywhere (it could read "GET HER" before).
 
 ## Mark needs to do
+- Apple account deletion (Apple's rule that deleting an account must tell Apple). Check the Apple key in Firebase:
+  1. Open https://console.firebase.google.com/project/the-get-together-74db2/authentication/providers
+  2. Click **Apple**.
+  3. Check **Services ID** says uk.co.mark1apps.gettogether.web
+  4. Under **OAuth code flow configuration**, check **Apple team ID** is A392BQGV4Z and that **Key ID** and **Private key** are filled in (the key from https://developer.apple.com/account/resources/authkeys/list with "Sign in with Apple" ticked). Click **Save** if you changed anything.
+- Once the next TestFlight build is on your iPhone, test deleting an Apple account (use a spare Apple ID, not your main one):
+  1. In the app, tap **Continue with Apple** and set up a profile.
+  2. Open Settings, tap **Delete my account**, confirm with Apple, then tap **Delete my account for good**.
+  3. On the iPhone, open **Settings**, tap your name, then **Sign-In & Security**, then **Sign in with Apple**. "Get Together" should no longer be listed. If it is, tell me.
+- Google Play account deletion link and photos:
+  1. Open https://play.google.com/console and choose **The Get Together**.
+  2. Go to **Policy and programmes**, then **App content**, then **Data safety**. For the account deletion link use https://the-get-together-74db2.web.app/privacy#delete-account
+  3. In the same form, check **Photos** is declared as collected (profile and group photos), not shared, optional. Save.
+- Apple privacy labels: open https://appstoreconnect.apple.com/apps , choose The Get Together, then **App Privacy**, and check **Photos or Videos** and **Other User Content** (feedback) are listed as collected, linked to the user, not used for tracking.
+- On an Android phone, once the next Google Play test build is installed: open Settings, tap your name card at the top, then **Add a photo** (or **Change photo**). Android should ask to allow the camera; tap **While using the app** and check the camera picture appears.
 - On your iPhone, once v1.12.60 is in TestFlight: open a confirmed party and tap "Add to my calendar". It should open your phone's own add-event screen. Tell me if it doesn't.
 - On your iPhone, once v1.12.58 is in TestFlight: open My dates, tap Look, tap a day, and check "In your phone calendar" now shows your events (it used to say "Looking..." for ever). Then try Add, From my phone calendar.
 - Read testers' feedback here: https://console.firebase.google.com/project/the-get-together-74db2/firestore/databases/-default-/data/~2Ffeedback

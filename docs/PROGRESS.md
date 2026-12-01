@@ -55,7 +55,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
 ## Release rhythm (Mark, 29 Nov)
-- Store releases once a day at 17:37 UTC (daily-release.yml) when the version has changed; release now = run that workflow by hand. While Mark is fault finding (he says when), release after each batch of fixes. iPhone builds need Xcode 27.1+ (iPhone Duo).
+- Store releases once a day at 17:37 UTC (daily-release.yml) when the version has changed; release now = run that workflow by hand. While Mark is fault finding (he says when), release after each batch of fixes. 1 Dec: Mark says the app isn't a priority and is happy to wait for Apple, so no extra builds after each batch; the daily 17:37 release carries them (extra builds were filling Apple's beta review queue: "Submission limit has been reached" since 1.12.57). iPhone builds need Xcode 27.1+ (iPhone Duo).
 
 ## IDEA QUEUED (Mark, 29 Nov): optional calendars
 - F1 is optional now. Later: other optional calendars people can switch on, such as a football team's fixtures.

@@ -18,12 +18,15 @@ import { DEFAULT_OVERLAYS } from '../store/profile.js';
 import { buildMarks } from '../lib/overlays.js';
 import { saveAvailabilityChanges } from '../store/calendarOps.js';
 import { applyDiff, availDiff, mergeDiffs, pendingFrom, restorePaths, staleChanges } from '../lib/availDiff.js';
+import { undoChanges } from '../lib/twoDevices.js';
 import { addDays, fmtMonthKey, rollingMonths } from '../lib/dates.js';
 import { useToday } from '../lib/useToday.js';
 import { useStickyArea } from '../lib/useSticky.js';
 import {
-  applyBrush, importableDay, markSource, cleanAvailability, freeCoverage, markingMode, setMarkingMode, statusOn, STATUS_ABOUT, STATUS_LABEL,
+  applyBrush, markSource, cleanAvailability, freeCoverage, markingMode, rotaLines, setMarkingMode, statusOn, STATUS_ABOUT, STATUS_LABEL,
 } from '../lib/scoring.js';
+import { clearDays, nextRecord } from '../lib/reimport.js';
+import { saveImported } from '../store/importMemory.js';
 import { haptic, reducedMotion } from '../lib/util.js';
 import { isNative } from '../native.js';
 import { back } from '../router.js';
@@ -146,28 +149,39 @@ function useMyDates(remote) {
     const diff = availDiff(before, cleanAvailability(next, today));
     if (!Object.keys(diff).length) return;
     // Undo remembers which days and patterns this change touched, and how they were.
-    if (undoable) setHistory((h) => [...h.slice(-39), { before, paths: Object.keys(diff) }]);
+    // It also remembers what it wrote, so Undo can tell if my other device has changed it since.
+    if (undoable) setHistory((h) => [...h.slice(-39), { before, paths: Object.keys(diff), wrote: diff }]);
     change(diff);
   };
   const historyRef = useRef(history);
   historyRef.current = history;
-  // Undo only puts back what that change touched, so it never takes back my other phone's marks.
+  // Undo only puts back what that change touched, and only where it still holds what this
+  // phone wrote, so it never takes back my other phone's marks, even ones made since (beta round 2).
+  const putBack = (before, wrote) => {
+    const { diff, skipped } = undoChanges(before, wrote, current());
+    if (!Object.keys(diff).length) {
+      toast(skipped.length ? 'Changed on another device, so there\'s nothing to undo.' : 'Nothing to undo.');
+      return;
+    }
+    change(diff);
+    if (skipped.length) toast(`Undone, except ${skipped.length === 1 ? 'one change' : `${skipped.length} changes`} made since on another device.`);
+    haptic(8);
+  };
   const undo = () => {
     const h = historyRef.current;
     if (!h.length) return;
     const last = h[h.length - 1];
     setHistory((x) => x.slice(0, -1));
-    change(restorePaths(last.before, last.paths));
-    haptic(8);
+    putBack(last.before, last.wrote || restorePaths(current(), last.paths));
   };
   /** Undo one exact change (from its toast): puts things back as they were just before it. */
   const undoTo = (before) => {
     const h = historyRef.current;
     const i = h.findIndex((e) => e.before === before);
-    const paths = i >= 0 ? [...new Set(h.slice(i).flatMap((e) => e.paths))] : Object.keys(availDiff(before, current()));
+    // What this phone last wrote to each path from that change on (later changes win).
+    const wrote = i >= 0 ? mergeDiffs(...h.slice(i).map((e) => e.wrote || restorePaths(current(), e.paths))) : availDiff(before, current());
     if (i >= 0) setHistory((x) => x.slice(0, i));
-    change(restorePaths(before, paths));
-    haptic(8);
+    putBack(before, wrote);
   };
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flush(); };
@@ -232,30 +246,38 @@ function MyDatesEditor({ remote }) {
     if (document.startViewTransition && !reducedMotion() && next !== zoom) document.startViewTransition(apply); else apply();
   };
 
-  const countFree = () => Object.values(draft.days || {}).filter((v) => v === 'f').length
-    + Object.values(draft.repeat || {}).filter((v) => v === 'f').length
-    + Object.values(draft.cycle || {}).filter((c) => c.s === 'f').length;
+  // Switching asks first, every time, and says plainly what happens: what a blank day means
+  // changes, everything marked stays (patterns named in words), and switching back puts it all back.
   const chooseWay = async (next) => {
     if (next === way) return;
+    const after = setMarkingMode(draft, next);
+    const rotas = rotaLines(after);
+    const rotaText = rotas.length ? ` Your repeating patterns keep the same days: ${rotas.join('; ')}.` : '';
+    const listMonths = (keys) => {
+      const names = keys.map((k) => fmtMonthKey(k));
+      return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    };
     if (next === 'busy') {
-      const n = countFree();
-      if (n > 0) {
-        const ok = await confirmDialog({
-          title: 'Switch to marking busy days?', confirmLabel: 'Switch',
-          body: `Your ${n} free ${n === 1 ? 'mark' : 'marks'} will be cleared, and every day you leave blank will count as free. Your busy, maybe and half days stay. You can undo this.`,
-        });
-        if (!ok) return;
-      }
+      const ok = await confirmDialog({
+        title: 'Switch to marking busy days?', confirmLabel: 'Switch',
+        body: `You'll tap the days you can't do, and every day you leave blank will count as free.${rotaText} Your marks all stay, Free ones too, so switching back puts everything as it was. You can undo this.`,
+      });
+      if (!ok) return;
     } else {
+      const filled = freeCoverage(after);
+      const shown = new Set(allDays.map((d) => d.slice(0, 7)));
+      const already = filled === 'all' ? null : [...filled].filter((k) => shown.has(k)).sort();
+      const filledText = filled === 'all'
+        ? ' Your weekly Free pattern already fills in every month, so blank days will count as busy straight away.'
+        : already.length ? ` ${listMonths(already)} ${already.length === 1 ? 'is' : 'are'} already filled in, as you've marked a day Free there, so blank days there will count as busy straight away.` : '';
       const ok = await confirmDialog({
         title: 'Switch to marking free days?', confirmLabel: 'Switch',
-        body: `You'll tap the days you can do. In each month where you mark a free day, the days you leave blank count as busy. Months you haven't touched show your groups that you haven't added dates yet. Your busy, maybe and half days stay.${
-          Object.values(draft.cycle || {}).some((c) => c && c.s === 'b' && c.off > 0) ? ' A busy "some weeks" pattern turns round: free on its weeks off, so those days stay free.' : ''} You can undo this.`,
+        body: `You'll tap the days you can do. Only a day marked Free fills in its month: then the days you leave blank in that month count as busy. Until then your groups see that you haven't added dates for that month, even on days that counted as free before.${filledText}${rotaText} Your busy, maybe and part days stay as they are. Switching back puts everything as it was, and you can undo this.`,
       });
       if (!ok) return;
     }
     haptic(8);
-    setDraft(setMarkingMode(draft, next));
+    setDraft(after);
     setBrush('look');
   };
   const [checkDay, setCheckDay] = useState(null);
@@ -337,7 +359,7 @@ function MyDatesEditor({ remote }) {
           <div class="dock-row">
             <span class="dock-tools">
               <button class="tool" disabled={!canUndo} onClick={undo} aria-label="Undo"><Icon name="undo" size={19} /><span>Undo</span></button>
-              <button class="tool" onClick={() => setSheet('add')} aria-label="Add a repeating pattern, a date range or your calendar">
+              <button class="tool" onClick={() => setSheet('add')} aria-label="Add a repeating pattern, a date range or your phone calendar">
                 <Icon name="plus" size={19} /><span>Add</span>
               </button>
             </span>
@@ -360,8 +382,8 @@ function MyDatesEditor({ remote }) {
             return (
               <p class="notice small" role="status">
                 {done.length
-                  ? <>Your groups see the months you've filled in: <strong>{done.map((k) => fmtMonthKey(k)).join(', ')}</strong>. In other months they see you as "hasn't added dates yet" until you mark a free day there.</>
-                  : <>Mark a free day in a month and the rest of that month counts as busy. Until then your groups see you as "hasn't added dates yet".</>}
+                  ? <>Your groups see the months you've filled in: <strong>{done.map((k) => fmtMonthKey(k)).join(', ')}</strong>. In other months they see you as "hasn't added dates yet" until you mark a day Free there (Busy, Maybe and part days don't fill in a month).</>
+                  : <>Mark a day Free in a month and the rest of that month counts as busy. Until then your groups see you as "hasn't added dates yet" (Busy, Maybe and part days don't fill in a month: they only change their own day).</>}
               </p>
             );
           })()}
@@ -440,16 +462,22 @@ function MyDatesEditor({ remote }) {
       )}
       {sheet === 'import' && (
         <ImportSheet today={today} last={allDays[allDays.length - 1]} draft={draft}
-          onApply={(statuses) => {
+          onApply={({ add, clear, record }) => {
+            // add: days to mark (new, or imported before and changed); clear: imported days with
+            // nothing on now. The record of imported days is kept in step, so the next import can tidy up too.
             const before = draft;
-            let next = draft; let added = 0;
-            for (const [day, status] of Object.entries(statuses)) {
-              if (!importableDay(draft, day, status)) continue;
-              next = applyBrush(next, day, status); added += 1;
-            }
-            if (!added) { toast('Nothing new to add: those days were already marked.'); return; }
+            let next = clearDays(draft, clear);
+            for (const [day, status] of Object.entries(add)) next = applyBrush(next, day, status);
+            const n = Object.keys(add).length;
+            if (!n && !clear.length) { toast('Nothing new to add: those days were already marked.'); return; }
             setDraft(next);
-            toast(`${added} ${added === 1 ? 'day' : 'days'} marked from your calendar.`, { duration: 7000, action: { label: 'Undo', run: () => undoTo(before) } });
+            const kept = nextRecord(before, record, next, { added: add, cleared: clear, today });
+            saveImported(kept);
+            const said = [n && `${n} ${n === 1 ? 'day' : 'days'} marked`, clear.length && `${clear.length} ${clear.length === 1 ? 'day' : 'days'} cleared`].filter(Boolean).join(' and ');
+            toast(`${said} from your calendar.`, {
+              duration: 7000,
+              action: { label: 'Undo', run: () => { undoTo(before); saveImported(record.days || {}); } },
+            });
           }}
           onClose={() => setSheet(null)} />
       )}

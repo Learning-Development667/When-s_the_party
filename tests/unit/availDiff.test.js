@@ -58,7 +58,8 @@ describe('two phones, one account', () => {
     const withFree = clean(applyDiff(clean(free), { 'days.2026-12-16': 'f' }));
     expect(withFree.days['2026-12-16']).toBe('f');
     const back = clean(setMarkingMode(withFree, 'busy'));
-    expect(availDiff(withFree, back)).toEqual({ mode: null, 'days.2026-12-16': null });
+    // Beta round 2: the Free mark stays, so switching back puts it back as it was.
+    expect(availDiff(withFree, back)).toEqual({ mode: null });
   });
   it('later changes win when merged', () => {
     expect(mergeDiffs({ 'days.2026-12-12': 'b', 'repeat.1': 'm' }, { 'days.2026-12-12': null }, null))

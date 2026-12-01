@@ -44,7 +44,8 @@ describe('scoreDay', () => {
   it('counts members with no dates as free and flags them', () => {
     const s = scoreDay(members, { a: { days: { [SAT]: 'b' }, repeat: {} } }, SAT);
     expect(s.pct).toBe(80);
-    expect(s.level).toBe('good');
+    // Beta round 2: nobody has actually said they're free, so it isn't green (it was before a said Busy).
+    expect(s.level).toBe('ok');
     expect(s.busy.map((x) => x.uid)).toEqual(['a']);
     expect(s.free).toHaveLength(4);
     expect(s.free.every((x) => x.noDates)).toBe(true);
@@ -60,14 +61,17 @@ describe('scoreDay', () => {
   });
   it('3 of 4 free is green, and the soonest week wins a tie', () => {
     const four = ['a', 'b', 'c', 'd'].map((uid) => ({ uid }));
-    const av = { a: { days: {} }, b: { days: {} }, c: { days: {} }, d: { days: { '2027-01-29': 'b', '2027-03-27': 'b' } } };
+    // a, b and c have filled in up to April (beta round 2: green needs at least half to have said they're free).
+    const said = { days: { '2027-04-01': 'b' } };
+    const av = { a: said, b: said, c: said, d: { days: { '2027-01-29': 'b', '2027-03-27': 'b' } } };
     const fri = scoreDay(four, av, '2027-01-29');
     expect(fri.level).toBe('good');
     const byDay = { '2027-01-29': { ...fri, pass: true }, '2027-03-27': { ...scoreDay(four, av, '2027-03-27'), pass: true } };
     expect(topDates(byDay, { from: '2027-01-01' })[0].ymd).toBe('2027-01-29');
   });
   it('a maybe stops it being "everyone free"', () => {
-    const s = scoreDay(members, { a: { days: { [SAT]: 'm' }, repeat: {} } }, SAT);
+    const said = { days: { '2027-02-01': 'b' } };
+    const s = scoreDay(members, { a: { days: { [SAT]: 'm' }, repeat: {} }, b: said, c: said, d: said, e: said }, SAT);
     expect(s.pct).toBe(90);
     expect(s.everyoneFree).toBe(false);
     expect(s.level).toBe('good');
@@ -150,7 +154,9 @@ describe('cleaning', () => {
       days: { '2020-01-01': 'b', '2027-01-09': 'b', '2027-01-10': 'dentist', '2027-01-11': 'f', '2027-01-12': 'f', nope: 'b' },
       repeat: { 2: 'b', 9: 'b', 3: 'x' },
     }, '2026-11-28');
-    expect(av.days).toEqual({ '2027-01-09': 'b', '2027-01-12': 'f' });
+    // Beta round 2: a Free mark on a blank day is kept while marking busy days (it changes
+    // nothing there, but it's back in force if I switch to marking free days).
+    expect(av.days).toEqual({ '2027-01-09': 'b', '2027-01-11': 'f', '2027-01-12': 'f' });
     expect(av.repeat).toEqual({ 2: 'b' });
     expect(av.auto).toEqual({});
     expect(hasAnyDates(av)).toBe(true);
@@ -273,7 +279,7 @@ describe('marking free days instead of busy days', () => {
     av = applyBrush(av, FRI, 'b');
     expect(statusOn(av, FRI)).toBe('b');
   });
-  it('is kept by cleaning, and switching back to busy days drops free-only marks', () => {
+  it('is kept by cleaning, and switching back to busy days keeps free marks (they change nothing there)', () => {
     let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
     av = applyBrush(av, FRI, 'clear');
     av = setRepeat(av, 6, 'f');
@@ -281,9 +287,12 @@ describe('marking free days instead of busy days', () => {
     expect(cleanAvailability(av, today).days[FRI]).toBe('f');
     const back = setMarkingMode(av, 'busy');
     expect(back.mode).toBeUndefined();
-    expect(back.days[FRI]).toBeUndefined();
-    expect(back.repeat['6']).toBeUndefined();
+    // Beta round 2: kept, so switching to free days again puts them back as they were.
+    expect(back.days[FRI]).toBe('f');
+    expect(back.repeat['6']).toBe('f');
     expect(statusOn(back, SAT)).toBe('f');
+    expect(statusOn(back, SUN)).toBe('f');
+    expect(setMarkingMode(back, 'free')).toEqual(cleanAvailability(av, '1970-01-02'));
   });
   it('scores the group: someone who marked only Friday counts as busy on Saturday', () => {
     let av = setMarkingMode({ days: {}, repeat: {}, auto: {} }, 'free');
@@ -299,7 +308,8 @@ describe('marking free days instead of busy days', () => {
     expect(av.days[SAT]).toBe('f');
     av = applyBrush(av, FRI, 'clear', { toggle: true });
     expect(av.days[FRI]).toBeUndefined();
-    expect(cleanAvailability({ days: { [FRI]: 'f' }, repeat: {}, mode: 'busy' }, today)).toEqual({ days: {}, repeat: {}, auto: {} });
+    expect(cleanAvailability({ days: { [FRI]: 'f' }, repeat: {}, mode: 'busy' }, today)).toEqual({ days: { [FRI]: 'f' }, repeat: {}, auto: {} });
+    expect(cleanAvailability({ days: { [FRI]: 'f' }, repeat: { 5: 'f' }, mode: 'busy' }, today).days).toEqual({});
   });
 });
 
@@ -345,7 +355,10 @@ describe('repeating cycles (busy 3 weeks, free the 4th)', () => {
     let av = setMarkingMode(base, 'free');
     av = setCycle(av, 5, { s: 'f', on: 1, off: 1, from: '2026-12-04' });
     expect(['2026-12-04', '2026-12-11', '2026-12-18'].map((d) => statusOn(av, d))).toEqual(['f', 'b', 'f']);
-    expect(setMarkingMode(av, 'busy').cycle).toBeUndefined();
+    // Beta round 2: switching to busy days keeps it, with its off weeks still busy.
+    const busy = setMarkingMode(av, 'busy');
+    expect(busy.cycle['5']).toEqual({ s: 'f', on: 1, off: 1, from: '2026-12-04', o: 'b' });
+    expect(['2026-12-04', '2026-12-11', '2026-12-18'].map((d) => statusOn(busy, d))).toEqual(['f', 'b', 'f']);
   });
 });
 
@@ -458,7 +471,9 @@ describe('marking free days only covers the months marked', () => {
     expect(importableDay(av, '2026-12-05')).toBe(false);
     expect(importableDay(av, '2027-01-14')).toBe(true);
     expect(importableDay(av, '2027-01-14', 'b')).toBe(true);
-    expect(importableDay(av, '2027-01-14', 'e')).toBe(false); // would fill in January and make the rest busy
+    // Beta round 2: only a Free mark fills in a month, so a part day comes in as a mark of its own.
+    expect(importableDay(av, '2027-01-14', 'e')).toBe(true);
+    expect(importableDay(av, '2027-01-14', 'm')).toBe(true);
   });
   it('a weekly pattern covers every month', async () => {
     const { statusOn } = await import('../../src/lib/scoring.js');
@@ -493,8 +508,10 @@ describe('real groups', () => {
   });
   it('a green day beats an amber one with the same percentage, and days most can\'t do are never listed', () => {
     const all = (except) => ({ days: Object.fromEntries(rollingMonths('2026-11-30', 13).flatMap((m) => m.days).filter((d) => !except[d]).map((d) => [d, 'b']).concat(Object.entries(except).filter(([, v]) => v !== 'f')) ) });
+    // Beta round 2: a and b have filled in to February. (They only had December before, so
+    // Sat 30 January was 1 sure free of 4 with 2 not answered, which is no longer green.)
     const { top } = run(ppl('a', 'b', 'c', 'd'), {
-      a: { days: { '2026-12-01': 'b' } }, b: { days: { '2026-12-01': 'b' } },
+      a: { days: { '2026-12-01': 'b', '2027-02-01': 'b' } }, b: { days: { '2026-12-01': 'b', '2027-02-01': 'b' } },
       c: all({ '2027-01-16': 'm', '2027-01-30': 'f' }), d: all({ '2027-01-16': 'm' }),
     });
     expect(top[0].ymd).toBe('2027-01-30'); // 3 of 4 free, green
@@ -719,7 +736,9 @@ describe('beta round 1: one honest count everywhere', () => {
     const t = scoreDay(ppl('ava', 'ben', 'cat'), { ben: { days: { [day]: 'b' } }, cat: { days: { '2026-12-05': 'b' } } }, day);
     expect(peopleLine(t)).toBe('1 of 3 free, 1 busy, 1 hasn\'t added dates');
     expect(countLabel(t)).toBe('1/3 +1?');
-    expect(dayLabel(t)).toBe('Nearly everyone free so far');
+    // Beta round 2: only 1 of 3 has said they're free, so it's amber, not "Nearly everyone free so far".
+    expect(t.level).toBe('ok');
+    expect(dayLabel(t)).toBe('Some can\'t make it');
   });
   it('a group of one', () => {
     expect(shortLine(scoreDay(ppl('me'), {}, day))).toBe('no dates');
@@ -843,13 +862,15 @@ describe('beta round 1: switching to marking free days with a busy rota', () => 
     const before = mondays.map((d) => statusOn(av, d));
     expect(before).toEqual(['b', 'b', 'b', 'f', 'b', 'b', 'f', 'b']);
     av = setMarkingMode(av, 'free');
-    expect(av.cycle['1']).toEqual({ s: 'f', on: 1, off: 3, from: '2026-12-21' });
+    // Beta round 2: it stays a busy rota and its weeks off are written down as free (o).
+    expect(av.cycle['1']).toEqual({ s: 'b', on: 3, off: 1, from: '2026-11-30', o: 'f' });
     expect(mondays.map((d) => statusOn(av, d))).toEqual(before);
-    // A rota that has already ended its busy weeks goes; a plain busy every week stays as it was.
-    let ended = setCycle({ days: {}, repeat: {}, auto: {} }, 2, { s: 'b', on: 3, off: 1, from: '2026-12-01', until: '2026-12-15' });
+    // A rota with an end date keeps it; a plain busy every week stays as it was.
+    let ended = setCycle({ days: {}, repeat: {}, auto: {} }, 2, { s: 'b', on: 3, off: 1, from: '2026-12-01', until: '2026-12-29' });
     ended = setRepeat(ended, 3, 'b');
     ended = setMarkingMode(ended, 'free');
-    expect(ended.cycle).toBeUndefined();
+    expect(ended.cycle['2']).toEqual({ s: 'b', on: 3, off: 1, from: '2026-12-01', until: '2026-12-29', o: 'f' });
+    expect(statusOn(ended, '2026-12-22')).toBe('f');
     expect(ended.repeat['3']).toBe('b');
   });
 });

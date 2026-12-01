@@ -6,6 +6,7 @@ import { InstallHelp } from '../ui/install.jsx';
 import { tourReplay } from '../ui/tour.jsx';
 import { user, userTick, profile, myPhoto, signOut, linkProvider, resetPassword, providerName } from '../store/session.js';
 import { applyTheme, currentTheme, updateSettings, DEFAULT_NOTIFY, DEFAULT_OVERLAYS } from '../store/profile.js';
+import { themeShown } from '../lib/twoDevices.js';
 import { pushState, pushOnElsewhere, refreshPushState, enablePush, disablePush } from '../store/push.js';
 import { deletionPlan, deleteAccount, needsFreshSignIn, signInMethods, confirmWithPassword, confirmWithProvider } from '../store/account.js';
 import { LayerSwitches } from './DatesTab.jsx';
@@ -147,13 +148,13 @@ function DeleteAccount({ onClose }) {
         {!plan && !error && <div class="center"><Spinner /></div>}
         {plan && blocked.length > 0 && (
           <>
-            <p class="notice bad" role="alert"><strong>One thing first.</strong> You're the only admin of {blocked.length === 1 ? 'this calendar' : 'these calendars'}. Make someone else an admin, or delete the calendar, then come back.</p>
+            <p class="notice bad" role="alert"><strong>One thing first.</strong> You're the only admin of {blocked.length === 1 ? 'this group' : 'these groups'}. Make someone else an admin, or delete {blocked.length === 1 ? 'it' : 'them'}, then come back.</p>
             <ul class="list">
               {blocked.map((b) => (
                 <li key={b.calId}><a class="list-item" href={`/c/${b.calId}`} onClick={onClose}><Icon name="calendar" /><span class="grow label">{b.name}</span><Icon name="chevR" class="chev" /></a></li>
               ))}
             </ul>
-            <p class="small muted">To make someone an admin: open the calendar, tap People, tap their name, then "Make admin".</p>
+            <p class="small muted">To make someone an admin: open the group, tap People, tap their name, then "Make admin".</p>
           </>
         )}
         {plan && blocked.length === 0 && (
@@ -161,9 +162,9 @@ function DeleteAccount({ onClose }) {
             <p>This permanently deletes your account and <strong>can't be undone</strong>.</p>
             <ul class="prose-list">
               <li>Your profile, photo, birthday and all your dates are deleted.</li>
-              <li>You leave every calendar, and your votes are removed.</li>
+              <li>You leave every group, and your votes are removed.</li>
               <li>Parties you suggested stay with the group, with your name taken off.</li>
-              {solo.length > 0 && <li>{solo.length === 1 ? `"${solo[0].name}" has` : `${solo.length} calendars have`} nobody else in, so {solo.length === 1 ? 'it' : 'they'} will be deleted too.</li>}
+              {solo.length > 0 && <li>{solo.length === 1 ? `"${solo[0].name}" has` : `${solo.length} groups have`} nobody else in, so {solo.length === 1 ? 'it' : 'they'} will be deleted too.</li>}
               {handover.map((h) => <li key={h.calId}>"{h.name}" will be handed over to {h.newOwnerName}.</li>)}
             </ul>
             {!fresh && (
@@ -197,12 +198,12 @@ export function Settings() {
   const u = user.value;
   const [sheet, setSheet] = useState(null);
   const profileDirty = useRef(false); // unsaved changes in the profile sheet
-  const [theme, setTheme] = useState(currentTheme());
+  // The choice saved on the account, so a change on my other device shows here too (beta round 2).
+  const theme = themeShown(p.theme, currentTheme());
   const overlays = { ...DEFAULT_OVERLAYS, ...(p.overlays || {}) };
   const pf = platform();
 
   const chooseTheme = (t) => {
-    setTheme(t);
     applyTheme(t);
     updateSettings({ theme: t }).catch(() => {});
   };
@@ -231,7 +232,7 @@ export function Settings() {
         <section class="settings-group" aria-labelledby="set-layers">
           <h2 id="set-layers">Calendar layers</h2>
           <LayerSwitches toggles={overlays} />
-          <p class="tiny muted" style={{ margin: '8px 4px 0' }}>Small markers on your calendars. Only you see your choices.</p>
+          <p class="tiny muted" style={{ margin: '8px 4px 0' }}>Small markers on the calendar, in My dates and in every group. Only you see your choices.</p>
         </section>
 
         <section class="settings-group" aria-labelledby="set-look">

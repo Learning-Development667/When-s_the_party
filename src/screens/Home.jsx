@@ -7,7 +7,7 @@ import { createCalendar, ownedSlots, MAX_OWNED } from '../store/calendarOps.js';
 import { joinPathFromInput } from '../lib/links.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate } from '../router.js';
-import { countdownParts, fmtDay, fmtTime, londonEndOfDay, londonMoment, phoneOffUkTime, relativeDay } from '../lib/dates.js';
+import { countdownParts, fmtDay, fmtTime, phoneOffUkTime, relativeDay, ukTodayYmd } from '../lib/dates.js';
 import { haptic, plural } from '../lib/util.js';
 import { FeedbackButton, FeedbackSheet } from '../ui/feedback.jsx';
 import { AppFooter } from '../ui/footer.jsx';
@@ -15,28 +15,10 @@ import { myInvites, acceptInvite, declineInvite } from '../store/directInvites.j
 import { collection, doc, getCountFromServer, onSnapshot } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { hasAnyDates } from '../lib/scoring.js';
-import { needsMyVote, openForVotes } from '../lib/parties.js';
-import { useToday } from '../lib/useToday.js';
+import { needsMyVote, nextPartyFor, openForVotes } from '../lib/parties.js';
+import { useUkToday } from '../lib/useToday.js';
 import { isMine, orderGroups, startSteps } from '../lib/homeGroups.js';
 import { QUEUED, savedText } from '../lib/settle.js';
-
-/** The next confirmed party across all my calendars. */
-function nextParty(all) {
-  const now = Date.now();
-  let best = null;
-  for (const cal of Object.values(all)) {
-    if (cal.status !== 'ok') continue;
-    for (const p of cal.parties || []) {
-      if (p.status !== 'confirmed') continue;
-      // A party counts until the end of its (UK) day, so "It's party time!" shows once it starts.
-      // Parties are UK events: everyone counts down to the same moment, wherever their phone is.
-      const when = londonEndOfDay(p.date).getTime();
-      if (when < now) continue;
-      if (!best || when < best.when) best = { when, party: p, cal, start: londonMoment(p.date, p.time || '00:00').getTime() };
-    }
-  }
-  return best;
-}
 
 function Countdown({ next }) {
   const [, tick] = useState(0);
@@ -46,7 +28,7 @@ function Countdown({ next }) {
   const { party, cal, start } = next;
   const c = countdownParts(start);
   return (
-    <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={`Next party: ${party.title}, ${relativeDay(party.date)}`}>
+    <a class="countdown" href={`/c/${cal.id}/party/${party.id}`} aria-label={`Next party: ${party.title}, ${relativeDay(party.date, ukTodayYmd())}`}>
       <span class="kicker">Next party · {cal.data.name}</span>
       <h2>{party.title}</h2>
       <span>{fmtDay(party.date, { weekday: 'long', month: 'long' })}{party.time ? ` at ${fmtTime(party.time)}${phoneOffUkTime(start) ? ' UK time' : ''}` : ''}</span>
@@ -104,7 +86,7 @@ function AddCalendar({ onClose }) {
       const { id, saved } = await createCalendar(name);
       haptic([10, 40, 20]);
       // On a weak signal it's made on this phone and finishes by itself once the signal is back.
-      toast(savedText(saved, 'Calendar created. Now invite your people.', QUEUED.create), { duration: saved === 'queued' ? 6000 : 3800 });
+      toast(savedText(saved, 'Group created. Now invite your people.', QUEUED.create), { duration: saved === 'queued' ? 6000 : 3800 });
       navigate(`/c/${id}`);
     });
   };
@@ -274,7 +256,8 @@ function WhatsNext({ homeCal, list, today, counts, countsReady }) {
 export function Home() {
   const p = profile.value || {};
   const me = user.value.uid;
-  const today = useToday();
+  // Everything Home shows about parties goes by the UK date (parties are UK events).
+  const today = useUkToday();
   // ?join=1 (from a party link for a group you're not in yet) opens "Join a group" straight away.
   const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('join') ? 'join' : null));
   useEffect(() => {
@@ -291,6 +274,8 @@ export function Home() {
   // then any of mine that are still just me (so a friend who joined sees that group first).
   const groups = orderGroups(list, { me, homeCalId: p.homeCalId, counts });
   const makingMine = !p.homeCalId && mine.length === 0;
+  // No groups at all: the empty card offers Start a group, so the row under it only offers Join.
+  const noGroups = !makingMine && groups.length === 0;
   const first = (p.displayName || '').split(' ')[0];
 
   return (
@@ -315,12 +300,13 @@ export function Home() {
           <span class="md-text"><strong>My dates</strong><span>Mark when you can and can't. Every group you're in uses it.</span></span>
           <Icon name="chevR" size={20} />
         </a>
-        <Countdown next={nextParty(all)} />
+        {/* The next confirmed party I haven't said I can't make (src/lib/parties.js). */}
+        <Countdown next={nextPartyFor(Object.values(all), me)} />
 
         <h2 class="section-title">My groups {list.length > 1 && <span class="count">{list.length}</span>}</h2>
         {makingMine && <div class="skel" style={{ height: '132px', borderRadius: '22px' }} role="status" aria-label="Setting up your group" />}
         {groups.length > 0 && <div class="cal-list">{groups.map((cal) => <CalCard key={cal.id} cal={cal} today={today} />)}</div>}
-        {!makingMine && groups.length === 0 && (
+        {noGroups && (
           <div class="card">
             <Empty icon="calendar" title="No groups yet"
               action={<button class="btn primary" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a group</button>}>
@@ -329,7 +315,7 @@ export function Home() {
           </div>
         )}
         <div class="row" style={{ gap: '10px', marginTop: '12px' }}>
-          <button class="btn outline grow" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a group</button>
+          {!noGroups && <button class="btn outline grow" onClick={() => setSheet('add')}><Icon name="plus" size={18} /> Start a group</button>}
           <button class="btn outline grow" onClick={() => setSheet('join')}><Icon name="link" size={18} /> Join a group</button>
         </div>
         <FeedbackButton onClick={() => setSheet('feedback')} />
@@ -358,7 +344,9 @@ function Invitations() {
     <section class="invitations" aria-label="Invitations">
       {list.map((inv) => (
         <div key={inv.id} class="invitation" role="group" aria-label={`Invite from ${inv.fromName} to ${inv.calName}`}>
-          <p>{inv.fromName} invited you to join<strong>{inv.calName}</strong></p>
+          {/* The group's real name and who started it, from its own invite (what Join joins). */}
+          <p>{inv.fromName} invited you to join<strong>{inv.calName}</strong>
+            {inv.ownerName && <span class="invitation-owner">Started by {inv.ownerName}</span>}</p>
           <div class="row">
             <button class="btn join grow" disabled={busy} onClick={() => join(inv)}><Icon name="party" size={18} /> Join</button>
             <button class="btn no" disabled={busy} onClick={() => no(inv)}>No thanks</button>

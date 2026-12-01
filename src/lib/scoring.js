@@ -8,10 +8,12 @@ import { dowOf, addDays, todayYmd, daysBetween, isValidYmd } from './dates.js';
  *   days    what I marked myself, date by date
  *   auto    days I'm at a confirmed party in any of my calendars (kept in step by the app)
  *   repeat  my weekly pattern, either every week (repeat) or in a cycle (cycle):
- *           cycle[dow] = { s, on, off, from, until? } means "s for `on` weeks, then blank for
+ *           cycle[dow] = { s, on, off, from, until?, o? } means "s for `on` weeks, then blank for
  *           `off` weeks, starting on the date `from` (a date on that weekday), and repeat",
  *           up to and including the date `until` when there is one. off = 0 is every week
- *           (used for an every-week pattern with an end date).
+ *           (used for an every-week pattern with an end date). `o`, when there is one, is what
+ *           the off weeks are instead of blank: switching between marking busy and free days
+ *           sets it, so the off weeks keep meaning what they meant (see setMarkingMode).
  * and then a default for days with no answer at all:
  *   mode    absent: I mark the days I'm busy, so a blank day is free.
  *           'free': I mark the days I'm free, so a blank day is busy
@@ -44,25 +46,31 @@ export function cleanAvailability(av, today = todayYmd()) {
   for (const [k, v] of Object.entries(src.days || {})) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && k >= keepFrom && (v === 'b' || v === 'm' || v === 'e' || v === 'a' || v === 'f')) days[k] = v;
   }
+  // Free patterns are kept in either way of marking: while marking busy days they change
+  // nothing, but they're there again if I switch back (setMarkingMode).
   for (const [k, v] of Object.entries(src.repeat || {})) {
-    if (/^[0-6]$/.test(k) && (STATUSES.includes(v) || (free && v === 'f'))) repeat[k] = v;
+    if (/^[0-6]$/.test(k) && (STATUSES.includes(v) || v === 'f')) repeat[k] = v;
   }
   const cycle = {};
   for (const [k, c] of Object.entries(src.cycle || {})) {
     if (!/^[0-6]$/.test(k) || !c || typeof c !== 'object') continue;
-    const okStatus = STATUSES.includes(c.s) || (free && c.s === 'f');
+    const okStatus = STATUSES.includes(c.s) || c.s === 'f';
     const n = (v, min = 1) => Number.isInteger(v) && v >= min && v <= 12;
     if (okStatus && n(c.on) && n(c.off, 0) && isValidYmd(c.from) && dowOf(c.from) === Number(k)) {
       const until = isValidYmd(c.until) && c.until >= c.from ? c.until : null;
       if (until && until < keepFrom) { delete repeat[k]; continue; } // it has ended: nothing left to keep
       cycle[k] = { s: c.s, on: c.on, off: c.off, from: c.from };
       if (until) cycle[k].until = until;
+      if (c.off > 0 && (STATUSES.includes(c.o) || c.o === 'f')) cycle[k].o = c.o;
       delete repeat[k]; // a weekday is either every week or in a cycle
     }
   }
-  // A "free" mark is only kept where the day would otherwise be something else.
+  // A "free" mark is only kept where the day would otherwise be something else. While marking
+  // busy days, Free marks on blank days are kept too: they're the free days I marked when I
+  // marked free days, so switching back puts them (and the months they fill in) back as they were.
+  // (Tapping a blank day Free while marking busy days never makes one: see applyBrush.)
   for (const [k, v] of Object.entries(days)) {
-    if (v === 'f' && (auto[k] || weeklyOn({ repeat, cycle }, k) || (free ? 'b' : 'f')) === 'f') delete days[k];
+    if (v === 'f' && (auto[k] || weeklyOn({ repeat, cycle }, k) || (free ? 'b' : null)) === 'f') delete days[k];
   }
   const out = { days, repeat, auto };
   if (Object.keys(cycle).length) out.cycle = cycle;
@@ -91,7 +99,11 @@ export function cycleOnFor(c, ymd) {
 export function weeklyOn(av, ymd) {
   const dow = String(dowOf(ymd));
   const c = av.cycle && av.cycle[dow];
-  if (c) return cycleOnFor(c, ymd) ? c.s : null;
+  if (c) {
+    if (cycleOnFor(c, ymd)) return c.s;
+    // An off week inside the pattern's dates, when the pattern says what its off weeks are.
+    return c.o && ymd >= c.from && !(c.until && ymd > c.until) ? c.o : null;
+  }
   return (av.repeat && av.repeat[dow]) || null;
 }
 
@@ -128,7 +140,7 @@ export function statusOn(av, ymd, { own = false } = {}) {
 }
 
 /** Does a party day ('b' Going, 'm' Might go) beat what I marked by hand? */
-function partyBeats(party, mark, free) {
+export function partyBeats(party, mark, free) {
   if (party === 'b') return mark === 'm' || mark === 'e' || mark === 'a' || (mark === 'f' && free);
   if (party === 'm') return mark === 'e' || mark === 'a' || (mark === 'f' && free);
   return false;
@@ -137,19 +149,24 @@ function partyBeats(party, mark, free) {
 const covers = new WeakMap();
 /**
  * In "mark free days", the months I've filled in: a Set of 'YYYY-MM', or 'all' when a
- * weekly pattern of free (or part free) days covers every month. Busy marks don't count:
- * blank already means busy, and they are often left over from marking busy days.
+ * weekly Free pattern covers every month. Only Free fills in a month: a Free mark, or a Free
+ * pattern made while marking free days (from its start to its end date, or every month if it
+ * has none). Busy, Maybe and part days don't: they say what one day is, not that I've gone
+ * through the month, and they are often left over from marking busy days. Nor does a pattern
+ * the switch carried over from marking busy days (its off weeks free, `o` 'f'): it keeps its
+ * own days as they were, nothing more.
  */
+export const fillsMonths = (c) => !!c && c.s === 'f' && (!c.o || c.o === 'b');
 export function freeCoverage(av) {
   if (!av) return new Set();
   if (covers.has(av)) return covers.get(av);
   let out;
-  const freeCycles = Object.values(av.cycle || {}).filter((c) => c && c.s !== 'b');
-  const pattern = Object.values(av.repeat || {}).some((v) => v !== 'b') || freeCycles.some((c) => !c.until);
+  const freeCycles = Object.values(av.cycle || {}).filter(fillsMonths);
+  const pattern = Object.values(av.repeat || {}).some((v) => v === 'f') || freeCycles.some((c) => !c.until);
   if (pattern) out = 'all';
   else {
     out = new Set();
-    for (const [k, v] of Object.entries(av.days || {})) if (v !== 'b') out.add(k.slice(0, 7));
+    for (const [k, v] of Object.entries(av.days || {})) if (v === 'f') out.add(k.slice(0, 7));
     // A free pattern with an end date covers the months from its start to its end.
     for (const c of freeCycles) {
       let [y, m] = c.from.slice(0, 7).split('-').map(Number);
@@ -209,40 +226,54 @@ export function answeredOn(av, ymd) {
 export const markingMode = (av) => (freeMode(av) ? 'free' : 'busy');
 
 /**
- * A busy "some weeks" rota the other way round: busy 3 weeks then free 1 becomes free 1 week
- * then busy 3, starting after the first busy weeks, so the same days are free. null when it
- * has no free weeks left before its end date.
+ * Switches between marking busy days and marking free days, keeping every mark and pattern,
+ * so switching back puts everything exactly as it was:
+ *   - day marks and weekly patterns all stay, Free ones included (while marking busy days
+ *     they change nothing, but they're back in force if I switch back);
+ *   - a "some weeks" pattern keeps what its off weeks meant: they were blank, and blank means
+ *     the opposite in the other way of marking, so they're written down (`o`): a busy 3 weeks
+ *     in 4 rota stays busy 3 weeks, then free 1 week. Switching back, a free `o` (or a Free
+ *     pattern's busy one) is just blank again, so it goes. Patterns carried over from marking
+ *     busy days never fill in months (freeCoverage).
+ * What does change is what a blank day means, which the switch dialog says.
  */
-export function flipBusyRota(c) {
-  if (!c || !(c.off > 0)) return null;
-  const from = addDays(c.from, c.on * 7);
-  if (c.until && from > c.until) return null;
-  const out = { s: 'f', on: c.off, off: c.on, from };
-  if (c.until) out.until = c.until;
-  return out;
+export function setMarkingMode(av, mode) {
+  const free = mode === 'free';
+  const oldBlank = modeDefault(av);
+  const newBlank = free ? 'b' : 'f';
+  const next = { days: { ...(av.days || {}) }, repeat: { ...(av.repeat || {}) }, auto: av.auto || {}, cycle: {} };
+  for (const [k, c] of Object.entries(av.cycle || {})) {
+    if (!c) continue;
+    const out = { ...c };
+    delete out.o;
+    const o = c.o || (oldBlank === newBlank ? null : oldBlank);
+    // Written down only where blank wouldn't say the same: free off weeks while marking busy
+    // days are just blank, and so are busy off weeks of a Free pattern (it fills in its months).
+    const plain = free ? o === 'b' && c.s === 'f' : o === 'f';
+    if (c.off > 0 && o && !plain) out.o = o;
+    next.cycle[k] = out;
+  }
+  if (free) next.mode = 'free';
+  return cleanAvailability(next, '1970-01-02');
 }
 
 /**
- * Switches between marking busy days and marking free days. Marks I've made stay,
- * and any that no longer change anything are tidied away.
+ * The repeating "some weeks" patterns, in words, for the switch dialog, with weekdays that
+ * share a pattern together: ["Weekdays: busy 3 weeks, then free 1 week", "Saturdays: ..."].
+ * Off weeks are blank unless the pattern says.
  */
-export function setMarkingMode(av, mode) {
-  const next = { days: { ...(av.days || {}) }, repeat: { ...(av.repeat || {}) }, auto: av.auto || {}, cycle: { ...(av.cycle || {}) } };
-  if (mode === 'free') {
-    next.mode = 'free';
-    // A busy "some weeks" rota (busy 3 weeks, free the 4th) says when I'm free, so it becomes a
-    // free one for its weeks off, starting after the first busy weeks. Kept as busy, its free
-    // week would quietly turn busy, as blank now means busy.
-    for (const [k, c] of Object.entries(next.cycle)) {
-      if (!c || c.s !== 'b' || !(c.off > 0)) continue;
-      const flipped = flipBusyRota(c);
-      if (flipped) next.cycle[k] = flipped; else delete next.cycle[k];
-    }
-  } else {
-    for (const [k, v] of Object.entries(next.repeat)) if (v === 'f') delete next.repeat[k];
-    for (const [k, c] of Object.entries(next.cycle)) if (c.s === 'f') delete next.cycle[k];
+const lowName = (st) => (st === 'a' || st === 'e' ? STATUS_LABEL[st] : STATUS_LABEL[st].toLowerCase());
+export function rotaLines(av) {
+  const blank = modeDefault(av);
+  const weeks = (n) => `${n} ${n === 1 ? 'week' : 'weeks'}`;
+  const groups = new Map();
+  for (const d of [1, 2, 3, 4, 5, 6, 0]) {
+    const c = av && av.cycle && av.cycle[String(d)];
+    if (!c || !(c.off > 0)) continue;
+    const words = `${lowName(c.s)} ${weeks(c.on)}, then ${lowName(c.o || blank)} ${weeks(c.off)}`;
+    groups.set(words, [...(groups.get(words) || []), d]);
   }
-  return cleanAvailability(next, '1970-01-02');
+  return [...groups].map(([words, days]) => `${daysFilterName(days)}: ${words}`);
 }
 
 /**
@@ -250,15 +281,22 @@ export function setMarkingMode(av, mode) {
  * party, not busy because of it), Might go is maybe, and Can't is busy, whatever else is marked.
  * Their "busy at a party" mark only matters to their other groups. Kept in a layer of its own
  * (vote), which is never saved, so it never changes which months someone has filled in.
+ * Parties still being voted on count too (Going and Might go only), so a party sent back to a
+ * vote never shows someone as Going and busy at once (beta round 2).
  */
 const VOTE_STATUS = { going: 'f', maybe: 'm', cant: 'b' };
 export function withOwnParties(availability, parties) {
-  const confirmed = (parties || []).filter((p) => p.status === 'confirmed' && p.votes && p.date);
-  if (!confirmed.length) return availability;
+  const own = (parties || []).filter((p) => (p.status === 'confirmed' || p.status === 'proposed') && p.votes && p.date);
+  if (!own.length) return availability;
   const out = { ...availability };
-  for (const p of confirmed) {
+  // Confirmed parties last, so on a day with both their reply is the one that counts.
+  for (const p of [...own].sort((a, b) => (a.status === 'confirmed') - (b.status === 'confirmed'))) {
     for (const [uid, v] of Object.entries(p.votes)) {
       if (!VOTE_STATUS[v]) continue;
+      // A party still being voted on: Going and Might go say when someone can come (so a busy
+      // day left over from it being confirmed before can't show next to "Going"). Can't is
+      // only about this party, so their own marks stand.
+      if (p.status === 'proposed' && v === 'cant') continue;
       const av = out[uid] || { days: {} };
       out[uid] = { ...av, vote: { ...(av.vote || {}), [p.date]: VOTE_STATUS[v] } };
     }
@@ -298,9 +336,9 @@ export function isAutoDay(av, ymd) {
  */
 export function importableDay(av, ymd, status) {
   if (av && av.days && av.days[ymd]) return false;
-  // A month not filled in: nothing said yet, so busy days come in. Not maybe or half
-  // days, as those would count as filling in the month and turn its blank days busy.
-  if (markSource(av, ymd) === 'unset') return !status || status === 'b';
+  // A month not filled in: nothing said yet, so anything comes in. Only a Free mark fills
+  // in a month, so busy, maybe and half days stay marks of their own (see freeCoverage).
+  if (markSource(av, ymd) === 'unset') return true;
   return statusOn(av, ymd, { own: true }) === 'f';
 }
 
@@ -340,7 +378,7 @@ export function setRepeat(av, dow, status) {
 }
 
 /**
- * Sets a cycle on a weekday: { s, on, off, from, until? }, for example Evening only for 3 weeks,
+ * Sets a cycle on a weekday: { s, on, off, from, until?, o? }, for example Evening only for 3 weeks,
  * then blank for 1 week, starting Tuesday 1 December, until 31 March. null removes it.
  * off = 0 is every week (an every-week pattern with an end date). until null or absent: no end.
  */
@@ -349,9 +387,15 @@ export function setCycle(av, dow, c) {
   const cycle = { ...(av.cycle || {}) };
   delete repeat[String(dow)];
   const blank = modeDefault(av);
-  if (c && c.s && c.s !== blank) {
+  // A pattern of blank days does nothing, unless its off weeks say something else (o).
+  if (c && c.s && (c.s !== blank || (c.off > 0 && c.o && c.o !== blank))) {
     cycle[String(dow)] = { s: c.s, on: c.on, off: c.off, from: c.from };
     if (c.until && isValidYmd(c.until) && c.until >= c.from) cycle[String(dow)].until = c.until;
+    // What the off weeks are, when the pattern says (kept as I change its other parts). Marking
+    // free days, a Maybe or part day pattern's off weeks are busy, as its sentence says, even in
+    // months not filled in (only a Free pattern fills in months, so blank there isn't busy yet).
+    const o = c.o || (blank === 'b' && c.s !== 'f' ? 'b' : null);
+    if (c.off > 0 && o && !(blank === 'f' && o === 'f')) cycle[String(dow)].o = o;
   } else delete cycle[String(dow)];
   return tidyWeekday(av, dow, { repeat, cycle, auto: av.auto || {}, blank });
 }
@@ -496,11 +540,16 @@ export function scoreDay(members, availability, ymd, { when = 'any', evening = f
   let level = levelOf(pct, everyoneFree, count - free.length, count);
   // Not "Everyone free" when some of them haven't said.
   if (level === 'best' && unanswered) level = 'open';
+  // Nor "Nearly everyone free" when fewer than half have actually said they're free: then it
+  // is only green because of the people who haven't answered, and a day must never look
+  // better after someone answers Busy (beta round 2: 0 of 4 free, 1 busy, 3 not answered was
+  // green). Amber, "Some can't make it", is what's known.
+  const sureFree = free.length - unanswered;
+  if (level === 'good' && unanswered && sureFree * 2 < count) level = 'ok';
   // The same day counting only what people have actually said: people who haven't added dates
   // for it count as not free. Used to rank days people filled in above days that only look free.
   const surePct = count ? Math.round(((total - unanswered) / count) * 100) : 0;
-  const sure = free.length - unanswered;
-  const sureLevel = levelOf(surePct, count > 0 && sure === count, count - sure, count);
+  const sureLevel = levelOf(surePct, count > 0 && sureFree === count, count - sureFree, count);
   return { ymd, total, count, pct, everyoneFree, unanswered, level, surePct, sureLevel, free, maybe, busy };
 }
 
@@ -707,11 +756,14 @@ export function topDates(byDay, { limit = 5, perWeek = 2, from = todayYmd(), not
 
 /**
  * Months ranked by the share of their days that work, as far as people have said:
- *   - months at least half the group have added dates for (`known`) come first; months few or
- *     none have filled in only look free, so they never top the list;
- *   - then the share of days that work: a day where everyone who has added dates is free
- *     (best, or open: nobody busy so far) counts double a nearly-everyone day, weighted by how
- *     many have added dates for the month, so a month 14 people filled in beats one only 9 did;
+ *   - months everyone has added dates for come first, then months at least half the group
+ *     have (`known`); months few or none have filled in only look free, so they never top the
+ *     list. A month only part of the group has filled in never outranks one everyone has
+ *     (beta round 2: a month 2 of 4 had filled in beat one all 4 had);
+ *   - then the share of days that work: an everyone-free day counts double a nearly-everyone
+ *     day; a "nobody busy so far" day (open) counts the same as a nearly-everyone day, as some
+ *     haven't said; all weighted by how many have added dates for the month, so a month 14
+ *     people filled in beats one only 9 did;
  *   - then the sooner month, so a 31-day month doesn't win just for being long.
  * A month with under two weeks left is judged as if it had two weeks, so one good day left
  * can't top the list. `answered` is how many people have added dates for any day of the
@@ -729,11 +781,12 @@ export function bestMonths(months, byDay, { limit = 12, from = todayYmd() } = {}
       for (const e of [...s.free, ...s.maybe, ...s.busy]) if (!e.noDates) answered.add(e.uid);
     }
     const known = count > 0 && answered.size * 2 >= count;
-    return { key: month.key, name: month.name, y: month.y, m: month.m, best, open, good, days: n, avg: n ? Math.round(sum / n) : 0, answered: answered.size, count, known };
+    const full = count > 0 && answered.size >= count;
+    return { key: month.key, name: month.name, y: month.y, m: month.m, best, open, good, days: n, avg: n ? Math.round(sum / n) : 0, answered: answered.size, count, known, full };
   }).filter((r) => r.days > 0 && r.best + r.open + r.good > 0);
   // Compared as fractions without dividing, so equal shares tie exactly.
-  const worth = (r) => ((r.best + r.open) * 2 + r.good) * r.answered;
+  const worth = (r) => (r.best * 2 + r.open + r.good) * r.answered;
   const share = (a, b) => worth(b) * Math.max(a.days, 14) - worth(a) * Math.max(b.days, 14);
-  rows.sort((a, b) => (b.known - a.known) || share(a, b) || b.avg - a.avg || cmp(a.key, b.key));
+  rows.sort((a, b) => (b.full - a.full) || (b.known - a.known) || share(a, b) || b.avg - a.avg || cmp(a.key, b.key));
   return rows.slice(0, limit);
 }

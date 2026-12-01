@@ -2,7 +2,7 @@
 import {
   EmailAuthProvider, GoogleAuthProvider, OAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, deleteUser,
 } from 'firebase/auth';
-import { collection, doc, getDocs, getDocsFromServer, writeBatch, deleteDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, getDocsFromServer, writeBatch, deleteDoc, query, where } from 'firebase/firestore';
 import { auth, db } from '../firebase.js';
 import { user, profile, signOut, leaveNoTrace } from './session.js';
 import { calendars, myCalendarIds } from './calendars.js';
@@ -56,7 +56,7 @@ export async function deletionPlan() {
   const plan = [];
   for (const calId of myCalendarIds()) {
     const entry = calendars.value[calId];
-    const name = (entry && entry.data && entry.data.name) || 'A calendar';
+    const name = (entry && entry.data && entry.data.name) || 'A group';
     let members;
     try { members = (await getDocsFromServer(collection(db, 'calendars', calId, 'members'))).docs.map((d) => d.data()); }
     catch (err) {
@@ -79,7 +79,7 @@ export async function deletionPlan() {
 /** Runs the plan, then removes my private data and finally my sign in. */
 export async function deleteAccount(plan, onStep = () => {}) {
   const me = user.value.uid;
-  if (plan.some((p) => p.action === 'blocked')) throw userError('Hand over or delete the calendars you run first.');
+  if (plan.some((p) => p.action === 'blocked')) throw userError('Hand over or delete the groups you run first.');
   if (needsFreshSignIn()) throw userError('For your security, please confirm it\'s you first.', 'gt/reauth');
 
   for (const item of plan) {
@@ -91,6 +91,7 @@ export async function deleteAccount(plan, onStep = () => {}) {
 
   onStep('Removing your profile');
   await disablePush().catch(() => {});
+  await deleteMyInvites(me);
   // A slot for a calendar I created and handed on can't be freed while that
   // calendar exists. It holds no personal details and the weekly job clears it.
   const slots = await getDocs(collection(db, 'users', me, 'owned'));
@@ -118,6 +119,22 @@ export async function deleteAccount(plan, onStep = () => {}) {
   setFinishDelete(null);
   markAccountDeleted(); // the sign in page says goodbye
   await leaveNoTrace();
+}
+
+/**
+ * In-app invites I sent (they carry my name, and an email address I typed) and ones sent to
+ * me: deleted with my account, so friends' Home pages don't keep saying "Alex invited you".
+ * The rules let the sender or the receiver delete an invite.
+ */
+async function deleteMyInvites(me) {
+  const col = collection(db, 'directInvites');
+  const asks = [query(col, where('fromUid', '==', me)), query(col, where('toUid', '==', me))];
+  const u = auth.currentUser;
+  if (u && u.email && u.emailVerified) asks.push(query(col, where('toEmail', '==', u.email.trim().toLowerCase())));
+  const found = await Promise.all(asks.map((q) => getDocsFromServer(q).then((s) => s.docs).catch(() => [])));
+  const refs = new Map();
+  for (const d of found.flat()) refs.set(d.id, d.ref);
+  await Promise.all([...refs.values()].map((r) => deleteDoc(r).catch(() => {})));
 }
 
 export const hasProfile = () => !!profile.value;

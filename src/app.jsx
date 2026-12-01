@@ -61,7 +61,7 @@ function Screen() {
   }
 }
 
-const TITLES = { home: 'Home', join: 'Join a calendar', mydates: 'My dates', settings: 'Settings', privacy: 'Privacy policy', party: 'Party' };
+const TITLES = { home: 'Home', join: 'Join a group', mydates: 'My dates', settings: 'Settings', privacy: 'Privacy policy', party: 'Party' };
 
 export function App() {
   const p = profile.value;

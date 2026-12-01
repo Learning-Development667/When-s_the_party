@@ -24,22 +24,28 @@ export function cleanBirthday(b) {
 }
 
 /**
+ * Only the fields given are saved: displayName or birthday left out (undefined) stay as
+ * they are, so saving here can't put back something changed on my other device since the
+ * form opened (beta round 2). The first save (no profile yet) writes everything.
  * photo: undefined = leave as it is, null = remove, data URL = new photo.
  */
 export async function saveProfile({ displayName, birthday, photo }) {
   const u = user.value;
   const prev = profile.value || null;
-  const name = displayName.trim().replace(/\s+/g, ' ').slice(0, 40);
-  const bday = cleanBirthday(birthday);
-  const photoV = photo === undefined ? ((prev && prev.photoV) || 0) : photo === null ? 0 : Date.now();
+  const change = {};
+  if (!prev || displayName !== undefined) change.displayName = String(displayName || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (!prev || birthday !== undefined) {
+    const bday = cleanBirthday(birthday);
+    change.birthday = bday;
+    change.birthdayKey = bday ? `${pad(bday.m)}-${pad(bday.d)}` : null;
+  }
+  if (!prev || photo !== undefined) change.photoV = photo === undefined ? 0 : photo === null ? 0 : Date.now();
+  if (prev && !Object.keys(change).length) return 'saved';
   const calIds = (prev && prev.calendarIds) || [];
 
   const batch = writeBatch(db);
   const userRef = doc(db, 'users', u.uid);
-  const base = {
-    displayName: name, birthday: bday, birthdayKey: bday ? `${pad(bday.m)}-${pad(bday.d)}` : null,
-    photoV, updatedAt: serverTimestamp(),
-  };
+  const base = { ...change, updatedAt: serverTimestamp() };
   if (!prev) {
     batch.set(userRef, {
       ...base, calendarIds: [], notify: DEFAULT_NOTIFY, overlays: DEFAULT_OVERLAYS, theme: 'system',
@@ -50,16 +56,19 @@ export async function saveProfile({ displayName, birthday, photo }) {
   }
   const photoRef = doc(db, 'users', u.uid, 'private', 'photo');
   if (photo === null) batch.delete(photoRef);
-  else if (photo) batch.set(photoRef, { data: photo, v: photoV, updatedAt: serverTimestamp() });
+  else if (photo) batch.set(photoRef, { data: photo, v: change.photoV, updatedAt: serverTimestamp() });
   const writes = [batch.commit()];
 
+  // The copy in each calendar gets the same fields (never birthdayKey, which is mine only).
+  const copyChange = {};
+  for (const k of ['displayName', 'birthday', 'photoV']) if (k in change) copyChange[k] = change[k];
   // Each calendar gets its own write, so one I've just been removed from can't block the rest.
   for (const calId of calIds) {
     const copy = writeBatch(db);
-    copy.update(doc(db, 'calendars', calId, 'members', u.uid), { displayName: name, birthday: bday, photoV });
+    copy.update(doc(db, 'calendars', calId, 'members', u.uid), copyChange);
     const ref = doc(db, 'calendars', calId, 'photos', u.uid);
     if (photo === null) copy.delete(ref);
-    else if (photo) copy.set(ref, { data: photo, v: photoV });
+    else if (photo) copy.set(ref, { data: photo, v: change.photoV });
     writes.push(copy.commit().catch((err) => { if (!err || err.code !== 'permission-denied') throw err; }));
   }
   return settle(Promise.all(writes));

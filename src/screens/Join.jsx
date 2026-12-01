@@ -70,7 +70,7 @@ export function Join({ token, onDone }) {
         )}
         {invite === null && (
           <Empty icon="link" title="This invite has expired" action={<button class="btn primary" onClick={home}>Back to home</button>}>
-            The link was reset or the calendar has gone. Ask your friend to send a new one.
+            The link was reset or the group has gone. Ask your friend to send a new one.
           </Empty>
         )}
         {invite && invite !== 'error' && invite !== 'bad' && (

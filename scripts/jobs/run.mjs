@@ -1,6 +1,6 @@
 // Scheduled jobs for The Get Together. Run by .github/workflows/scheduled.yml.
 //
-//   node scripts/jobs/run.mjs outbox   every 15 minutes: party pushes and vote reminders
+//   node scripts/jobs/run.mjs outbox   every 15 minutes: party pushes, vote reminders, party days kept in step
 //   node scripts/jobs/run.mjs daily    once a day: birthday reminders, 30 day nudges, tidy up, unfinished group deletions
 //   node scripts/jobs/run.mjs weekly   once a week: refresh F1 and bank holiday data, sweep up leftovers
 //   node scripts/jobs/run.mjs all      everything (handy for a manual run)
@@ -17,6 +17,9 @@ import { parseF1, parseBankHolidays } from '../../src/lib/overlays.js';
 import { createHash } from 'node:crypto';
 import { addDays } from '../../src/lib/dates.js';
 import { withKnownF1 } from '../../src/lib/f1Known.js';
+import { autoFromParties, cleanAvailability, sameMap } from '../../src/lib/scoring.js';
+import { partyLayerChanges } from '../../src/lib/partyFold.js';
+import { partyNews, reminderWanted } from './partyNews.mjs';
 
 const DRY = process.env.DRY_RUN === '1';
 const VERBOSE = DRY && process.env.VERBOSE === '1';
@@ -112,9 +115,114 @@ async function scrubMember(calId, uid) {
   return changed;
 }
 
-async function handleOutbox(item) {
+/* ---------- Party days (who is busy at a party, in their other groups) ---------- */
+//
+// Going to a confirmed party makes someone busy that day in their other groups. Their own
+// phone keeps that in step when it's open; this does it for everyone else when a party is
+// moved, sent back to a vote or called off, a group is deleted, or someone is removed, so
+// nobody stays busy for weeks on a day they're no longer going out. Worked out only from the
+// parties themselves, the same way the app does (autoFromParties), and written the same way:
+// the private master copy keeps the party layer, group copies get the days folded into the
+// ordinary marks (src/lib/partyFold.js), so nobody can tell a busy day is a party.
+
+const okId = (v) => typeof v === 'string' && v && !v.includes('/');
+
+/** One run's view of a group: does it still count, and its parties from today on. Read once per run. */
+function groupLookup() {
+  const cache = new Map();
+  return (calId) => {
+    if (!cache.has(calId)) {
+      cache.set(calId, (async () => {
+        const calSnap = await db.doc(`calendars/${calId}`).get();
+        if (!calSnap.exists || calSnap.get('deleting') === true) return { live: false, parties: [] };
+        const parties = await db.collection(`calendars/${calId}/parties`).where('date', '>=', msg.londonToday()).get();
+        return { live: true, parties: parties.docs.map((d) => d.data()) };
+      })());
+    }
+    return cache.get(calId);
+  };
+}
+
+/**
+ * Works one person's party days out again and saves them if they've changed. Returns true
+ * when something was written.
+ */
+async function refreshPartyDays(uid, group) {
+  if (!okId(uid)) return false;
+  const userSnap = await db.doc(`users/${uid}`).get();
+  if (!userSnap.exists) return false;
+  const today = msg.londonToday();
+  const masterRef = db.doc(`users/${uid}/private/availability`);
+  const masterSnap = await masterRef.get();
+  const master = cleanAvailability(masterSnap.exists ? masterSnap.data() : {}, today);
+  const ids = (userSnap.get('calendarIds') || []).filter(okId).slice(0, 60);
+  const mine = [];
+  const parties = [];
+  for (const calId of ids) {
+    const g = await group(calId);
+    if (!g.live) continue;
+    // Only groups they're really in (the list is their own note).
+    if (!(await db.doc(`calendars/${calId}/members/${uid}`).get()).exists) continue;
+    mine.push(calId);
+    parties.push(...g.parties);
+  }
+  const auto = cleanAvailability({ auto: autoFromParties(parties, uid, today) }, today).auto;
+  if (sameMap(master.auto, auto)) return false;
+  const stamp = FieldValue.serverTimestamp();
+  await masterRef.set({ auto, updatedAt: stamp }, { mergeFields: ['auto', 'updatedAt'] });
+  const patch = { updatedAt: stamp };
+  for (const [path, value] of Object.entries(partyLayerChanges(master, auto))) patch[path] = value === null ? FieldValue.delete() : value;
+  for (const calId of mine) {
+    // update, not set: a copy that has gone (they've just left) is left gone.
+    await db.doc(`calendars/${calId}/availability/${uid}`).update(patch).catch(() => {});
+  }
+  return true;
+}
+
+/**
+ * Everyone a change in this group could affect: its members, and anyone whose list still has
+ * it (after a deletion, the members have gone but their lists keep it until their phones
+ * catch up). Only people with party days now, or a reply to one of its confirmed parties,
+ * are worked out again, which keeps the reads small.
+ */
+async function refreshGroupPartyDays(calId, group) {
+  if (!okId(calId)) return 0;
+  const g = await group(calId);
+  const people = new Set();
+  if (g.live) (await db.collection(`calendars/${calId}/members`).select().get()).docs.forEach((d) => people.add(d.id));
+  (await db.collection('users').where('calendarIds', 'array-contains', calId).select().limit(300).get()).docs.forEach((d) => people.add(d.id));
+  const replied = new Set();
+  for (const p of g.parties) {
+    if (p.status !== 'confirmed') continue;
+    for (const [uid, v] of Object.entries(p.votes || {})) if (v === 'going' || v === 'maybe') replied.add(uid);
+  }
+  const list = [...people].filter(okId).slice(0, 300);
+  let changed = 0;
+  for (let i = 0; i < list.length; i += 100) {
+    const masters = await db.getAll(...list.slice(i, i + 100).map((uid) => db.doc(`users/${uid}/private/availability`)));
+    for (const m of masters) {
+      const uid = m.ref.parent.parent.id;
+      const has = m.exists && Object.keys(cleanAvailability(m.data()).auto).length > 0;
+      if (!has && !replied.has(uid)) continue;
+      if (await refreshPartyDays(uid, group)) changed += 1;
+    }
+  }
+  // A group that has gone: invites to it, from anyone, go too.
+  if (!g.live) {
+    const invites = await db.collection('directInvites').where('calId', '==', calId).limit(300).get();
+    for (const d of invites.docs) await d.ref.delete();
+  }
+  return changed;
+}
+
+async function handleOutbox(item, group = groupLookup()) {
   const { type, calId, partyId, by } = item;
-  const ok = (v) => typeof v === 'string' && v && !v.includes('/');
+  const ok = okId;
+  if (type === 'party_days') {
+    if (!ok(calId) || !ok(by)) return 0;
+    await refreshGroupPartyDays(calId, group);
+    return 0;
+  }
   if (type === 'member_removed') {
     if (!ok(calId) || !ok(item.uid) || !ok(by)) return 0;
     const calRef = db.doc(`calendars/${calId}`);
@@ -122,9 +230,14 @@ async function handleOutbox(item) {
     // Only an admin may ask, and only for someone who really has gone.
     if (!bySnap.exists || bySnap.get('role') !== 'admin' || goneSnap.exists) return 0;
     await scrubMember(calId, item.uid);
+    // Their parties in this group no longer make them busy in their other groups.
+    await refreshPartyDays(item.uid, group);
     return 0;
   }
   if (![calId, partyId, by].every(ok)) return 0;
+  if (type === 'party_cancelled') return partyCalledOff(item);
+  // A party moved (its replies cleared) or confirmed: party days follow.
+  if (type === 'party_updated' || type === 'party_confirmed') await refreshGroupPartyDays(calId, group);
   const calRef = db.doc(`calendars/${calId}`);
   const partyRef = calRef.collection('parties').doc(partyId);
   const [calSnap, partySnap, bySnap] = await db.getAll(calRef, partyRef, calRef.collection('members').doc(by));
@@ -138,11 +251,12 @@ async function handleOutbox(item) {
   const log = (await logRef.get()).data() || {};
   const deadlineMs = party.voteDeadline.toMillis();
 
-  // Keep the "voting closes in 24 hours" reminder in step with the deadline.
+  // Keep the "voting closes in 24 hours" reminder in step with the deadline. Only a party
+  // still up for a vote has one: once it's confirmed there's nothing left to vote on.
   const remRef = db.doc(`reminders/${calId}_${partyId}`);
   const dueAt = deadlineMs - DAY;
   // Only written when something has changed, to keep well inside the free daily write allowance.
-  if (dueAt > Date.now()) {
+  if (dueAt > Date.now() && party.status === 'proposed') {
     if (log.reminderFor !== deadlineMs && log.reminderSetFor !== deadlineMs) {
       await remRef.set({ calId, partyId, dueAt: Timestamp.fromMillis(dueAt), deadline: party.voteDeadline });
       await logRef.set({ reminderSetFor: deadlineMs, at: FieldValue.serverTimestamp() }, { merge: true });
@@ -160,7 +274,17 @@ async function handleOutbox(item) {
       ...msg.partyNominated({ calName: cal.name, partyTitle: party.title, date: party.date, deadline: msg.londonDate(party.voteDeadline.toDate()), by: bySnap.get('displayName') }),
       url, tag: `party-${partyId}`,
     });
-    await logRef.set({ nominated: true, at: FieldValue.serverTimestamp() }, { merge: true });
+    await logRef.set({ nominated: true, told: { date: party.date, on: false, state: 'proposed' }, at: FieldValue.serverTimestamp() }, { merge: true });
+  }
+  // Moved, or sent back to a vote: everyone who was told about it hears (src: partyNews.mjs).
+  const news = type === 'party_updated' ? partyNews({ type, party, log }) : null;
+  if (news) {
+    const { users } = await memberUsers(calId);
+    const note = news.kind === 'moved'
+      ? msg.partyMoved({ calName: cal.name, partyTitle: party.title, date: party.date, time: party.time, confirmed: party.status === 'confirmed' })
+      : msg.partyReopened({ calName: cal.name, partyTitle: party.title, date: party.date });
+    sent += await push(users, news.pref, [by], { ...note, url, tag: `party-${partyId}` });
+    await logRef.set({ told: news.told, at: FieldValue.serverTimestamp() }, { merge: true });
   }
   if (type === 'party_confirmed' && party.status === 'confirmed') {
     const confirmedMs = party.confirmedAt && party.confirmedAt.toMillis ? party.confirmedAt.toMillis() : 0;
@@ -172,9 +296,35 @@ async function handleOutbox(item) {
         ...msg.partyConfirmed({ calName: cal.name, partyTitle: party.title, date: party.date, time: party.time, place: party.place }),
         url, tag: `party-${partyId}`,
       });
-      await logRef.set({ confirmedFor: confirmedMs, confirmCount: times + 1, at: FieldValue.serverTimestamp() }, { merge: true });
+      await logRef.set({ confirmedFor: confirmedMs, confirmCount: times + 1, told: { date: party.date, on: true, state: 'confirmed' }, at: FieldValue.serverTimestamp() }, { merge: true });
     }
   }
+  return sent;
+}
+
+/**
+ * A party called off. The party has gone, so the request carries its title and date (the
+ * security rules check they were the party's own). Everyone who was told about it hears it's
+ * off; its reminder and log go.
+ */
+async function partyCalledOff({ calId, partyId, by, title, date }) {
+  if (typeof title !== 'string' || typeof date !== 'string') return 0;
+  const calRef = db.doc(`calendars/${calId}`);
+  const [calSnap, partySnap, bySnap] = await db.getAll(calRef, calRef.collection('parties').doc(partyId), calRef.collection('members').doc(by));
+  // Still gone (not a party that only just got the same id back), asked by someone still in the group.
+  if (!calSnap.exists || partySnap.exists || !bySnap.exists || calSnap.get('deleting') === true) return 0;
+  const logRef = db.doc(`notifyLog/${calId}_${partyId}`);
+  const news = partyNews({ type: 'party_cancelled', party: null, log: (await logRef.get()).data() || {} });
+  let sent = 0;
+  if (news) {
+    const { users } = await memberUsers(calId);
+    sent = await push(users, news.pref, [by], {
+      ...msg.partyCalledOff({ calName: calSnap.get('name'), partyTitle: title, date }),
+      url: `/c/${calId}`, tag: `party-${partyId}`,
+    });
+  }
+  await db.doc(`reminders/${calId}_${partyId}`).delete();
+  await logRef.delete();
   return sent;
 }
 
@@ -186,15 +336,20 @@ async function runDirectInvites() {
     const inv = d.data();
     if (inv.notifiedAt) continue;
     try {
-      let uid = inv.toUid || null;
-      if (!uid && inv.toEmail) {
+      // The group's real name and the sender's name in it, never just what the invite says,
+      // and nothing at all for an invite to a group that has closed or whose link was reset.
+      const calRef = db.doc(`calendars/${okId(inv.calId) ? inv.calId : '-'}`);
+      const [calSnap, fromSnap] = await db.getAll(calRef, calRef.collection('members').doc(okId(inv.fromUid) ? inv.fromUid : '-'));
+      const live = calSnap.exists && calSnap.get('deleting') !== true && calSnap.get('inviteToken') === inv.token && fromSnap.exists;
+      let uid = live ? inv.toUid || null : null;
+      if (live && !uid && inv.toEmail) {
         // Only a confirmed address counts, matching the security rules.
         const found = await getAuth().getUserByEmail(inv.toEmail).catch(() => null);
         uid = found && found.emailVerified ? found.uid : null;
       }
       if (uid) {
         const users = await loadUsers([uid]);
-        sent += await push(users, 'partyNew', [], { ...msg.directInvite({ from: inv.fromName, calName: inv.calName }), url: '/', tag: `invite-${inv.calId}` });
+        sent += await push(users, 'partyNew', [], { ...msg.directInvite({ from: fromSnap.get('displayName'), calName: calSnap.get('name') }), url: '/', tag: `invite-${inv.calId}` });
       }
     } catch (err) { console.error('An invite notification failed:', err.code || err.name); }
     await d.ref.update({ notifiedAt: FieldValue.serverTimestamp() }).catch(() => {});
@@ -206,8 +361,9 @@ async function runOutbox() {
   await runDirectInvites();
   const snap = await db.collection('outbox').orderBy('at').limit(200).get();
   let sent = 0; let failed = 0;
+  const group = groupLookup();
   for (const d of snap.docs) {
-    try { sent += await handleOutbox(d.data()); }
+    try { sent += await handleOutbox(d.data(), group); }
     catch (err) { failed += 1; console.error('An outbox item failed:', err.code || err.name); }
     await d.ref.delete();
   }
@@ -221,8 +377,8 @@ async function runOutbox() {
       const [calSnap, partySnap] = await db.getAll(calRef, calRef.collection('parties').doc(partyId));
       if (calSnap.exists && partySnap.exists) {
         const party = partySnap.data();
-        const same = party.voteDeadline && deadline && party.voteDeadline.toMillis() === deadline.toMillis();
-        if (same && party.voteDeadline.toMillis() > Date.now()) {
+        // Not for a party that has been confirmed (or moved) since the reminder was set.
+        if (deadline && deadline.toMillis && reminderWanted(party, deadline.toMillis(), { ukToday: msg.londonToday() })) {
           const { users } = await memberUsers(calId);
           const waiting = users.filter((u) => !(party.votes && u.uid in party.votes));
           reminded += await push(waiting, 'voteClosing', [], {
@@ -419,6 +575,15 @@ async function runSweep() {
     for (const sub of ['parties', 'availability', 'photos', 'assets', 'members']) {
       removed += await deleteQuery(db.collection(`calendars/${calId}/${sub}`).limit(500));
     }
+  }
+  // In-app invites from accounts that have gone (the app deletes them too) or to groups that have.
+  const invites = await db.collection('directInvites').select('fromUid', 'calId').limit(1000).get();
+  for (const inv of invites.docs) {
+    const from = inv.get('fromUid'); const calId = inv.get('calId');
+    if (!okId(from) || !okId(calId)) { await inv.ref.delete(); removed += 1; continue; }
+    if (!(from in userExists)) userExists[from] = (await db.doc(`users/${from}`).get()).exists;
+    if (!(calId in calExists)) calExists[calId] = (await db.doc(`calendars/${calId}`).get()).exists;
+    if (!userExists[from] || !calExists[calId]) { await inv.ref.delete(); removed += 1; }
   }
   const slots = await db.collectionGroup('owned').get();
   for (const slot of slots.docs) {

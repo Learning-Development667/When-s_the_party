@@ -7,9 +7,9 @@ import { castVote, confirmParty, deleteParty, reopenParty } from '../store/party
 import { NominateSheet, voteCounts } from './PartiesTab.jsx';
 import { NotInGroup } from './Calendar.jsx';
 import { canVoteNow, votingOpen } from '../lib/parties.js';
-import { useToday } from '../lib/useToday.js';
-import { fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, relativeDay, todayYmd } from '../lib/dates.js';
-import { scoreDay, dayLabel, countParts, peopleLine } from '../lib/scoring.js';
+import { useUkToday } from '../lib/useToday.js';
+import { fmtDay, fmtLong, fmtTime, londonMoment, londonYmd, phoneOffUkTime, relativeDay, ukTodayYmd } from '../lib/dates.js';
+import { scoreDay, dayLabel, countParts, peopleLine, withOwnParties } from '../lib/scoring.js';
 import { buildIcs, icsFileName } from '../lib/ics.js';
 import { celebrate } from '../lib/confetti.js';
 import { haptic, platform } from '../lib/util.js';
@@ -59,8 +59,9 @@ async function addToCalendar(party, calName, url) {
 
 export function PartyScreen({ calId, partyId }) {
   const entry = calendars.value[calId];
-  // Hooks stay above the early returns below.
-  const today = useToday();
+  // Hooks stay above the early returns below. Parties are UK events, so "today" is the UK
+  // date: a friend abroad sees the same past, voting and deadline as everyone else.
+  const today = useUkToday();
   const detail = useCalendarDetail(calId);
   const [editing, setEditing] = useState(false);
   const [busy, run] = useAction();
@@ -75,7 +76,7 @@ export function PartyScreen({ calId, partyId }) {
   // Everyone gets the confetti the first time they see a party confirmed.
   useEffect(() => {
     // No confetti for a party that has already happened.
-    if (!confirmed || (party && party.date < todayYmd())) return;
+    if (!confirmed || (party && party.date < ukTodayYmd())) return;
     try {
       if (localStorage.getItem(celebratedKey(partyId))) return;
       localStorage.setItem(celebratedKey(partyId), '1');
@@ -84,8 +85,10 @@ export function PartyScreen({ calId, partyId }) {
   }, [confirmed, partyId]);
 
   const score = useMemo(
-    () => (party && availability && members.length ? scoreDay(members, availability, party.date) : null),
-    [party && party.date, availability, members],
+    // The replies to this party are what count on its own day here (see withOwnParties), so
+    // someone Going is never also counted busy because of it.
+    () => (party && availability && members.length ? scoreDay(members, withOwnParties(availability, [party]), party.date) : null),
+    [party, availability, members],
   );
 
   if (!myCalendarIds().includes(calId) || (entry && entry.status === 'gone')) return <NotInGroup calId={calId} party />;
@@ -93,7 +96,7 @@ export function PartyScreen({ calId, partyId }) {
   if (!party) {
     return (
       <div class="screen"><TopBar title="Party" backTo={`/c/${calId}`} /><main id="main" class="page">
-        <Empty icon="party" title="This party has been called off" action={<button class="btn primary" onClick={() => navigate(`/c/${calId}`, { replace: true })}>Back to the calendar</button>}>
+        <Empty icon="party" title="This party has been called off" action={<button class="btn primary" onClick={() => navigate(`/c/${calId}`, { replace: true })}>Back to the group</button>}>
           It was deleted by the organiser or an admin.
         </Empty>
       </main></div>
@@ -137,10 +140,17 @@ export function PartyScreen({ calId, partyId }) {
     });
   };
   const remove = async () => {
-    const ok = await confirmDialog({ title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: 'The party and everyone\'s votes will be deleted. This can\'t be undone.' });
-    if (ok) run(async () => { await deleteParty(calId, partyId); toast('Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
+    const ok = await confirmDialog({ title: 'Call off this party?', danger: true, confirmLabel: 'Delete party', body: `The party and everyone's votes will be deleted${confirmed ? ', and everyone in ' + cal.name + ' will be told it\'s off' : ''}. This can't be undone.` });
+    if (ok) run(async () => { await deleteParty(calId, party); toast('Party deleted.'); navigate(`/c/${calId}`, { replace: true }); });
   };
-  const reopen = () => run(async () => { await reopenParty(calId, party); toast('Back to voting.'); });
+  const reopen = async () => {
+    // Everyone was told it's on, so one stray tap shouldn't quietly un-confirm it.
+    const ok = await confirmDialog({
+      title: 'Back to voting?', confirmLabel: 'Back to voting',
+      body: `"${party.title}" won't be confirmed any more, and everyone in ${cal.name} will be told it's back to a vote. Replies are kept.`,
+    });
+    if (ok) run(async () => { const saved = await reopenParty(calId, party); toast(savedText(saved, 'Back to voting. Everyone will be told.', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 }); });
+  };
 
   return (
     <div class="screen">
@@ -212,7 +222,7 @@ export function PartyScreen({ calId, partyId }) {
               {/* The same count as the calendar: "2/3 +1?" when 1 hasn't added dates for this day. */}
               <span class="big" aria-hidden="true">{countParts(score).sure}<small>/{score.count}</small>{score.unanswered > 0 && <small class="waiting">+{score.unanswered}?</small>}</span>
               <span><strong style={{ display: 'block' }}>{dayLabel(score)} on this date</strong>
-                <span class="small">From the calendar: {peopleLine(score)}</span></span>
+                <span class="small">From everyone's dates: {peopleLine(score)}</span></span>
             </p>
           )}
 

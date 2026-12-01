@@ -1,11 +1,12 @@
 // Name, optional photo and birthday (day and month only). Used at first sign in and in Settings.
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { Avatar, toast, useAction } from './kit.jsx';
 import { MONTHS, daysInMonth } from '../lib/dates.js';
 import { makeProfilePhoto, pickImage } from '../lib/images.js';
 import { CameraSheet, canUseCamera } from './camera.jsx';
 import { profileFormDirty } from '../lib/forms.js';
+import { followProfile, profileChanges } from '../lib/twoDevices.js';
 import { saveProfile } from '../store/profile.js';
 import { user, profile, myPhoto } from '../store/session.js';
 
@@ -20,7 +21,18 @@ export function ProfileForm({ submitLabel = 'Save', onSaved, dirtyRef }) {
   const [busy, run] = useAction();
   const [nameError, setNameError] = useState('');
   const shownPhoto = photo === undefined ? myPhoto.value : photo;
-  const [start] = useState(() => ({ name, day, month }));
+  const [start, setStart] = useState(() => ({ name, day, month }));
+  // Changed on my other device while this is open: the boxes I haven't touched follow it,
+  // and saving only sends what I've changed here (beta round 2).
+  const liveName = (p && p.displayName) || (u && u.displayName) || '';
+  const liveDay = p && p.birthday ? String(p.birthday.d) : '';
+  const liveMonth = p && p.birthday ? String(p.birthday.m) : '';
+  useEffect(() => {
+    if (!p) return;
+    const next = followProfile({ name, day, month }, start, { name: liveName, day: liveDay, month: liveMonth });
+    if (!next) return;
+    setName(next.form.name); setDay(next.form.day); setMonth(next.form.month); setStart(next.start);
+  }, [liveName, liveDay, liveMonth]);
   if (dirtyRef) dirtyRef.current = profileFormDirty({ name, day, month, photo }, start);
   // 2024 is a leap year, so 29 February is offered.
   const maxDay = month ? daysInMonth(2024, Number(month)) : 31;
@@ -48,8 +60,10 @@ export function ProfileForm({ submitLabel = 'Save', onSaved, dirtyRef }) {
     }
     setNameError('');
     run(async () => {
-      const birthday = day && month ? { d: Math.min(Number(day), maxDay), m: Number(month) } : null;
-      const result = await saveProfile({ displayName: name, birthday, photo });
+      // A first profile (no name yet) sends everything; after that only what changed since this opened.
+      const changes = p && p.displayName ? profileChanges({ name, day, month }, start, photo) : { displayName: name, birthday: day && month ? { d: Number(day), m: Number(month) } : null, photo };
+      if (changes.birthday) changes.birthday = { d: Math.min(changes.birthday.d, maxDay), m: changes.birthday.m };
+      const result = await saveProfile(changes);
       if (result === 'queued') toast('Saved on this device. It will sync when you\'re back online.');
       if (onSaved) onSaved();
     });
@@ -85,7 +99,7 @@ export function ProfileForm({ submitLabel = 'Save', onSaved, dirtyRef }) {
             {MONTHS.map((m, i) => <option key={m} value={String(i + 1)}>{m}</option>)}
           </select>
         </div>
-        <span class="hint">Day and month only. We never ask for the year. People in your calendars get a reminder a week before.</span>
+        <span class="hint">Day and month only. We never ask for the year. People in your groups get a reminder a week before.</span>
       </fieldset>
       <button class="btn primary block" type="submit" disabled={busy}>{submitLabel}</button>
     </form>

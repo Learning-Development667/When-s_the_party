@@ -256,7 +256,8 @@ button.list-item:hover, a.list-item:hover { background: var(--surface-2); }
 }
 .toast.bad { background: #8A0F3C; }
 .toast :focus-visible { outline-color: #fff; }
-.toast button { color: var(--sun); font-weight: 700; min-height: 44px; min-width: 44px; padding: 0 6px; }
+.toast button { color: var(--sun); font-weight: 700; min-height: 44px; min-width: 44px; padding: 0 6px; flex-shrink: 0; }
+.toast > span { min-width: 0; }
 @keyframes toastIn { from { opacity: 0; transform: translateY(16px) scale(.96); } }
 
 /* ---------- Skeletons and empty states ---------- */

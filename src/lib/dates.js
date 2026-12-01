@@ -143,6 +143,19 @@ export function londonMoment(ymd, hhmm = '00:00') {
   return new Date(t);
 }
 
+/**
+ * Today's date in the UK. Parties are UK events, so everything about them (has it happened,
+ * is voting open, "closes today", the earliest date the forms allow, which parties Home
+ * loads) is judged against this, never the phone's own date. A friend in Sydney at 1am on
+ * Sunday (2pm Saturday in the UK) still sees Saturday's party as today.
+ */
+export const ukTodayYmd = (now = new Date()) => londonYmd(now);
+
+/** When the next UK day starts, in milliseconds (a few seconds after UK midnight). */
+export function nextUkMidnightMs(now = Date.now()) {
+  return londonMoment(addDays(londonYmd(new Date(now)), 1), '00:00').getTime() + 5000;
+}
+
 /** 23:59 on a UK day, as a moment (so a friend abroad sees the same closing day). */
 export function londonEndOfDay(ymd) {
   return londonMoment(ymd, '23:59');

@@ -3,7 +3,7 @@ import { Icon } from '../ui/icons.jsx';
 import { Avatar, Empty, Busy } from '../ui/kit.jsx';
 import { InviteSheet } from '../ui/invite.jsx';
 import { user } from '../store/session.js';
-import { calendars, goneName, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
+import { calendars, goneName, goneWhy, myCalendarIds, useCalendarDetail } from '../store/calendars.js';
 import { backgroundCss, loadBuiltins } from '../lib/backgrounds.js';
 import { navigate, back, route } from '../router.js';
 import { afterJoin, pendingPath } from '../lib/pending.js';
@@ -13,7 +13,7 @@ import { DatesTab } from './DatesTab.jsx';
 import { PartiesTab, NominateSheet } from './PartiesTab.jsx';
 import { CalendarSettings } from './CalendarSettings.jsx';
 import { needsMyVote } from '../lib/parties.js';
-import { useToday } from '../lib/useToday.js';
+import { useUkToday } from '../lib/useToday.js';
 import { useStickyArea } from '../lib/useSticky.js';
 
 const TABS = [['dates', 'Dates', 'calendar'], ['parties', 'Parties', 'party'], ['people', 'People', 'users']];
@@ -28,11 +28,15 @@ export function CalendarScreen({ calId }) {
     if (['dates', 'parties', 'people'].includes(asked)) return asked;
     try { return sessionStorage.getItem(tabKey(calId)) || 'dates'; } catch { return 'dates'; }
   });
-  // ?invite=1 (from "What's next") opens the invite panel straight away.
-  // Parties waiting for my vote, shown as a badge on the Parties tab.
-  const today = useToday();
+  // ?invite=1 (from "What's next") opens the invite panel straight away, and ?settings=1 (from
+  // "handed to you, rename it") the group's settings.
+  // Parties waiting for my vote, shown as a badge on the Parties tab (UK date: parties are UK events).
+  const today = useUkToday();
   const toVote = ((entry && entry.parties) || []).filter((p) => needsMyVote(p, user.value.uid, today)).length;
-  const [sheet, setSheet] = useState(() => (new URLSearchParams(location.search).get('invite') ? 'invite' : null));
+  const [sheet, setSheet] = useState(() => {
+    const asked = new URLSearchParams(location.search);
+    return asked.get('invite') ? 'invite' : asked.get('settings') ? 'settings' : null;
+  });
   const [nominate, setNominate] = useState(undefined); // undefined = closed, null = no date chosen, or a date
   useEffect(() => { loadBuiltins(); }, []);
   useStickyArea(`${tab}|${!!(entry && entry.data)}`);
@@ -41,7 +45,7 @@ export function CalendarScreen({ calId }) {
   if (!myCalendarIds().includes(calId) || (entry && entry.status === 'gone')) {
     return <NotInGroup calId={calId} />;
   }
-  if (!entry || !entry.data) return <div class="screen"><Busy label="Opening calendar" /></div>;
+  if (!entry || !entry.data) return <div class="screen"><Busy label="Opening group" /></div>;
 
   const cal = entry.data;
   const members = detail.members.value || [];
@@ -59,7 +63,7 @@ export function CalendarScreen({ calId }) {
           <button class="icon-btn on-image" aria-label="Back to home" onClick={() => back('/')}><Icon name="back" /></button>
           <span class="grow" />
           <button class="pill-btn on-image" onClick={() => setSheet('invite')}><Icon name="plus" size={18} /> Invite</button>
-          <button class="icon-btn on-image" aria-label="Calendar settings" onClick={() => setSheet('settings')}><Icon name="settings" /></button>
+          <button class="icon-btn on-image" aria-label="Group settings" onClick={() => setSheet('settings')}><Icon name="settings" /></button>
         </div>
         <div class="cal-hero-body">
           <h1>{cal.name}</h1>
@@ -71,7 +75,7 @@ export function CalendarScreen({ calId }) {
           </button>
         </div>
       </header>
-      <nav class="cal-tabs" data-sticky="tabs" aria-label="Calendar sections">
+      <nav class="cal-tabs" data-sticky="tabs" aria-label="Group sections">
         <div class="seg" role="tablist" aria-label="Group" onKeyDown={(e) => {
           // Standard tab keys: Left and Right move between tabs, Home and End jump to the ends.
           const ids = TABS.map(([id]) => id); const i = ids.indexOf(tab);
@@ -126,11 +130,14 @@ export function NotInGroup({ calId, party = false }) {
   const home = () => navigate('/', { replace: true });
   if (joinPath) return <div class="screen"><Busy label="Checking your invite" /></div>;
   if (name) {
+    const deleted = goneWhy(calId) === 'deleted';
     return (
       <div class="screen"><main class="page" id="main">
-        <Empty icon="lock" title={`You're no longer in ${name}`}
+        <Empty icon="lock" title={deleted ? `${name} was deleted` : `You're no longer in ${name}`}
           action={<button class="btn primary" onClick={home}>Back to home</button>}>
-          An admin removed you, or the group was deleted. If that's a mistake, ask them for a new invite link.
+          {deleted
+            ? 'Its owner deleted the group, so it has gone for everyone, along with its dates and parties.'
+            : 'An admin removed you, or the group was deleted. If that\'s a mistake, ask them for a new invite link.'}
         </Empty>
       </main></div>
     );

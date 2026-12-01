@@ -62,8 +62,9 @@ service cloud.firestore {
 
     // Dates only ever hold a one letter status, keyed by date. There is no
     // field for a reason, and a status can't be swapped for free text.
-    // "auto" holds the days I'm at a confirmed party from any of my calendars.
-    // It is only ever a status letter too, so other calendars just see "busy".
+    // "auto" holds the days I'm at a confirmed party from any of my calendars. Only my private
+    // master copy may have it (a status letter per date); group copies get those days folded
+    // into "days", so other members just see "busy".
     function validAuto(a) {
       return a is map && a.size() <= 60 && a.values().hasOnly(['b', 'm'])
         && a.keys().join('').size() == a.size() * 10
@@ -71,9 +72,12 @@ service cloud.firestore {
     }
     // A repeating cycle on a weekday: status letter, weeks on, weeks off (0 = every week),
     // start date and an optional end date. Nothing else.
+    // "o", when there, is what the off weeks are (set when switching between marking busy
+    // and free days, so they keep their meaning): a status letter too.
     function validCycle(c) {
-      return c is map && c.keys().hasOnly(['s', 'on', 'off', 'from', 'until']) && c.keys().hasAll(['s', 'on', 'off', 'from'])
+      return c is map && c.keys().hasOnly(['s', 'on', 'off', 'from', 'until', 'o']) && c.keys().hasAll(['s', 'on', 'off', 'from'])
         && c.s in ['b', 'm', 'e', 'a', 'f']
+        && (!('o' in c) || c.o in ['b', 'm', 'e', 'a', 'f'])
         && c.on is int && c.on >= 1 && c.on <= 12
         && c.off is int && c.off >= 0 && c.off <= 12
         && c.from is string && c.from.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
@@ -104,6 +108,11 @@ service cloud.firestore {
         && days.keys().join('').size() == days.size() * 10
         && days.keys().join('').matches('^([0-9]{4}-[0-9]{2}-[0-9]{2})*$');
     }
+    // Which of my days came from importing my phone calendar, so importing again can take
+    // off days whose plans have gone. Dates and status letters only, never what the events were.
+    function validImported(d) {
+      return d.keys().hasOnly(['days']) && validDays(d.days);
+    }
     function validRepeat(r) {
       return r is map && r.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6'])
         && r.values().hasOnly(['b', 'm', 'e', 'a', 'f']);
@@ -124,13 +133,19 @@ service cloud.firestore {
     // reset link cancels it. It's for one account, or one verified email address. Only the
     // sender and the receiver can see it; nobody can list other people's invites. Either of
     // them can delete it (cancel, decline, or tidy up after joining). It's never edited.
+    // The group's name and the sender's name must be the real ones (the group's own name and
+    // the sender's name in it), so an invite can't pretend to come from someone else or name
+    // a different group (beta round 2). The app also shows the group's real details from its
+    // invite before anyone joins.
     match /directInvites/{id} {
       function validDirect(d) {
         return d.keys().hasOnly(['calId', 'calName', 'token', 'fromUid', 'fromName', 'toUid', 'toEmail', 'createdAt'])
           && d.fromUid == me() && d.createdAt == request.time
           && shortString(d.calId, 40) && shortString(d.calName, 60) && shortString(d.fromName, 40)
-          && isMember(d.calId)
+          && isMember(d.calId) && notClosing(d.calId)
           && d.token == get(calPath(d.calId)).data.inviteToken
+          && d.calName == get(calPath(d.calId)).data.name
+          && d.fromName == get(memberPath(d.calId, me())).data.displayName
           && (
             ('toUid' in d && !('toEmail' in d) && shortString(d.toUid, 128) && d.toUid != me() && id == d.calId + '_' + d.toUid)
             || ('toEmail' in d && !('toUid' in d) && d.toEmail is string && d.toEmail.size() <= 200
@@ -209,6 +224,7 @@ service cloud.firestore {
         allow create, update: if isOwner() && (
           (docId == 'photo' && validPhoto(request.resource.data))
           || (docId == 'availability' && validAvailability(request.resource.data))
+          || (docId == 'imported' && validImported(request.resource.data))
         );
       }
 
@@ -274,16 +290,41 @@ service cloud.firestore {
     // tidied away. Only the scheduled job reads these. Each request has a fixed
     // id, so a party or a removal can only ever have one of each kind waiting.
     match /outbox/{id} {
+      function partyDocPath(d) { return /databases/$(database)/documents/calendars/$(d.calId)/parties/$(d.partyId); }
+      // A party called off: the party has gone, so the request carries its title and date for
+      // the "called off" push. Only whoever runs it (organiser or admin) can ask, in the same
+      // step as deleting it. The title and date are only checked for shape, not matched to the
+      // party, so a delete saved offline while someone renamed it still goes through; they
+      // could already put any title they liked on the party itself.
+      function validCancel(d) {
+        return d.type == 'party_cancelled'
+          && d.keys().hasOnly(['type', 'calId', 'partyId', 'title', 'date', 'by', 'at'])
+          && shortString(d.partyId, 40)
+          && id == d.calId + '_' + d.partyId + '_' + d.type
+          && isMember(d.calId)
+          && d.title is string && d.title.size() >= 1 && d.title.size() <= 80
+          && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+          && exists(partyDocPath(d)) && !existsAfter(partyDocPath(d))
+          && (get(partyDocPath(d)).data.createdBy == me() || isAdmin(d.calId));
+      }
       function validRequest(d) {
-        return d.keys().hasOnly(['type', 'calId', 'partyId', 'uid', 'by', 'at'])
-          && d.by == me() && d.at == request.time && shortString(d.calId, 40)
-          && (
+        return d.by == me() && d.at == request.time && shortString(d.calId, 40)
+          && (validCancel(d) || (d.keys().hasOnly(['type', 'calId', 'partyId', 'uid', 'by', 'at']) && (
             (
               d.type in ['party_nominated', 'party_confirmed', 'party_updated']
               && shortString(d.partyId, 40) && !('uid' in d)
               && id == d.calId + '_' + d.partyId + '_' + d.type
               && isMember(d.calId)
               && existsAfter(/databases/$(database)/documents/calendars/$(d.calId)/parties/$(d.partyId))
+            )
+            // Work out party days again for the people in a group (a party moved, sent back
+            // to a vote or called off, or the group deleted). It only ever recalculates from
+            // the parties themselves, so any member may ask.
+            || (
+              d.type == 'party_days'
+              && !('partyId' in d) && !('uid' in d)
+              && id == d.calId + '_party_days'
+              && isMember(d.calId)
             )
             || (
               d.type == 'member_removed'
@@ -292,7 +333,7 @@ service cloud.firestore {
               && isAdmin(d.calId)
               && !existsAfter(memberPath(d.calId, d.uid))
             )
-          );
+          )));
       }
       allow read, delete: if false;
       allow create, update: if signedIn() && validRequest(request.resource.data);
@@ -428,9 +469,14 @@ service cloud.firestore {
       }
 
       /* ----- Availability ----- */
+      // A group's copy of my dates never has the party layer: party days are folded into the
+      // ordinary marks (src/lib/partyFold.js), so other members can't tell a busy day is a
+      // party. Only my private master copy keeps it. (An empty one, from older versions, is fine.)
       match /availability/{memberId} {
+        function noPartyLayer(d) { return d.get('auto', {}) is map && d.get('auto', {}).size() == 0; }
         allow read: if isMember(calId);
-        allow create, update: if signedIn() && memberId == me() && willBeMember(calId) && validAvailability(request.resource.data);
+        allow create, update: if signedIn() && memberId == me() && willBeMember(calId) && validAvailability(request.resource.data)
+          && noPartyLayer(request.resource.data);
         // An admin can only clear someone's dates as part of removing them.
         allow delete: if signedIn() && (memberId == me() || (isAdmin(calId) && !existsAfter(memberPath(calId, memberId))));
       }
@@ -469,11 +515,18 @@ service cloud.firestore {
           return request.resource.data.votes.diff(resource.data.votes).affectedKeys().hasOnly([me()]);
         }
         // Whoever runs the party (organiser or admin) can clear everyone's replies, but
-        // only while moving it to a new date: people answered for the old one.
+        // only while moving it to a new date: people answered for the old one. The organiser
+        // can stay down as Going: an admin moving someone else's party keeps them Going rather
+        // than putting themselves down (beta round 2).
         function repliesClearedForNewDate() {
           return request.resource.data.date != resource.data.date
             && (resource.data.createdBy == me() || isAdmin(calId))
-            && request.resource.data.votes.keys().hasOnly([me()]);
+            && (
+              request.resource.data.votes.keys().hasOnly([me()])
+              || (resource.data.createdBy != null
+                && request.resource.data.votes.keys().hasOnly([resource.data.createdBy])
+                && request.resource.data.votes.get(resource.data.createdBy, 'going') == 'going')
+            );
         }
         function myVoteUnchanged() {
           return request.resource.data.votes.get(me(), null) == resource.data.votes.get(me(), null);

@@ -6,11 +6,12 @@ import EventKitUI
 
 /// Reads busy times from the phone's calendar.
 ///
-/// Fields read from an event: start, end, all-day, "free", cancelled, its title
-/// and which calendar it is in. The title and calendar are only ever shown to
-/// the person on their own phone (so they can check what a busy day is) and
-/// are never saved or uploaded by the app. Locations, notes, attendees and links
-/// are never touched.
+/// Fields read from an event: start, end, all-day, "free", cancelled, the
+/// person's own reply to an invitation (so declined ones are left out, as on
+/// Android), its title and which calendar it is in. The title and calendar are
+/// only ever shown to the person on their own phone (so they can check what a
+/// busy day is) and are never saved or uploaded by the app. Locations, notes,
+/// links and anything about other people on an invitation are never kept or sent anywhere.
 @objc(BusyCalendarPlugin)
 public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
     public let identifier = "BusyCalendarPlugin"
@@ -107,6 +108,9 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
                 for event in self.store.events(matching: predicate) {
                     if event.availability == .free { continue }
                     if event.status == .canceled { continue }
+                    // An invitation the person said No to doesn't make them busy.
+                    // Only their own reply is used; nothing about other guests is kept.
+                    if BusyCalendarPlugin.declinedByMe(event) { continue }
                     guard let start = event.startDate, let end = event.endDate else { continue }
                     let title = event.title ?? ""
                     let calId = event.calendar?.calendarIdentifier ?? ""
@@ -122,6 +126,15 @@ public class BusyCalendarPlugin: CAPPlugin, CAPBridgedPlugin {
             }
             call.resolve(["spans": spans])
         }
+    }
+
+    /// True when the event is an invitation the phone's owner has declined.
+    private static func declinedByMe(_ event: EKEvent) -> Bool {
+        guard let attendees = event.attendees,
+              let me = attendees.first(where: { $0.isCurrentUser }) else {
+            return false
+        }
+        return me.participationStatus == .declined
     }
 
     /// Opens the phone's own "New Event" screen, filled in with a confirmed party.

@@ -16,7 +16,7 @@ describe('notification wording', () => {
     expect(all[1].title).toBe("It's on! Summer barbecue");
     expect(all[1].body).toBe("Saturday 12 June at 7pm, Our garden. Tap to add it to your calendar. (When's the Party)");
     expect(all[3].title).toBe("Sam's birthday is a week away");
-    expect(datesNudge({ calNames: ['A', 'B', 'C'] }).body).toContain('your calendars');
+    expect(datesNudge({ calNames: ['A', 'B', 'C'] }).body).toContain('your groups');
   });
   it('never uses an em dash and stays short', () => {
     for (const m of all) {

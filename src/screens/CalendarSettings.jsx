@@ -69,7 +69,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
     if (isOwner) { setChoosingOwner(true); return; }
     const ok = await confirmDialog({
       title: `Leave ${cal.name}?`, danger: true, confirmLabel: 'Leave',
-      body: 'Your dates and votes will be removed from this calendar. You can rejoin later with an invite link.',
+      body: 'Your dates and votes will be removed from this group. You can rejoin later with an invite link.',
     });
     if (ok) run(async () => { await leaveCalendar(calId); toast(`You've left ${cal.name}.`); navigate('/', { replace: true }); });
   };
@@ -91,14 +91,14 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
     const ok = await confirmDialog({
       title: `Delete ${cal.name}?`, danger: true, confirmLabel: 'Delete for everyone',
       body: alone
-        ? 'You\'re the only one here, so leaving deletes the calendar and everything in it. This can\'t be undone.'
-        : 'This deletes the calendar for everyone, including all dates and parties. This can\'t be undone.',
+        ? 'You\'re the only one here, so leaving deletes the group and everything in it. This can\'t be undone.'
+        : 'This deletes the group for everyone, including all dates and parties. This can\'t be undone.',
     });
-    if (ok) run(async () => { await deleteCalendar(calId); toast('Calendar deleted.'); navigate('/', { replace: true }); });
+    if (ok) run(async () => { await deleteCalendar(calId); toast('Group deleted.'); navigate('/', { replace: true }); });
   };
 
   return (
-    <Sheet title="Calendar settings" onClose={onClose} dirty={() => isAdmin && name.trim() !== cal.name && name.trim() !== ''}>
+    <Sheet title="Group settings" onClose={onClose} dirty={() => isAdmin && name.trim() !== cal.name && name.trim() !== ''}>
       {camera && <CameraSheet title="Background photo" shape="wide" facing="environment" file={camera.file} onCapture={save} onClose={() => setCamera(false)} />}
       <div class="stack lg">
         {isAdmin ? (
@@ -145,11 +145,11 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
             <Icon name="qr" /><span class="grow label">Invite link and QR code</span><Icon name="chevR" class="chev" />
           </button>
           <button class="list-item" disabled={busy} onClick={leave}>
-            <Icon name="logout" /><span class="grow label">Leave calendar</span>
+            <Icon name="logout" /><span class="grow label">Leave group</span>
           </button>
           {isOwner && (
             <button class="list-item" disabled={busy} onClick={() => remove(false)} style={{ color: 'var(--danger)' }}>
-              <Icon name="trash" /><span class="grow label">Delete calendar</span>
+              <Icon name="trash" /><span class="grow label">Delete group</span>
             </button>
           )}
         </div>
@@ -158,7 +158,7 @@ export function CalendarSettings({ calId, cal, customBg, detail, isAdmin, onClos
         <Sheet title="Who takes over?" labelledBy="owner-title" onClose={() => setChoosingOwner(false)}>
           {(close) => (
             <div class="stack">
-              <p class="muted">You own this calendar, so someone needs to take over before you leave. They'll become an admin.</p>
+              <p class="muted">You own this group, so someone needs to take over before you leave. They'll become an admin.</p>
               <ul class="list">
                 {[...others].sort((a, b) => (a.role === 'admin' ? -1 : 1) - (b.role === 'admin' ? -1 : 1)).map((m) => (
                   <li key={m.uid}>

@@ -79,7 +79,7 @@ async function start() {
   if (import.meta.env.VITE_DEMO_SIGNIN === '1') import('./demo.js').then((m) => m.demoSignIn());
   cals.startCalendars();
   if (isNative) import('./router.js').then((r) => startNativeShell(r.navigate));
-  import('./store/calendarOps.js').then((m) => m.startPartyDays());
+  import('./store/calendarOps.js').then((m) => { m.startPartyDays(); m.startCopyCheck(); });
   import('./store/overlays.js').then((m) => m.startOverlays());
   import('./store/directInvites.js').then((m) => m.startDirectInvites());
   render(<App />, root);

@@ -1,7 +1,8 @@
 # Scheduled jobs for The Get Together. This replaces Cloud Functions, so the
 # app stays on Firebase's free plan.
 #
-#   Every 15 minutes  pushes for new and confirmed parties, "vote closing" reminders
+#   Every 15 minutes  pushes for new and confirmed parties, "vote closing" reminders,
+#                     and busy-at-a-party days kept in step when a party changes
 #   Once a day        birthday reminders (7 days ahead), 30 day nudges, tidy up
 #   Once a week       refresh F1 race weekends and UK bank holidays
 #

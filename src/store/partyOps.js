@@ -1,9 +1,10 @@
 // Nominating, voting on and confirming parties.
-import { doc, collection, writeBatch, updateDoc, deleteDoc, deleteField, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, collection, writeBatch, updateDoc, deleteField, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user } from './session.js';
 import { settle } from './profile.js';
-import { addDays, londonEndOfDay, todayYmd } from '../lib/dates.js';
+import { addDays, londonEndOfDay, ukTodayYmd } from '../lib/dates.js';
+import { votesAfterMove } from '../lib/parties.js';
 
 const uid = () => user.value.uid;
 const partyRef = (calId, id) => doc(db, 'calendars', calId, 'parties', id);
@@ -30,6 +31,16 @@ function ask(batch, type, calId, partyId) {
   batch.set(doc(db, 'outbox', `${calId}_${partyId}_${type}`), { type, calId, partyId, by: uid(), at: serverTimestamp() });
 }
 
+/**
+ * Asks the scheduled job to work out party days again for everyone in this group: a confirmed
+ * party that is sent back to a vote or called off no longer makes the people going busy in
+ * their other groups (src/lib/partyFold.js). One request per group can be waiting. Moving a
+ * party asks too, through party_updated.
+ */
+function askPartyDays(batch, calId) {
+  batch.set(doc(db, 'outbox', `${calId}_party_days`), { type: 'party_days', calId, by: uid(), at: serverTimestamp() });
+}
+
 /** Returns { id, saved }: saved is 'queued' when the party is only on this phone so far. */
 export async function nominateParty(calId, fields) {
   const ref = doc(collection(db, 'calendars', calId, 'parties'));
@@ -44,15 +55,23 @@ export async function nominateParty(calId, fields) {
 }
 
 /**
- * Saves changes to a party. Moving it to a new date clears everyone's replies (they
- * answered for the old date) and puts it back to a vote, with the person moving it going.
+ * Saves changes to a party. edits holds only what was changed in the form (partyEdits in
+ * src/lib/parties.js), so an edit made on another phone meanwhile is never undone. Moving it
+ * to a new date clears everyone's replies (they answered for the old date) and puts it back
+ * to a vote, with the organiser still Going (votesAfterMove).
  */
-export async function updateParty(calId, party, fields) {
+export async function updateParty(calId, party, edits) {
   const batch = writeBatch(db);
-  const moved = fields.date !== party.date;
-  const keep = moved ? {} : { voteDeadline: party.voteDeadline };
-  const changes = { ...clean(fields), ...(fields.deadlineTouched || moved ? {} : keep), updatedAt: serverTimestamp() };
-  if (moved) Object.assign(changes, { votes: { [uid()]: 'going' }, status: 'proposed', confirmedBy: null, confirmedAt: null });
+  const changes = {};
+  if ('title' in edits) changes.title = edits.title.trim().replace(/\s+/g, ' ').slice(0, 80);
+  if ('date' in edits) changes.date = edits.date;
+  if ('time' in edits) changes.time = edits.time || '';
+  if ('place' in edits) changes.place = (edits.place || '').trim().slice(0, 120);
+  if ('details' in edits) changes.details = (edits.details || '').trim().slice(0, 2000);
+  if (edits.deadline) changes.voteDeadline = deadlineFrom(edits.deadline);
+  const moved = 'date' in changes && changes.date !== party.date;
+  if (moved) Object.assign(changes, { votes: votesAfterMove(party), status: 'proposed', confirmedBy: null, confirmedAt: null });
+  changes.updatedAt = serverTimestamp();
   batch.update(partyRef(calId, party.id), changes);
   ask(batch, 'party_updated', calId, party.id);
   return settle(batch.commit());
@@ -70,18 +89,35 @@ export async function confirmParty(calId, partyId) {
   return settle(batch.commit());
 }
 
-/** Back to voting. If voting had already closed, it reopens until the day before the party (or today). */
+/**
+ * Back to voting. If voting had already closed, it reopens until the day before the party (or
+ * today, both UK days). Everyone told it was on hears it isn't confirmed any more.
+ */
 export function reopenParty(calId, party) {
   const changes = { status: 'proposed', confirmedBy: null, confirmedAt: null };
   const closed = party.voteDeadline && party.voteDeadline.toMillis && party.voteDeadline.toMillis() <= Date.now();
   if (closed) {
-    const today = todayYmd();
+    const today = ukTodayYmd();
     const before = addDays(party.date, -1);
     changes.voteDeadline = deadlineFrom(before > today ? before : today);
   }
-  return settle(updateDoc(partyRef(calId, party.id), changes));
+  const batch = writeBatch(db);
+  batch.update(partyRef(calId, party.id), changes);
+  ask(batch, 'party_updated', calId, party.id);
+  askPartyDays(batch, calId);
+  return settle(batch.commit());
 }
 
-export function deleteParty(calId, partyId) {
-  return settle(deleteDoc(partyRef(calId, partyId)));
+/**
+ * Calls a party off. The request for the "called off" push carries the party's title and
+ * date, as the party itself will have gone by the time the job runs.
+ */
+export function deleteParty(calId, party) {
+  const batch = writeBatch(db);
+  batch.delete(partyRef(calId, party.id));
+  batch.set(doc(db, 'outbox', `${calId}_${party.id}_party_cancelled`), {
+    type: 'party_cancelled', calId, partyId: party.id, title: party.title, date: party.date, by: uid(), at: serverTimestamp(),
+  });
+  askPartyDays(batch, calId);
+  return settle(batch.commit());
 }

@@ -6,22 +6,30 @@ import {
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
-import { addDays, todayYmd } from '../lib/dates.js';
+import { addDays, todayYmd, ukTodayYmd } from '../lib/dates.js';
 import { toast } from '../ui/kit.jsx';
+import { navigate } from '../router.js';
 
 /**
  * Groups I've been taken out of (removed by an admin, or deleted by the owner), by id,
  * with their name, so opening an old link says "You're no longer in Skidz" rather than
- * a vague "not in this calendar". Kept on this device only, the last 20.
+ * a vague "not in this calendar". Kept on this device only, the last 20. Each is the name,
+ * or { n: name, w: 'deleted' } when the group is known to have been deleted by its owner.
  */
 const GONE_KEY = 'gt.goneGroups';
 function goneList() {
   try { const v = JSON.parse(localStorage.getItem(GONE_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
-export function goneName(id) { const n = goneList()[id]; return typeof n === 'string' ? n : ''; }
-function rememberGone(id, name) {
+export function goneName(id) {
+  const n = goneList()[id];
+  return typeof n === 'string' ? n : n && typeof n.n === 'string' ? n.n : '';
+}
+/** 'deleted' when the group was deleted by its owner, otherwise '' (removed, or not sure which). */
+export function goneWhy(id) { const n = goneList()[id]; return n && n.w === 'deleted' ? 'deleted' : ''; }
+function rememberGone(id, name, why = '') {
   try {
-    const all = { ...goneList(), [id]: String(name).slice(0, 60) };
+    const clean = String(name).slice(0, 60);
+    const all = { ...goneList(), [id]: why === 'deleted' ? { n: clean, w: 'deleted' } : clean };
     const keys = Object.keys(all);
     for (const k of keys.slice(0, Math.max(0, keys.length - 20))) delete all[k];
     localStorage.setItem(GONE_KEY, JSON.stringify(all));
@@ -30,6 +38,44 @@ function rememberGone(id, name) {
 /** Leaving or deleting a group myself: no "you're no longer in" message for it. */
 const leaving = new Set();
 export function expectGone(id, on = true) { if (on) leaving.add(id); else leaving.delete(id); }
+
+/**
+ * Who ran each of my groups when this phone last saw it, so that when one is handed to me
+ * (its owner left, or deleted their account) I'm told once: "Alex handed Alex's Get Together
+ * to you." Kept on this device only.
+ */
+const OWNERS_KEY = 'gt.groupOwners';
+function ownersSeen() {
+  try { const v = JSON.parse(localStorage.getItem(OWNERS_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+}
+function noticeOwner(id, data) {
+  const me = myUid();
+  if (!me || !data || typeof data.ownerId !== 'string') return;
+  const seen = ownersSeen();
+  const before = seen[id];
+  if (before === data.ownerId) return;
+  try {
+    const keep = Object.fromEntries(Object.entries({ ...seen, [id]: data.ownerId }).slice(-60));
+    localStorage.setItem(OWNERS_KEY, JSON.stringify(keep));
+  } catch { /* ignore */ }
+  if (!before || before === me || data.ownerId !== me) return;
+  handedToMe(id, data, before);
+}
+async function handedToMe(id, data, fromId) {
+  let from = '';
+  try {
+    const snap = await getDocFromCache(doc(db, 'calendars', id, 'members', fromId));
+    if (snap.exists()) from = String(snap.data().displayName || '').split(' ')[0];
+  } catch { /* not on this phone */ }
+  const name = data.name || 'this group';
+  // Still named after the person who ran it ("Alex's Get Together")? Offer to rename it.
+  const mine = String((profile.value && profile.value.displayName) || '').split(' ')[0];
+  const named = /'s Get Together$/.test(name) && !(mine && name.startsWith(`${mine}'s `));
+  toast(`${from ? `${from} handed ${name} to you` : `${name} is yours now`}. You run it${named ? ', and can rename it' : ''}.`, {
+    duration: 10000,
+    action: named ? { label: 'Rename', run: () => navigate(`/c/${id}?settings=1`) } : null,
+  });
+}
 
 /**
  * Photos and backgrounds are big, so they are not watched live. Each carries a
@@ -67,7 +113,7 @@ function subscribe(id) {
   const listenDoc = () => onSnapshot(doc(db, 'calendars', id), (snap) => {
     if (!snap.exists()) {
       // Deleted by its owner (or not yet synced from the server).
-      if (!snap.metadata.fromCache) forget(id);
+      if (!snap.metadata.fromCache) forget(id, undefined, 'deleted');
       return;
     }
     const data = snap.data();
@@ -76,9 +122,10 @@ function subscribe(id) {
       // owner and it isn't being deleted on this phone right now, finish the job quietly.
       if (leaving.has(id)) return;
       if (myUid() && data.ownerId === myUid()) { patch(id, { status: 'gone', data }); resumeDelete(id); }
-      else forget(id, data.name);
+      else forget(id, data.name, 'deleted');
       return;
     }
+    noticeOwner(id, data);
     patch(id, { status: 'ok', data });
     const bg = data.background || {};
     if (bg.type === 'custom') {
@@ -105,8 +152,12 @@ function subscribe(id) {
   });
 
   entry.stops.push(listenDoc());
+  // Parties still to come. From the day before the UK date (and the phone's, if that's earlier),
+  // so a party that is today in the UK is loaded on a phone that is already on tomorrow, and
+  // the screens then judge them by the UK date (src/lib/parties.js).
+  const from = addDays([todayYmd(), ukTodayYmd()].sort()[0], -1);
   entry.stops.push(onSnapshot(
-    query(collection(db, 'calendars', id, 'parties'), where('date', '>=', todayYmd()), orderBy('date')),
+    query(collection(db, 'calendars', id, 'parties'), where('date', '>=', from), orderBy('date')),
     (snap) => patch(id, { parties: snap.docs.map((d) => ({ id: d.id, ...d.data() })), partiesLoaded: true }),
     () => patch(id, { partiesLoaded: true }),
   ));
@@ -137,15 +188,18 @@ async function resumeDelete(id) {
   } finally { resuming.delete(id); }
 }
 
-/** The calendar has gone, or I am no longer in it: tidy my list. */
-function forget(id, knownName) {
+/**
+ * The calendar has gone, or I am no longer in it: tidy my list. why: 'deleted' when its owner
+ * deleted it (then everyone is told that, not that they're no longer in it), otherwise ''.
+ */
+function forget(id, knownName, why = '') {
   const prev = calendars.value[id];
   const name = (prev && prev.data && prev.data.name) || knownName;
   const byMe = leaving.has(id);
   leaving.delete(id);
   if (!byMe && name && myCalendarIds().includes(id) && !(prev && prev.status === 'gone')) {
-    rememberGone(id, name);
-    toast(`You're no longer in ${name}.`, { duration: 6000 });
+    rememberGone(id, name, why);
+    toast(why === 'deleted' ? `${name} was deleted by its owner.` : `You're no longer in ${name}.`, { duration: 6000 });
   }
   patch(id, { status: 'gone' });
   const u = user.value;

@@ -7,15 +7,41 @@
 // Nobody can search for other people: an email invite only reaches someone if the
 // sender already knows their exact, verified address.
 import { signal, effect } from '@preact/signals';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import {
+  collection, deleteDoc, doc, getDoc, getDocFromCache, getDocs, onSnapshot, query, serverTimestamp, setDoc, where,
+} from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
 import { joinCalendar } from './calendarOps.js';
 import { myCalendarIds } from './calendars.js';
 import { settle } from '../lib/settle.js';
+import { checkInvites } from '../lib/inviteCheck.js';
 
-/** Invites waiting for me: [{ id, calId, calName, fromName, token }] */
+/**
+ * Invites waiting for me: [{ id, calId, calName, fromName, token, ownerName }]. calName and
+ * ownerName are the group's real ones, from its invite (what joining actually joins), never
+ * just what the sender's invite says. Invites to a group that has closed, or whose link has
+ * been reset, aren't shown (and are tidied away).
+ */
 export const myInvites = signal([]);
+
+/**
+ * What an invite really leads to: { calName, ownerName } from the group's own invite (the same
+ * record joining checks), or null when that link has been reset or the group deleted, and
+ * undefined when it can't be checked right now (no signal). Read once per invite.
+ */
+const realCache = new Map();
+async function realGroup(inv) {
+  if (realCache.has(inv.token)) return realCache.get(inv.token);
+  try {
+    const snap = await getDoc(doc(db, 'invites', inv.token));
+    const d = snap.exists() ? snap.data() : null;
+    const out = d && !d.revoked && d.calId === inv.calId ? { calName: d.calName, ownerName: d.ownerName || '' } : null;
+    realCache.set(inv.token, out);
+    return out;
+  } catch { return undefined; }
+}
+const dropInvite = (inv) => deleteDoc(doc(db, 'directInvites', inv.id)).catch(() => {});
 
 const cleanEmail = (e) => String(e || '').trim().toLowerCase();
 export const looksLikeEmail = (e) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(cleanEmail(e));
@@ -28,11 +54,15 @@ export function startDirectInvites() {
     const u = user.value;
     if (!u) { myInvites.value = []; return; }
     const found = { uid: [], email: [] };
-    const publish = () => {
+    let round = 0;
+    const publish = async () => {
       const seen = new Set();
       const mine = myCalendarIds();
-      myInvites.value = [...found.uid, ...found.email]
+      const list = [...found.uid, ...found.email]
         .filter((i) => !seen.has(i.calId) && seen.add(i.calId) && !mine.includes(i.calId));
+      const n = ++round;
+      const checked = await checkInvites(list, realGroup, dropInvite);
+      if (n === round && user.value === u) myInvites.value = checked;
     };
     const listen = (key, q) => stops.push(onSnapshot(q, (snap) => {
       found[key] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -51,11 +81,24 @@ export function startDirectInvites() {
   });
 }
 
-const base = (calId, cal) => ({
-  calId, calName: String(cal.name || '').slice(0, 60), token: cal.inviteToken,
-  fromUid: user.value.uid, fromName: String((profile.value && profile.value.displayName) || 'A friend').slice(0, 40),
-  createdAt: serverTimestamp(),
-});
+/**
+ * The invite's details. The rules check the group's name and my name against the group's
+ * own records, so they come from there: my name as it is in this group (it's normally the
+ * same as my profile, but a name change on a phone with no signal can lag behind).
+ */
+async function base(calId, cal) {
+  let fromName = (profile.value && profile.value.displayName) || '';
+  const ref = doc(db, 'calendars', calId, 'members', user.value.uid);
+  try { const snap = await getDocFromCache(ref); if (snap.exists()) fromName = snap.data().displayName || fromName; }
+  catch {
+    try { const snap = await getDoc(ref); if (snap.exists()) fromName = snap.data().displayName || fromName; } catch { /* use my profile name */ }
+  }
+  return {
+    calId, calName: String(cal.name || ''), token: cal.inviteToken,
+    fromUid: user.value.uid, fromName: String(fromName),
+    createdAt: serverTimestamp(),
+  };
+}
 
 /**
  * Sends an invite. Returns 'sent', 'already' (one is waiting for them), or 'queued' (no
@@ -68,12 +111,12 @@ async function sendInvite(id, data) {
 }
 
 /** Invites someone I share another calendar with. */
-export const inviteMember = (calId, cal, toUid) => sendInvite(`${calId}_${toUid}`, { ...base(calId, cal), toUid });
+export const inviteMember = async (calId, cal, toUid) => sendInvite(`${calId}_${toUid}`, { ...(await base(calId, cal)), toUid });
 
 /** Invites an email address. */
-export function inviteEmail(calId, cal, email) {
+export async function inviteEmail(calId, cal, email) {
   const toEmail = cleanEmail(email);
-  return sendInvite(`${calId}~${toEmail}`, { ...base(calId, cal), toEmail });
+  return sendInvite(`${calId}~${toEmail}`, { ...(await base(calId, cal)), toEmail });
 }
 
 /** Joins the calendar, then tidies the invite away. Returns { calId, saved } like joinCalendar. */

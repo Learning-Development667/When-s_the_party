@@ -52,7 +52,7 @@ export function PeopleTab({ calId, cal, detail, isAdmin, onInvite }) {
         </ul>
       )}
       {members.length === 1 && (
-        <p class="notice">It's just you so far. Invite your people and the calendar comes alive.</p>
+        <p class="notice">It's just you so far. Invite your people and the group comes alive.</p>
       )}
       {picked && <MemberSheet calId={calId} member={picked} photo={photos[picked.uid]} onInvite={onInvite} onClose={() => setPicked(null)} />}
     </div>

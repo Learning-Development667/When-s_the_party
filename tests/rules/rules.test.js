@@ -115,6 +115,7 @@ describe('a non-member can read nothing in a calendar', () => {
       await assertFails(getDocs(collection(db, 'users')));
       await assertFails(getDoc(doc(db, 'users/alice/private/photo')));
       await assertFails(getDoc(doc(db, 'users/alice/private/availability')));
+      await assertFails(getDoc(doc(db, 'users/alice/private/imported')));
       await assertFails(getDoc(doc(db, 'users/alice/owned/1')));
     });
     it(`${who}: cannot list invites or read the outbox or server collections`, async () => {
@@ -234,7 +235,9 @@ describe('availability', () => {
     await assertSucceeds(setDoc(ref, { days: { '2027-06-15': 'm' }, repeat: { 3: 'e' } }, { mergeFields: ['days.2027-06-15', 'repeat.3'] }));
     await assertSucceeds(setDoc(ref, { days: { '2027-06-12': deleteField() } }, { mergeFields: ['days.2027-06-12'] }));
     await assertSucceeds(setDoc(ref, { cycle: { 2: { s: 'b', on: 1, off: 1, from: '2026-12-01' } }, mode: 'free' }, { mergeFields: ['cycle.2', 'mode'] }));
-    await assertSucceeds(setDoc(ref, { auto: { '2027-06-20': 'b' } }, { mergeFields: ['auto'] }));
+    // Party days are folded into days: a group copy never carries the party layer itself.
+    await assertFails(setDoc(ref, { auto: { '2027-06-20': 'b' } }, { mergeFields: ['auto'] }));
+    await assertSucceeds(setDoc(ref, { days: { '2027-06-20': 'b' }, auto: deleteField() }, { mergeFields: ['days.2027-06-20', 'auto'] }));
     const after = (await getDoc(ref)).data();
     if (after.days['2027-06-12'] || after.days['2027-06-14'] !== 'b' || after.days['2027-06-15'] !== 'm' || after.repeat['2'] !== 'b' || after.repeat['3'] !== 'e') {
       throw new Error(`unexpected merge result ${JSON.stringify(after)}`);
@@ -282,6 +285,26 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'e', on: 50, off: 1, from: '2026-12-01' } } }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 9: { s: 'e', on: 3, off: 1, from: '2026-12-01' } } }));
   });
+  it('a pattern carried over a switch of marking way says what its off weeks are, as a status letter only', async () => {
+    const db = as('bob');
+    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, mode: 'free', cycle: { 1: { s: 'b', on: 3, off: 1, from: '2026-11-30', o: 'f' } } }));
+    await assertSucceeds(setDoc(doc(db, 'users/bob/private/availability'), { cycle: { 1: { s: 'f', on: 1, off: 3, from: '2026-11-30', until: '2027-03-01', o: 'b' } } }, { mergeFields: ['cycle.1'] }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 1: { s: 'b', on: 3, off: 1, from: '2026-11-30', o: 'Night shift' } } }));
+    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 1: { s: 'b', on: 3, off: 1, from: '2026-11-30', o: 1 } } }));
+  });
+  it('my record of imported days is mine alone, and only dates with a status letter', async () => {
+    const mine = doc(as('bob'), 'users/bob/private/imported');
+    await assertSucceeds(setDoc(mine, { days: { '2027-01-08': 'b', '2027-01-09': 'm' } }));
+    await assertSucceeds(getDoc(mine));
+    await assertSucceeds(setDoc(mine, { days: {} }));
+    await assertFails(setDoc(mine, { days: { '2027-01-08': 'Edinburgh' } }));
+    await assertFails(setDoc(mine, { days: { '2027-01-08': 'b' }, titles: { '2027-01-08': 'Edinburgh' } }));
+    await assertFails(setDoc(mine, { days: { Edinburgh: 'b' } }));
+    await assertFails(getDoc(doc(as('carol'), 'users/bob/private/imported')));
+    await assertFails(setDoc(doc(as('carol'), 'users/bob/private/imported'), { days: {} }));
+    await assertFails(setDoc(doc(as('bob'), 'users/bob/private/somethingElse'), { days: {} }));
+    await assertSucceeds(deleteDoc(mine));
+  });
   it('a repeating pattern can have an end date, and nothing else is added', async () => {
     const db = as('bob');
     await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: '2027-03-30' } } }));
@@ -291,13 +314,29 @@ describe('availability', () => {
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: 0, from: '2026-12-01', until: 20270330 } } }));
     await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, cycle: { 2: { s: 'b', on: 1, off: -1, from: '2026-12-01' } } }));
   });
-  it('the "at a party" layer is a status letter too, never the party itself', async () => {
+  it('the "at a party" layer is a status letter too, never the party itself, and only in my private copy', async () => {
     const db = as('bob');
-    await assertSucceeds(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'b', '2027-06-13': 'm' } }));
-    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'Summer bash at the garden' } }));
-    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { 'Summer bash': 'b' } }));
-    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'e' } }));
-    await assertFails(setDoc(doc(db, 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: 'cal2/p9' }));
+    const master = doc(db, 'users/bob/private/availability');
+    await assertSucceeds(setDoc(master, { days: {}, repeat: {}, auto: { '2027-06-12': 'b', '2027-06-13': 'm' } }));
+    await assertFails(setDoc(master, { days: {}, repeat: {}, auto: { '2027-06-12': 'Summer bash at the garden' } }));
+    await assertFails(setDoc(master, { days: {}, repeat: {}, auto: { 'Summer bash': 'b' } }));
+    await assertFails(setDoc(master, { days: {}, repeat: {}, auto: { '2027-06-12': 'e' } }));
+    await assertFails(setDoc(master, { days: {}, repeat: {}, auto: 'cal2/p9' }));
+  });
+  it("a group's copy can't mark a day as a party day (beta round 2): party days are plain marks there", async () => {
+    const db = as('bob');
+    const copy = doc(db, 'calendars/cal1/availability/bob');
+    await assertFails(setDoc(copy, { days: {}, repeat: {}, auto: { '2027-06-12': 'b' } }));
+    await assertFails(setDoc(copy, { auto: { '2027-06-13': 'm' } }, { mergeFields: ['auto'] }));
+    await assertSucceeds(setDoc(copy, { days: { '2027-06-12': 'b', '2027-06-13': 'm' }, repeat: {} }));
+    // Older versions sent an empty layer when joining: still fine.
+    await assertSucceeds(setDoc(copy, { days: {}, repeat: {}, auto: {} }));
+    // A copy saved before this change still has the layer: any save has to take it away.
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/availability/bob'), { days: {}, repeat: {}, auto: { '2027-06-12': 'b' } });
+    });
+    await assertFails(setDoc(copy, { days: { '2027-06-14': 'b' } }, { mergeFields: ['days.2027-06-14'] }));
+    await assertSucceeds(setDoc(copy, { days: { '2027-06-12': 'b', '2027-06-14': 'b' }, auto: deleteField() }, { mergeFields: ['days.2027-06-12', 'days.2027-06-14', 'auto'] }));
   });
 });
 
@@ -508,6 +547,20 @@ describe('admins and the owner', () => {
     b.delete(doc(db, 'calendars/cal1/members/alice'));
     await assertSucceeds(b.commit());
   });
+  it('the owner can hand over first, naming the new owner on the invite page, then leave (beta round 2)', async () => {
+    const db = as('alice');
+    const hand = writeBatch(db);
+    hand.update(doc(db, 'calendars/cal1/members/bob'), { role: 'admin' });
+    hand.update(doc(db, 'calendars/cal1'), { ownerId: 'bob' });
+    hand.set(doc(db, `invites/${TOKEN}`), { calId: 'cal1', calName: "When's the Party", ownerName: 'Bob', createdAt: serverTimestamp() });
+    await assertSucceeds(hand.commit());
+    const leave = writeBatch(db);
+    leave.delete(doc(db, 'calendars/cal1/members/alice'));
+    leave.delete(doc(db, 'calendars/cal1/availability/alice'));
+    leave.delete(doc(db, 'calendars/cal1/photos/alice'));
+    leave.update(doc(db, 'users/alice'), { calendarIds: [] });
+    await assertSucceeds(leave.commit());
+  });
   it('the owner cannot hand over to a plain member or a stranger', async () => {
     await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1'), { ownerId: 'bob' }));
     await assertFails(updateDoc(doc(as('alice'), 'calendars/cal1'), { ownerId: 'carol' }));
@@ -676,6 +729,24 @@ describe('parties and votes', () => {
   it('an organiser who leaves can take their name off', async () => {
     await assertSucceeds(updateDoc(doc(as('bob'), 'calendars/cal1/parties/p1'), { createdBy: null, 'votes.bob': deleteField() }));
   });
+  it("an admin moving someone else's party keeps the organiser Going, without putting themselves down (beta round 2)", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/parties/p1'), party('bob', { votes: { bob: 'going', dave: 'cant', alice: 'maybe' } }));
+    });
+    const dave = as('dave');
+    const move = { date: '2027-09-11', status: 'proposed', confirmedBy: null, confirmedAt: null, updatedAt: serverTimestamp() };
+    // Only the organiser, only as Going, and only while moving it.
+    await assertFails(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { ...move, votes: { bob: 'cant' } }));
+    await assertFails(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { ...move, votes: { bob: 'going', alice: 'going' } }));
+    await assertFails(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { votes: { bob: 'going' } }));
+    await assertSucceeds(updateDoc(doc(dave, 'calendars/cal1/parties/p1'), { ...move, votes: { bob: 'going' } }));
+  });
+  it('a member who does not run a party cannot move it keeping the organiser', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/members/erin'), member('erin'));
+    });
+    await assertFails(updateDoc(doc(as('erin'), 'calendars/cal1/parties/p1'), { date: '2027-09-11', votes: { bob: 'going' } }));
+  });
 });
 
 describe('notification requests and shared data', () => {
@@ -694,6 +765,76 @@ describe('notification requests and shared data', () => {
     await assertFails(setDoc(doc(db, 'outbox/cal1_p1_party_nominated'), { ...ok, at: Timestamp.fromMillis(5) }));
     await assertFails(getDoc(doc(db, 'outbox/cal1_p1_party_nominated')));
     await assertFails(deleteDoc(doc(db, 'outbox/cal1_p1_party_nominated')));
+  });
+  it('any member can ask for party days to be worked out again for their group, and nothing else', async () => {
+    const ask = { type: 'party_days', calId: 'cal1', by: 'bob', at: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(as('bob'), 'outbox/cal1_party_days'), ask));
+    await assertSucceeds(setDoc(doc(as('bob'), 'outbox/cal1_party_days'), ask));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_p1_party_days'), ask));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_party_days'), { ...ask, partyId: 'p1' }));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_party_days'), { ...ask, uid: 'alice' }));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_party_days'), { ...ask, by: 'alice' }));
+    await assertFails(setDoc(doc(as('carol'), 'outbox/cal1_party_days'), { ...ask, by: 'carol' }));
+    // Calling a party off asks in the same step.
+    const db = as('bob');
+    const b = writeBatch(db);
+    b.delete(doc(db, 'calendars/cal1/parties/p1'));
+    b.set(doc(db, 'outbox/cal1_party_days'), ask);
+    await assertSucceeds(b.commit());
+    // So does the owner closing the group to delete it.
+    const a = as('alice');
+    const close = writeBatch(a);
+    close.update(doc(a, 'calendars/cal1'), { deleting: true, updatedAt: serverTimestamp() });
+    close.set(doc(a, `invites/${TOKEN}`), { calId: 'cal1', revoked: true });
+    close.set(doc(a, 'outbox/cal1_party_days'), { ...ask, by: 'alice' });
+    await assertSucceeds(close.commit());
+  });
+  it('calling a party off can ask for a "called off" push carrying its title and date, only in the same step and only by whoever runs it', async () => {
+    const ask = { type: 'party_cancelled', calId: 'cal1', partyId: 'p1', title: 'Summer bash', date: '2027-06-12', by: 'bob', at: serverTimestamp() };
+    // Not while the party is still there.
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_p1_party_cancelled'), ask));
+    // Not by a member who doesn't run it, even deleting it in the same step (the delete fails too).
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'calendars/cal1/members/erin'), member('erin'));
+    });
+    const e = as('erin');
+    const eb = writeBatch(e);
+    eb.delete(doc(e, 'calendars/cal1/parties/p1'));
+    eb.set(doc(e, 'outbox/cal1_p1_party_cancelled'), { ...ask, by: 'erin' });
+    await assertFails(eb.commit());
+    // Shape: no extra fields, a real date, the fixed id, as myself.
+    for (const bad of [{ ...ask, uid: 'alice' }, { ...ask, date: 'soon' }, { ...ask, title: '' }, { ...ask, title: 'x'.repeat(81) }, { ...ask, by: 'alice' }]) {
+      const db = as('bob');
+      const b = writeBatch(db);
+      b.delete(doc(db, 'calendars/cal1/parties/p1'));
+      b.set(doc(db, 'outbox/cal1_p1_party_cancelled'), bad);
+      await assertFails(b.commit());
+    }
+    const db = as('bob');
+    const wrongId = writeBatch(db);
+    wrongId.delete(doc(db, 'calendars/cal1/parties/p1'));
+    wrongId.set(doc(db, 'outbox/cal1_other_party_cancelled'), ask);
+    await assertFails(wrongId.commit());
+    // The organiser, deleting it, with party days worked out again.
+    const b = writeBatch(db);
+    b.delete(doc(db, 'calendars/cal1/parties/p1'));
+    b.set(doc(db, 'outbox/cal1_p1_party_cancelled'), ask);
+    b.set(doc(db, 'outbox/cal1_party_days'), { type: 'party_days', calId: 'cal1', by: 'bob', at: serverTimestamp() });
+    await assertSucceeds(b.commit());
+  });
+  it('an admin can call off someone else\'s party with the push request', async () => {
+    const db = as('dave');
+    const b = writeBatch(db);
+    b.delete(doc(db, 'calendars/cal1/parties/p1'));
+    b.set(doc(db, 'outbox/cal1_p1_party_cancelled'), { type: 'party_cancelled', calId: 'cal1', partyId: 'p1', title: 'Summer bash', date: '2027-06-12', by: 'dave', at: serverTimestamp() });
+    await assertSucceeds(b.commit());
+  });
+  it('the other requests still cannot carry a title or date', async () => {
+    const ok = { type: 'party_updated', calId: 'cal1', partyId: 'p1', by: 'bob', at: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(as('bob'), 'outbox/cal1_p1_party_updated'), ok));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_p1_party_updated'), { ...ok, title: 'Custom' }));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_p1_party_updated'), { ...ok, date: '2027-06-12' }));
+    await assertFails(setDoc(doc(as('bob'), 'outbox/cal1_p1_party_cancelled'), { ...ok, type: 'party_cancelled' }));
   });
   it('only an admin can ask for a removed member to be tidied away, and only once they are gone', async () => {
     const ask = { type: 'member_removed', calId: 'cal1', uid: 'bob', by: 'dave', at: serverTimestamp() };
@@ -738,7 +879,8 @@ describe('feedback', () => {
 });
 
 describe('inviting someone who already uses the app', () => {
-  const inv = (by, extra) => ({ calId: 'cal1', calName: "When's the Party", token: TOKEN, fromUid: by, fromName: 'Bob', createdAt: serverTimestamp(), ...extra });
+  // fromName is the sender's name in the group (the test members are named after their ids).
+  const inv = (by, extra) => ({ calId: 'cal1', calName: "When's the Party", token: TOKEN, fromUid: by, fromName: by, createdAt: serverTimestamp(), ...extra });
   const asEmail = (uid, email, verified = true) => env.authenticatedContext(uid, { email, email_verified: verified }).firestore();
   it('any member can invite another person, with the current invite code only', async () => {
     await assertSucceeds(setDoc(doc(as('bob'), 'directInvites/cal1_carol'), inv('bob', { toUid: 'carol' })));
@@ -748,6 +890,16 @@ describe('inviting someone who already uses the app', () => {
     await assertFails(setDoc(doc(as('bob'), 'directInvites/whatever'), inv('bob', { toUid: 'erin' })));
     await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('alice', { toUid: 'erin' })));
     await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin', note: 'hi' })));
+  });
+  it("can't pretend to come from someone else or name a different group (beta round 2)", async () => {
+    // Bob is in cal1 as "bob". He can't sign an invite as Alice, or call cal1 by Carol's group's name.
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin', fromName: 'alice' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin', calName: 'Carol only' })));
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin', fromName: 'Alice', calName: "Carol's Get Together" })));
+    await assertSucceeds(setDoc(doc(as('bob'), 'directInvites/cal1_erin'), inv('bob', { toUid: 'erin' })));
+    // Nor invite to a group that is being deleted.
+    await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore(), 'calendars/cal1'), { deleting: true }); });
+    await assertFails(setDoc(doc(as('bob'), 'directInvites/cal1_carol'), inv('bob', { toUid: 'carol' })));
   });
   it('only the sender and the receiver can see it, and either can delete it; it is never edited', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => { await setDoc(doc(ctx.firestore(), 'directInvites/cal1_carol'), { ...inv('bob', { toUid: 'carol' }), createdAt: Timestamp.now() }); });

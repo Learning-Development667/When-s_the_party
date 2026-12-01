@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Icon } from '../ui/icons.jsx';
 import { confirmDialog, Empty, Sheet, toast, useAction } from '../ui/kit.jsx';
 import { user } from '../store/session.js';
@@ -7,9 +7,9 @@ import { addDays, fmtDay, fmtTime, isValidYmd, londonYmd, MONTHS_SHORT, relative
 import { activeFilterCount, dayLabel, peopleLine, quietFamilyDay, scoreRange, shortLine, topDates, withOwnParties } from '../lib/scoring.js';
 import { loadFilters } from './DatesTab.jsx';
 import { haptic } from '../lib/util.js';
-import { partyProblems, votingOpen } from '../lib/parties.js';
+import { myReplyPrompt, partyEdits, partyProblems, votingOpen } from '../lib/parties.js';
 import { PARTY_FIELDS } from '../lib/forms.js';
-import { useToday } from '../lib/useToday.js';
+import { useUkToday } from '../lib/useToday.js';
 import { navigate } from '../router.js';
 import { QUEUED, savedText } from '../lib/settle.js';
 
@@ -30,7 +30,8 @@ export { votingOpen };
 
 function PartyCard({ calId, party, members, today }) {
   const counts = voteCounts(party, members);
-  const mine = (party.votes || {})[user.value.uid];
+  // The same parties the Parties badge and Vote now count; a confirmed one just asks.
+  const prompt = myReplyPrompt(party, user.value.uid, today);
   const past = party.date < today;
   const confirmed = party.status === 'confirmed';
   return (
@@ -44,7 +45,7 @@ function PartyCard({ calId, party, members, today }) {
         <span class="title">{party.title}</span>
         <span class="sub">{fmtDay(party.date, { weekday: 'long' })}{party.time ? ` at ${fmtTime(party.time)}` : ''}{party.place ? ` · ${party.place}` : ''}</span>
         <span class="sub">Going {counts.going.length} · Maybe {counts.maybe.length} · Can't {counts.cant.length}
-          {!past && !mine && votingOpen(party) ? <strong class="needs-vote"> · Your vote needed</strong> : null}</span>
+          {prompt === 'needed' ? <strong class="needs-vote"> · Your vote needed</strong> : prompt === 'going?' ? <strong class="needs-vote"> · Are you going?</strong> : null}</span>
       </span>
       <Icon name="chevR" class="chev" />
     </a>
@@ -54,7 +55,8 @@ function PartyCard({ calId, party, members, today }) {
 export function PartiesTab({ calId, detail, onNominate }) {
   const parties = detail.parties.value;
   const members = detail.members.value || [];
-  const today = useToday();
+  // Parties are UK events: past and upcoming go by the UK date, wherever the phone is.
+  const today = useUkToday();
   const [showPast, setShowPast] = useState(false);
   if (parties === null) {
     return <div class="stack">{[0, 1].map((i) => <div key={i} class="skel" style={{ height: '108px', borderRadius: '20px' }} aria-hidden="true" />)}</div>;
@@ -88,8 +90,13 @@ export function PartiesTab({ calId, detail, onNominate }) {
 }
 
 /** Nominate a new party, or edit one (pass `party`). */
-export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
-  const today = useToday();
+export function NominateSheet({ calId, detail, initialDate, party: live, onClose }) {
+  // UK date: the earliest date, the default voting deadline and "already passed" match what
+  // UK friends see, so a party suggested on a New York evening isn't closed the moment it's saved.
+  const today = useUkToday();
+  // The party as the form opened (moved on for boxes not touched if it changes on another
+  // phone meanwhile). Saving sends only what was changed against it.
+  const [party, setBase] = useState(live || null);
   const members = detail.members.value || [];
   const remote = detail.availability.value;
   const parties = detail.parties.value;
@@ -121,6 +128,28 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
   const [touchedDeadline, setTouchedDeadline] = useState(false);
   const [busy, run] = useAction();
 
+  // The party changed on another device while this was open: bring in what changed there
+  // for every box not edited here, and say so. Boxes edited here keep their new value.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  const liveKey = live ? [live.title, live.date, live.time, live.place, live.details, live.status, live.voteDeadline && live.voteDeadline.toMillis ? live.voteDeadline.toMillis() : 0].join('\u0001') : '';
+  const baseKey = useRef(liveKey);
+  useEffect(() => {
+    if (!live || !party || liveKey === baseKey.current) return;
+    baseKey.current = liveKey;
+    const follow = (now, was, next, set) => { if (now === was && next !== was) set(next); };
+    follow(title, party.title || '', live.title || '', setTitle);
+    follow(time, party.time || '', live.time || '', setTime);
+    follow(place, party.place || '', live.place || '', setPlace);
+    follow(details, party.details || '', live.details || '', setDetails);
+    const liveDeadline = live.voteDeadline && live.voteDeadline.toDate ? londonYmd(live.voteDeadline.toDate()) : '';
+    if (date === party.date && live.date !== party.date) {
+      setDate(live.date);
+      if (!touchedDeadline) setDeadline(liveDeadline || startDeadline(live.date));
+    } else if (deadline === existingDeadline && !touchedDeadline) setDeadline(liveDeadline);
+    setBase(live);
+    setChangedElsewhere(true);
+  }, [liveKey]);
+
   const pickDate = (d) => {
     setDate(d);
     if (!touchedDeadline && isValidYmd(d)) setDeadline(startDeadline(d));
@@ -144,18 +173,26 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
       return;
     }
     run(async () => {
-      const fields = { title, date, time, place, details, deadline, deadlineTouched: deadline !== existingDeadline };
+      const fields = { title, date, time, place, details, deadline };
       if (party) {
-        const others = Object.keys(party.votes || {}).filter((u) => u !== user.value.uid).length;
-        if (moved && others) {
+        // Only what was changed here, so an edit made on another phone meanwhile stays.
+        const edits = partyEdits(party, fields, existingDeadline);
+        if (!Object.keys(edits).length) { close(); return; }
+        const now = live || party;
+        const moving = 'date' in edits && edits.date !== now.date;
+        const me = user.value.uid;
+        const others = Object.keys(now.votes || {}).filter((u) => u !== me && u !== now.createdBy).length;
+        if (moving && others) {
+          const organiser = now.createdBy && now.createdBy !== me ? members.find((m) => m.uid === now.createdBy) : null;
+          const keeps = now.createdBy === me ? ' You stay down as Going.' : organiser ? ` ${String(organiser.displayName || 'The organiser').split(' ')[0]} stays down as Going, as it's their party.` : '';
           const ok = await confirmDialog({
             title: 'Move the party?', confirmLabel: 'Move it',
-            body: `Moving it to ${fmtDay(date, { weekday: 'long', month: 'long' })} clears everyone's replies, as they answered for the old date. Voting opens again${party.status === 'confirmed' ? ' and it goes back to being a suggestion' : ''}.`,
+            body: `Moving it to ${fmtDay(date, { weekday: 'long', month: 'long' })} clears everyone's replies, as they answered for the old date.${keeps} Voting opens again${now.status === 'confirmed' ? ' and it goes back to being a suggestion' : ''}, and everyone will be told.`,
           });
           if (!ok) return;
         }
-        const saved = await updateParty(calId, party, fields);
-        toast(savedText(saved, moved ? 'Party moved. Everyone can vote on the new date.' : 'Party updated', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
+        const saved = await updateParty(calId, now, edits);
+        toast(savedText(saved, moving ? 'Party moved. Everyone can vote on the new date.' : 'Party updated', QUEUED.party), { duration: saved === 'queued' ? 6000 : 3800 });
         close(); return;
       }
       const { id, saved } = await nominateParty(calId, fields);
@@ -172,6 +209,7 @@ export function NominateSheet({ calId, detail, initialDate, party, onClose }) {
       dirty={() => title.trim() !== ((party && party.title) || '').trim() || place.trim() !== ((party && party.place) || '').trim() || details.trim() !== ((party && party.details) || '').trim()}>
       {(close) => (
         <form class="stack lg" onSubmit={(e) => submit(e, close)} noValidate>
+          {changedElsewhere && <p class="notice warn small" role="status">This party was just changed on another device. Its new details are filled in here; anything you've edited is kept.</p>}
           <div class="field">
             <label for="np-title">What's the occasion?</label>
             <input id="np-title" class="input" {...bad('title')} value={title} maxLength={80} placeholder="Summer barbecue" data-autofocus onInput={(e) => setTitle(e.currentTarget.value)} />

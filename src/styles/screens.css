@@ -254,6 +254,7 @@
 .invitation { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 22px; color: #fff; background: var(--grad-text); box-shadow: 0 12px 28px rgba(123, 47, 247, .25); }
 .invitation p { font-size: 15px; line-height: 1.4; }
 .invitation strong { font-family: var(--display); font-weight: 400; font-size: 19px; display: block; margin-top: 2px; }
+.invitation-owner { display: block; font-size: 13px; margin-top: 2px; opacity: .9; }
 .invitation .row { gap: 10px; }
 .invitation .btn.join { background: #fff; color: #1E0B3A; }
 .invitation .btn.no { background: rgba(255, 255, 255, .18); color: #fff; }

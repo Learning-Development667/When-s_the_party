@@ -290,7 +290,7 @@ function Month({ month, zoomed, mode, byDay, mine, sel, today, marksFor, partyFo
         <>
           <h2 class="yg-title">{month.name} <span>{month.y}</span></h2>
           {monthUnset && month.days.some((d) => d >= today) && (
-            <p class="yg-unset-note small">Not marked yet. Your groups see that you haven't added dates for {month.name}. Mark a free day here and the rest of {month.name} counts as busy.</p>
+            <p class="yg-unset-note small">Not marked yet. Your groups see that you haven't added dates for {month.name}. Mark a day Free here and the rest of {month.name} counts as busy (Busy, Maybe and part days don't fill in a month).</p>
           )}
         </>
       ) : (

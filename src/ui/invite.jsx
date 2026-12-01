@@ -69,7 +69,7 @@ export function InviteSheet({ calId, cal, isAdmin, onClose }) {
   const reset = async () => {
     const ok = await confirmDialog({
       title: 'Reset the invite?', danger: true, confirmLabel: 'Reset invite',
-      body: 'The current link and QR code will stop working straight away. People already in the calendar are not affected.',
+      body: 'The current link and QR code will stop working straight away. People already in the group are not affected.',
     });
     if (ok) run(async () => { await resetInvite(calId); toast('New invite link ready. The old one no longer works.'); });
   };
@@ -154,7 +154,7 @@ function AppInvites({ calId, cal }) {
           })}
         </ul>
       )}
-      {people !== null && people.length === 0 && <p class="small muted">People you share another calendar with will show here.</p>}
+      {people !== null && people.length === 0 && <p class="small muted">People you share another group with will show here.</p>}
       <form class="row ai-email" onSubmit={byEmail} noValidate>
         <input id="ai-email" class="input grow" type="email" inputMode="email" autoComplete="off" autoCapitalize="none" spellcheck={false}
           placeholder="Their email address" aria-label="Their email address" value={email}

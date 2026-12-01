@@ -1,7 +1,7 @@
 // Everything that changes calendars: create, join, leave, delete and the admin tools.
 import {
   doc, collection, writeBatch, getDocs, getDoc, getDocFromCache, getDocFromServer, updateDoc, deleteDoc, setDoc, serverTimestamp,
-  arrayUnion, arrayRemove, deleteField,
+  arrayUnion, arrayRemove, deleteField, query, where, waitForPendingWrites,
 } from 'firebase/firestore';
 import { db } from '../firebase.js';
 import { user, profile } from './session.js';
@@ -13,7 +13,10 @@ import { firstName } from '../lib/links.js';
 import { defaultBackground } from '../lib/backgrounds.js';
 import { autoFromParties, cleanAvailability, sameMap } from '../lib/scoring.js';
 import { changeWrite } from '../lib/availDiff.js';
+import { groupChanges, groupCopy, partyLayerChanges } from '../lib/partyFold.js';
 import { effect } from '@preact/signals';
+import { healChanges } from '../lib/twoDevices.js';
+import { todayYmd } from '../lib/dates.js';
 
 // A quiet safety cap, matching validSlot in firestore.rules. Not a feature: nobody
 // should ever reach it. A free and a paid version could lower it later.
@@ -108,7 +111,7 @@ export async function ownedSlots() {
 export async function createCalendar(name, { home = false } = {}) {
   requireOnline();
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60);
-  if (!clean) throw userError('Please give your calendar a name.');
+  if (!clean) throw userError('Please give your group a name.');
   const [used, photo, av] = await inTime(Promise.all([ownedSlots(), readMyPhoto(), readMaster()]), READ_MS);
   // Everyone's own Get Together always takes slot 1, so it can only ever be made once.
   const slot = home ? (used['1'] ? null : '1') : SLOTS.find((s) => !used[s]);
@@ -123,7 +126,7 @@ export async function createCalendar(name, { home = false } = {}) {
   });
   batch.set(memberRef(ref.id), memberCopy('admin', token));
   batch.set(doc(db, 'invites', token), inviteDoc(ref.id, clean, profile.value.displayName));
-  batch.set(doc(db, 'calendars', ref.id, 'availability', uid()), { ...av, updatedAt: serverTimestamp() });
+  batch.set(doc(db, 'calendars', ref.id, 'availability', uid()), { ...groupCopy(av), updatedAt: serverTimestamp() });
   if (photo) batch.set(doc(db, 'calendars', ref.id, 'photos', uid()), { data: photo, v: profile.value.photoV || 0 });
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(ref.id), ...(home ? { homeCalId: ref.id } : {}) });
   const saved = await settle(batch.commit(), WRITE_MS);
@@ -182,7 +185,8 @@ export async function joinCalendar(token) {
 
   const batch = writeBatch(db);
   batch.set(memberRef(calId), memberCopy('member', token));
-  batch.set(doc(db, 'calendars', calId, 'availability', uid()), { ...av, updatedAt: serverTimestamp() });
+  // Party days go in as plain marks: the group never sees which days are parties.
+  batch.set(doc(db, 'calendars', calId, 'availability', uid()), { ...groupCopy(av), updatedAt: serverTimestamp() });
   if (photo) batch.set(doc(db, 'calendars', calId, 'photos', uid()), { data: photo, v: profile.value.photoV || 0 });
   batch.update(doc(db, 'users', uid()), { calendarIds: arrayUnion(calId) });
   let saved;
@@ -229,15 +233,21 @@ export async function leaveCalendar(calId, { newOwnerId = null } = {}) {
   requireOnline();
   const [calSnap, meSnap] = await Promise.all([getDocFromServer(calRef(calId)), getDocFromServer(memberRef(calId))]);
   const cal = calSnap.data();
-  const batch = writeBatch(db);
   if (cal && cal.ownerId === uid()) {
     if (!newOwnerId) throw userError('Choose someone to take over as admin first.', 'gt/needs-owner');
     const next = await getDocFromServer(memberRef(calId, newOwnerId));
-    if (!next.exists()) throw userError('That person is no longer in the calendar.');
-    if (next.data().role !== 'admin') batch.update(memberRef(calId, newOwnerId), { role: 'admin' });
+    if (!next.exists()) throw userError('That person is no longer in the group.');
+    // Handing over first, on its own, while I'm still an admin: the invite page then says who
+    // runs the group now ("started by Dee"), not me, once I've gone (beta round 2). If leaving
+    // then fails, I'm simply a member who can try again.
+    const handover = writeBatch(db);
+    if (next.data().role !== 'admin') handover.update(memberRef(calId, newOwnerId), { role: 'admin' });
     // The calendar keeps using one of my slots until it is deleted.
-    batch.update(calRef(calId), { ownerId: newOwnerId });
+    handover.update(calRef(calId), { ownerId: newOwnerId });
+    handover.set(doc(db, 'invites', cal.inviteToken), inviteDoc(calId, cal.name, next.data().displayName || ''));
+    await handover.commit();
   }
+  const batch = writeBatch(db);
   await detachFromParties(calId, batch, meSnap.exists() && meSnap.data().role === 'admin');
   batch.delete(memberRef(calId));
   batch.delete(doc(db, 'calendars', calId, 'photos', uid()));
@@ -266,7 +276,7 @@ export async function deleteCalendar(calId) {
 async function deleteEverything(calId) {
   const cal = (await getDocFromServer(calRef(calId))).data();
   if (!cal) return; // already gone
-  if (cal.ownerId !== uid()) throw userError('Only the owner can delete this calendar.');
+  if (cal.ownerId !== uid()) throw userError('Only the owner can delete this group.');
   const base = ['calendars', calId];
   if (!cal.deleting) {
     const batch = writeBatch(db);
@@ -274,8 +284,15 @@ async function deleteEverything(calId) {
     const invite = await getDocFromServer(doc(db, 'invites', cal.inviteToken)).catch(() => null);
     if (!invite || !invite.exists() || !invite.data().revoked) batch.set(doc(db, 'invites', cal.inviteToken), { calId, revoked: true });
     batch.update(calRef(calId), { deleting: true, updatedAt: serverTimestamp() });
+    // Asks the scheduled job to take this group's parties off everyone's dates in their other
+    // groups (their own phones do it too, but only when they next open the app).
+    queuePartyDays(batch, calId);
     await batch.commit();
   }
+  // Invites I sent to this group stop showing on friends' Home pages. (Ones other members sent
+  // disappear by themselves: the app hides invites to a group that has closed.)
+  const sent = await getDocs(query(collection(db, 'directInvites'), where('fromUid', '==', uid()), where('calId', '==', calId))).catch(() => null);
+  if (sent) await Promise.all(sent.docs.map((d) => deleteDoc(d.ref).catch(() => {})));
   for (const sub of ['parties', 'assets']) {
     const snap = await getDocs(collection(db, ...base, sub));
     await deleteAll(snap.docs.map((d) => d.ref));
@@ -295,11 +312,21 @@ async function deleteEverything(calId) {
   await batch.commit();
 }
 
+/**
+ * Asks the scheduled job to work out everyone's party days again for this group (a party
+ * moved, sent back to a vote or called off, or the group deleted), so their other groups stop
+ * showing them busy on a day they're no longer going out. Their own phones do it too, but only
+ * when they next open the app. One request per group can be waiting.
+ */
+export function queuePartyDays(batch, calId) {
+  batch.set(doc(db, 'outbox', `${calId}_party_days`), { type: 'party_days', calId, by: uid(), at: serverTimestamp() });
+}
+
 /* ---------- Admin tools ---------- */
 
 export async function renameCalendar(calId, name) {
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 60);
-  if (!clean) throw userError('Please give your calendar a name.');
+  if (!clean) throw userError('Please give your group a name.');
   const cal = calendars.value[calId].data;
   const batch = writeBatch(db);
   const change = { name: clean, updatedAt: serverTimestamp() };
@@ -380,6 +407,8 @@ export async function saveAvailabilityChanges(diff) {
   if (!diff || !Object.keys(diff).length) return 'saved';
   const stamp = serverTimestamp();
   const { data, fields } = changeWrite(diff, deleteField(), { updatedAt: stamp });
+  // My groups get the same change with my party days folded in (see src/lib/partyFold.js).
+  const group = changeWrite(groupChanges(await masterForFold(), diff), deleteField(), { updatedAt: stamp });
   const batch = writeBatch(db);
   batch.set(doc(db, 'users', uid(), 'private', 'availability'), data, { mergeFields: fields });
   // "Last updated" only needs to be roughly right (it drives the 30 day nudge), so write it at most daily.
@@ -387,44 +416,141 @@ export async function saveAvailabilityChanges(diff) {
   if (Date.now() - last > 86400000) batch.update(doc(db, 'users', uid()), { datesUpdatedAt: stamp });
   const writes = [batch.commit()];
   for (const calId of myCalendarIds()) {
-    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), data, { mergeFields: fields })
+    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), group.data, { mergeFields: group.fields })
       .catch((err) => { if (!denied(err)) throw err; }));
   }
   return settle(Promise.all(writes));
 }
 
+/**
+ * My master copy as it is now, for folding party days into a change. The screen saving it
+ * is listening to it, so it's normally already on the phone. null if it can't be had (then
+ * the change goes out as it is, and the next party days update puts those days right).
+ */
+async function masterForFold() {
+  const ref = doc(db, 'users', uid(), 'private', 'availability');
+  try { const snap = await getDocFromCache(ref); return cleanAvailability(snap.exists() ? snap.data() : {}); } catch { /* not on this phone */ }
+  try { return await inTime(readMaster(), 4000); } catch { return null; }
+}
+
 /* ---------- Parties make me busy everywhere ---------- */
 
 // When I'm going to a confirmed party in one calendar, my other calendars show
-// that day as Busy (and never why). This keeps that layer in step. Only the party
-// layer is written, whole, so it can never undo a date being marked at the same time.
+// that day as Busy (and never why). This keeps that layer in step. My own copy keeps it as a
+// layer of its own; my groups' copies only get those days folded into my ordinary marks, so
+// nothing there says which days are parties (src/lib/partyFold.js). The scheduled job does
+// the same for people whose phones are closed when a party changes.
 let knownAuto = null;
 let autoTimer = null;
+// Copies saved before beta round 2 carry the party layer itself: each phone rewrites them
+// once, folded, without it.
+const foldedKey = (id) => `gt.partyFold.${id}`;
+const isFolded = (id) => { try { return localStorage.getItem(foldedKey(id)) === '1'; } catch { return false; } };
 export function startPartyDays() {
   effect(() => {
     const want = user.value && profile.value ? partyDays() : null;
     clearTimeout(autoTimer);
     if (!want) { if (!user.value) knownAuto = null; return; }
     const target = cleanAvailability({ auto: want }).auto;
-    if (knownAuto && sameMap(knownAuto, target)) return;
+    const me = uid();
+    if (knownAuto && sameMap(knownAuto, target) && isFolded(me)) return;
     autoTimer = setTimeout(async () => {
       try {
-        const master = await readMaster();
-        if (!sameMap(master.auto, target)) await savePartyDays(target);
+        // Read for real (not the empty fallback readMaster gives): the party days are folded
+        // into my own marks, so they must be the real ones.
+        const snap = await getDoc(doc(db, 'users', me, 'private', 'availability'));
+        const master = cleanAvailability(snap.exists() ? snap.data() : {});
+        if (!sameMap(master.auto, target) || !isFolded(me)) {
+          await savePartyDays(master, target);
+          try { localStorage.setItem(foldedKey(me), '1'); } catch { /* ignore */ }
+        }
         knownAuto = target;
       } catch (err) { console.warn('Party days not updated', err && (err.code || err.message)); }
     }, 2500);
   });
 }
 
-/** Replaces the party layer (and nothing else) on my own copy and in every calendar. */
-function savePartyDays(auto) {
-  const data = { auto, updatedAt: serverTimestamp() };
-  const opts = { mergeFields: ['auto', 'updatedAt'] };
-  const writes = [setDoc(doc(db, 'users', uid(), 'private', 'availability'), data, opts)];
+/** Replaces the party layer on my own copy, and the party days (folded) in every calendar. */
+function savePartyDays(master, auto) {
+  const stamp = serverTimestamp();
+  const writes = [setDoc(doc(db, 'users', uid(), 'private', 'availability'), { auto, updatedAt: stamp }, { mergeFields: ['auto', 'updatedAt'] })];
+  const { data, fields } = changeWrite(partyLayerChanges(master, auto), deleteField(), { updatedAt: stamp });
   for (const calId of myCalendarIds()) {
-    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), data, opts)
+    writes.push(setDoc(doc(db, 'calendars', calId, 'availability', uid()), data, { mergeFields: fields })
       .catch((err) => { if (!denied(err)) throw err; }));
   }
   return settle(Promise.all(writes));
+}
+
+/* ---------- Group copies kept up to date with my master copy ---------- */
+
+// A group's copy of my dates is written whole when I join or start it, and after that only
+// gets each change as it's made, sent to the groups this phone knows about at that moment. So
+// dates marked with no signal on one phone, while I joined a group on my other device, never
+// reached that group (beta round 2). To put that right, each time this device first sees a
+// group on my list (a group joined anywhere, or every group the first time this version runs
+// here) it waits for its own unsent changes to reach the server, then compares that group's
+// copy with my master copy and writes only what's missing. Both devices do this, so whichever
+// write came last, the copy ends up right. It costs two reads per group, once per device.
+const checkedKey = (id) => `gt.copiesChecked.${id}`;
+function checkedIds(me) {
+  try { const v = JSON.parse(localStorage.getItem(checkedKey(me)) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+}
+function markChecked(me, ids, still) {
+  try { localStorage.setItem(checkedKey(me), JSON.stringify([...new Set([...checkedIds(me), ...ids])].filter((id) => still.includes(id)))); } catch { /* ignore */ }
+}
+let healTimer = null;
+let healing = false;
+let healAgain = false;
+export function startCopyCheck() {
+  effect(() => {
+    const ids = user.value && profile.value ? myCalendarIds() : null;
+    clearTimeout(healTimer);
+    if (!ids || !ids.length) return;
+    const done = checkedIds(uid());
+    // A group I've left is forgotten, so if I join it again its copy is checked again.
+    if (done.some((id) => !ids.includes(id))) markChecked(uid(), [], ids);
+    if (ids.every((id) => done.includes(id))) return;
+    healTimer = setTimeout(runCopyCheck, 3000);
+  });
+}
+async function runCopyCheck() {
+  if (healing) { healAgain = true; return; }
+  healing = true;
+  try {
+    const me = uid();
+    await waitForPendingWrites(db);
+    if (!user.value || user.value.uid !== me) return;
+    const ids = myCalendarIds();
+    const done = new Set(checkedIds(me));
+    const todo = ids.filter((id) => !done.has(id));
+    const ok = [];
+    for (const calId of todo) {
+      try {
+        // The copy first, then the master: if my other device saves in between, its change is
+        // already on the master, so it's what gets written.
+        const copy = await getDocFromServer(doc(db, 'calendars', calId, 'availability', me));
+        const master = await getDocFromServer(doc(db, 'users', me, 'private', 'availability'));
+        // No master copy (nothing ever marked): nothing to compare with, so nothing is touched.
+        if (copy.exists() && master.exists()) {
+          const diff = healChanges(master.data(), copy.data(), todayYmd());
+          if (Object.keys(diff).length) {
+            const { data, fields } = changeWrite(diff, deleteField(), { updatedAt: serverTimestamp() });
+            await setDoc(copy.ref, data, { mergeFields: fields });
+          }
+        }
+        ok.push(calId);
+      } catch (err) {
+        // Removed from it meanwhile: nothing to put right. Anything else is tried again next time.
+        if (denied(err)) ok.push(calId);
+        else console.warn('Group copy not checked', err && (err.code || err.message));
+      }
+    }
+    markChecked(me, ok, myCalendarIds());
+  } catch (err) {
+    console.warn('Group copies not checked', err && (err.code || err.message));
+  } finally {
+    healing = false;
+    if (healAgain) { healAgain = false; healTimer = setTimeout(runCopyCheck, 3000); }
+  }
 }

@@ -37,6 +37,30 @@ export function partyConfirmed({ calName, partyTitle, date, time, place }) {
   };
 }
 
+export function partyMoved({ calName, partyTitle, date, time, confirmed }) {
+  const when = `${fmtDay(date, { weekday: 'long', month: 'long' })}${time ? ` at ${fmtTime(time)}` : ''}`;
+  return {
+    title: trim(`Moved: ${partyTitle}`, 60),
+    body: trim(confirmed
+      ? `It's now on ${when}. Update your calendar if you added it. (${calName})`
+      : `Now suggested for ${when}, so replies were cleared. Tap to say if you can make it. (${calName})`, 170),
+  };
+}
+
+export function partyReopened({ calName, partyTitle, date }) {
+  return {
+    title: trim(`Not confirmed yet: ${partyTitle}`, 60),
+    body: trim(`${fmtDay(date, { weekday: 'long', month: 'long' })} is back to a vote in ${calName}, so it isn't definitely on. Tap to see.`, 170),
+  };
+}
+
+export function partyCalledOff({ calName, partyTitle, date }) {
+  return {
+    title: trim(`Called off: ${partyTitle}`, 60),
+    body: trim(`${partyTitle} on ${fmtDay(date, { weekday: 'long', month: 'long' })} isn't happening. Take it out of your calendar if you added it. (${calName})`, 170),
+  };
+}
+
 export function voteClosing({ calName, partyTitle, date }) {
   return {
     title: trim(`Last call: ${partyTitle}`, 60),
@@ -53,7 +77,7 @@ export function birthdaySoon({ name, date, calName, daysAway = 7 }) {
 }
 
 export function datesNudge({ calNames }) {
-  const where = calNames.length === 1 ? calNames[0] : calNames.length === 2 ? `${calNames[0]} and ${calNames[1]}` : 'your calendars';
+  const where = calNames.length === 1 ? calNames[0] : calNames.length === 2 ? `${calNames[0]} and ${calNames[1]}` : 'your groups';
   return {
     title: 'Still free on those dates?',
     body: trim(`It's been a while since you updated your dates. A quick check helps ${where} plan the next get together.`, 170),

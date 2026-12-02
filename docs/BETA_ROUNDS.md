@@ -29,4 +29,4 @@ Round 5 headlines: deleting your account on one device let the other quietly cre
 
 Gaps the round 4 and 5 judges listed: real phones and store builds, every big write near Firestore's limit, 15 to 30 people and 8+ groups, password reset and email change, real VoiceOver and TalkBack, overlays with the best date, other scripts and emoji, the scheduled jobs end to end on the emulator, photos on a slow connection, and the abroad persona after the UK-date changes.
 
-Next: round 6 after the round 4 and 5 fixes, re-running shifts, reluctant and abroad, plus the parties, privacy and twophones testers.
+Finished: Mark decided on 2 Dec 2026 that five rounds are enough for an app this size. No round 6. The workflow stays in .claude/workflows/beta-test.js if he ever wants another.

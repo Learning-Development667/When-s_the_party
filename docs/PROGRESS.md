@@ -39,6 +39,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - Not built: signing, upload to TestFlight and Google Play, store listings and screenshots. These wait on the accounts in STORE.md.
 
 ## Decisions waiting for Mark
+- New colour scheme (2 Dec): Mark finds the purple heavy and too much like an AI-built app. Options shown on the real app: Ink, Cobalt (recommended, made flat) and Petrol: https://claude.ai/artifact/NCLmA8SfBBh7YvivSPAmwg . Once he picks, change the tokens, icon, loading screen, group backgrounds, store graphics and brand/BRAND.md.
 - None right now. (Calendar limit: removed on 30 Nov at Mark's request; a hidden cap of 50 stays. Could come back as part of a free and paid version.)
 
 ## User group test (30 Nov, v1.12.56 to v1.12.58)
@@ -54,7 +55,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - Beta round 1 (1 Dec): 22 problems confirmed, all fixed in v1.12.62 (one only partly: on the smallest iPhone, days are 42px, as 44px won't fit seven across).
 - Beta round 2 (1 Dec): 28 problems confirmed, all fixed in v1.12.65. One needs a real iPhone: declined calendar invitations are now left out on iPhone (Swift change, compiled only by the store build). Next: round 3.
 - Beta round 3 (1 Dec): 27 problems confirmed, all fixed in v1.12.67 (the Android camera needs a real phone check). Highlights: signing out offline now warns before unsent dates are lost; two devices can no longer undo each other's renames, switches or marking way; joining from a party link loads at once; friends abroad see the same best date; deleting an account now tells Apple. Next: rounds 4 and 5, then one combined fix.
-- Beta rounds 4 and 5 (1 Dec): 52 problems confirmed, all fixed in v1.12.70. Highlights: a shift rota on all seven days now saves (it was refused by the server); invite names and party dates can't be faked; a deleted account can't come back on another device; replying to a party no longer counts as adding dates; Report and Hide a person (an Apple rule); no Apple sign in on Android; all-day trips shown as free come in from the phone calendar. Next: round 6.
+- Beta rounds 4 and 5 (1 Dec): 52 problems confirmed, all fixed in v1.12.70. Highlights: a shift rota on all seven days now saves (it was refused by the server); invite names and party dates can't be faked; a deleted account can't come back on another device; replying to a party no longer counts as adding dates; Report and Hide a person (an Apple rule); no Apple sign in on Android; all-day trips shown as free come in from the phone calendar. Beta testing finished here (Mark, 2 Dec): no round 6.
 - New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
 ## Release rhythm (Mark, 29 Nov)

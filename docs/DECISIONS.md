@@ -817,3 +817,8 @@ Not built for iPhone or Android here (no Xcode or Android SDK). Native lines che
 - R5-22: The Next party card on Home now gives screen readers the group, title, date, time and how long to go, for example "Next party, Uni lot: Ada birthday drinks, Saturday 19 December at 7.30pm, in 19 days" (new src/lib/srLabels.js, with tests).
 - R5-23: Pop-ups now open with focus on their own heading, so a screen reader starts by saying what the pop-up is for. The Done, Got it, Show results, Copy link and "I'm free up to" buttons no longer take focus when a pop-up opens. Pop-ups whose first job is a field (Suggest a party title, date range From, join link, group name, reset email) still start on that field, and confirm questions still start on their safe or main answer. Tab and Shift+Tab still stay inside the pop-up from the heading. The heading shows no focus ring as it isn't a control.
 - Not changed: at 320 wide with text doubled, the group screen behind the invite sheet (its tabs and the calendar's event labels such as "Mother's Day") is still slightly too wide. That is the group screen, not the invite sheet, and outside this batch; worth a look in a later round.
+
+## After beta testing (2 Dec 2026, v1.12.71)
+
+- Beta testing stops after round 5 (Mark's call: five rounds are enough for an app this size). The standing rule in CLAUDE.md now says to run the beta-test workflow only when Mark asks.
+- Colour scheme: Mark finds the purple heavy and too like an AI-built app. Three options were previewed on the real app by swapping colours only (Ink, Cobalt, Petrol), keeping pink for busy and green for free so the calendar's meaning doesn't change. Recommended: Cobalt, flat, without the purple-to-blue glow gradients. Waiting for Mark's pick.

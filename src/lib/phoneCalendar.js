@@ -25,12 +25,23 @@ export function startingChoice(calendars, saved) {
   for (const id of Object.keys(on)) if (typeof was[id] === 'boolean') on[id] = was[id];
   const use = { ...IMPORT_KINDS };
   const used = (saved && saved.use) || {};
-  for (const k of Object.keys(use)) if (typeof used[k] === 'boolean') use[k] = used[k];
+  for (const k of Object.keys(use)) {
+    // All-day "shown as free" started on before v1.12.72: a choice saved then isn't kept, so it
+    // starts off once, as those are mostly information (bank holidays, birthdays, fixtures).
+    if (k === 'allDayFree' && !(saved && saved.v >= CHOICE_VERSION)) continue;
+    if (typeof used[k] === 'boolean') use[k] = used[k];
+  }
   return { on, use };
 }
 
-/** The kinds of event the import sheet can switch on and off, all on to start with. */
-export const IMPORT_KINDS = { allDay: true, allDayFree: true, evening: true, late: true, afternoon: true, daytime: true };
+/** Saved with the switches, so a default changed later can start fresh once. */
+export const CHOICE_VERSION = 2;
+
+/**
+ * The kinds of event the import sheet can switch on and off. All-day events shown as free start
+ * off (Mark, Dec 2026): on a real phone they're mostly information, not plans.
+ */
+export const IMPORT_KINDS = { allDay: true, allDayFree: false, evening: true, late: true, afternoon: true, daytime: true };
 
 /** Only the events in calendars that are switched on (unknown calendars count as on). */
 export const spansInCalendars = (spans, on) => (spans || []).filter((s) => !s.calId || on[s.calId] !== false);
@@ -80,18 +91,21 @@ export function countByCalendar(spans) {
  *   days:    the chosen calendars' days, sorted by kind (busyDaysFromSpans);
  *   found:   their statuses with the chosen kinds of event;
  *   plan:    what importing would add, change and offer to clear (reimportPlan), with
- *            "nothing on now" judged on every event, not just the ones switched on;
+ *            "nothing to bring in now" judged on the calendars and kinds switched on;
  *   whatsOn: each day's events, for "Check the days";
+ *   stillOn: for days offered for clearing, anything on them that's switched off;
  *   total:   how many days have something on.
  */
 export function importPicture({ spans, on, use, av, record, from, to }) {
   const chosen = spansInCalendars(spans, on);
   const days = busyDaysFromSpans(chosen, { from, to });
   const found = statusesFromImport(days, use);
-  // Every event the phone has, before any switches (beta round 4): a day is only "nothing on
-  // now" if no calendar has anything on it, so it's never offered for clearing just because
-  // its calendar or kind of event is switched off. A reminder kept is better than a trip wiped.
-  const everything = statusesFromImport(busyDaysFromSpans(spans, { from, to }));
-  const plan = reimportPlan(av, record, found, { from, to, everything });
-  return { days, found, everything, plan, whatsOn: eventsByDay(chosen, { from, to }), total: daysFound(days) };
+  // A day brought in before is offered for clearing when nothing in the calendars and kinds of
+  // event switched on has it now (Mark, Dec 2026, reversing R4-9): switching off a calendar of
+  // information, such as bank holidays or fixtures, is how you take its days back off. Each day
+  // in that list shows anything still on it that's switched off, so a trip can be unticked.
+  const plan = reimportPlan(av, record, found, { from, to, everything: found });
+  const all = plan.clear.length ? eventsByDay(spans, { from, to }) : {};
+  const stillOn = Object.fromEntries(plan.clear.filter((d) => all[d]).map((d) => [d, all[d]]));
+  return { days, found, everything: found, plan, whatsOn: eventsByDay(chosen, { from, to }), stillOn, total: daysFound(days) };
 }

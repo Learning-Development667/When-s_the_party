@@ -13,7 +13,7 @@ import {
 } from '../lib/scoring.js';
 import { RemindLink } from '../ui/remind.jsx';
 import { haptic, reducedMotion } from '../lib/util.js';
-import { startingChoice, importPicture, eventsByDay, countByCalendar, IMPORT_KINDS } from '../lib/phoneCalendar.js';
+import { startingChoice, importPicture, eventsByDay, countByCalendar, IMPORT_KINDS, CHOICE_VERSION } from '../lib/phoneCalendar.js';
 import { isNative, readPhoneCalendar, readPhoneDay } from '../native.js';
 import { loadImported } from '../store/importMemory.js';
 import { navigate } from '../router.js';
@@ -326,7 +326,7 @@ function savedChoice() {
   try { return JSON.parse(localStorage.getItem(choiceKey()) || 'null'); } catch { return null; }
 }
 function saveChoice(on, use) {
-  try { localStorage.setItem(choiceKey(), JSON.stringify({ on, use })); } catch { /* not kept: the defaults come back */ }
+  try { localStorage.setItem(choiceKey(), JSON.stringify({ v: CHOICE_VERSION, on, use })); } catch { /* not kept: the defaults come back */ }
 }
 
 export function ImportSheet({ today, last, draft, onApply, onClose }) {
@@ -424,20 +424,24 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
                 </label>
               ))}
             </div>
-            <p class="small muted">Birthdays, holidays and subscribed calendars start switched off, as they're usually not things that stop you going out.</p>
+            <p class="small muted">Birthdays, holidays and subscribed calendars start switched off, as they're usually not things that stop you going out. Switch off any calendar that's just information, such as fixtures or a shared family calendar, and the days it brought in before are offered for clearing.</p>
           </div>
         )}
         {found && total === 0 && <p class="notice warn" role="status">Nothing to bring in from the calendars you've chosen.</p>}
         {found && plan.clear.length > 0 && (
           <details class="import-review" open>
-            <summary>Nothing on now: clear these? ({clearing.length} of {plan.clear.length} ticked)</summary>
-            <p class="small muted">You brought these days in from your calendar before, and there's nothing on them in your phone's calendar now, in any of its calendars (the plans moved or were cancelled). Ticked days have their mark taken off. Days you've changed yourself since aren't listed.</p>
+            <summary>Nothing to bring in now: clear these? ({clearing.length} of {plan.clear.length} ticked)</summary>
+            <p class="small muted">You brought these days in from your calendar before. Now there's nothing on them in the phone calendars and kinds of event you've chosen: the plans moved or were cancelled, or you've switched them off. Ticked days have their mark taken off. Anything still on in a calendar you've switched off is shown, so untick a day you're really busy. Days you've changed yourself since aren't listed.</p>
             <ul class="import-days">
               {plan.clear.map((d) => (
                 <li key={d}>
                   <label class="row" style={{ gap: '10px', alignItems: 'flex-start' }}>
                     <input type="checkbox" checked={!keep[d]} onChange={(e) => setKeep({ ...keep, [d]: !e.currentTarget.checked })} style={{ marginTop: '3px', width: '20px', height: '20px' }} />
-                    <span class="grow"><strong>{fmtDay(d)}</strong> <span class="muted small">{nameOf(draft.days && draft.days[d])} now</span></span>
+                    <span class="grow"><strong>{fmtDay(d)}</strong> <span class="muted small">{nameOf(draft.days && draft.days[d])} now</span>
+                      {(pic.stillOn[d] || []).map((ev, i) => (
+                        <span class="sub" key={i} style={{ display: 'block' }}>{ev.time}: {ev.title}{calName[ev.calId] ? ` (${calName[ev.calId]})` : ''}</span>
+                      ))}
+                    </span>
                   </label>
                 </li>
               ))}
@@ -449,7 +453,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
             <p><strong>{total} {total === 1 ? 'day has' : 'days have'} something on.</strong> Choose what to bring in:</p>
             <div class="list">
               {row('allDay', 'All-day events', 'Marked as Busy', days.allDay.length)}
-              {days.allDayFree.length > 0 && row('allDayFree', 'All-day, shown as free', 'Often trips and holidays, as many calendars show all-day events as free. Marked as Busy: untick reminders, such as bin day, in Check the days', days.allDayFree.length)}
+              {days.allDayFree.length > 0 && row('allDayFree', 'All-day, shown as free', 'Usually information, such as bank holidays, birthdays or match days, so off to start with. Switch on if your trips show as free. Marked as Busy', days.allDayFree.length)}
               {row('evening', 'Long days', 'Starting before 1pm and running past 6pm. Marked as Busy', days.evening.length)}
               {row('late', 'Evening events', 'Starting from 1pm and running past 6pm, such as a night out or a late shift. Marked as AM free, as the morning is left', days.late.length)}
               {row('afternoon', 'Afternoon events', 'Finished by 6pm. Marked as Maybe, as only the evening is left', days.afternoon.length)}
@@ -476,7 +480,7 @@ export function ImportSheet({ today, last, draft, onApply, onClose }) {
               </details>
             )}
             {markingMode(draft) === 'free' && <p class="notice">You mark the days you're free, so in months where you've marked a day Free, blank days already count as busy. In other months, the days with something on are brought in as marks of their own (they don't fill in the month: only a Free mark does). Days you've marked Free yourself are left as they are: tap What's on in My dates to check them against your calendar.</p>}
-            <p class="small muted">Days you've marked yourself are left as they are, including imported days you've set back to Free. Import again whenever your calendar changes: days brought in before are updated, and any with nothing on now are offered for clearing. Tap What's on in My dates to see any day's events.</p>
+            <p class="small muted">Days you've marked yourself are left as they are, including imported days you've set back to Free. Import again whenever your calendar changes: days brought in before are updated, and any with nothing to bring in now are offered for clearing. Tap What's on in My dates to see any day's events.</p>
           </div>
         )}
       </div>

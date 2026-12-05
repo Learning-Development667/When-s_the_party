@@ -822,3 +822,13 @@ Not built for iPhone or Android here (no Xcode or Android SDK). Native lines che
 
 - Beta testing stops after round 5 (Mark's call: five rounds are enough for an app this size). The standing rule in CLAUDE.md now says to run the beta-test workflow only when Mark asks.
 - Colour scheme: Mark finds the purple heavy and too like an AI-built app. Three options were previewed on the real app by swapping colours only (Ink, Cobalt, Petrol), keeping pink for busy and green for free so the calendar's meaning doesn't change. Recommended: Cobalt, flat, without the purple-to-blue glow gradients. Waiting for Mark's pick.
+- Colour scheme parked (3 to 4 Dec): Mark didn't like any of the options, including the watercolour washes. Not to be restarted without him. He'd like a rethink of the UI later, away from long scrolling lists.
+
+## Phone calendar import: information isn't busy (5 Dec 2026, v1.12.72)
+
+Mark imported his real calendars (holidays, birthdays, football, F1, a shared calendar) and was shown as busy nearly every day of the year. Switching those calendars off didn't help: the sheet said "Nothing new to add", because beta round 4 (R4-9) only offered a day for clearing when no calendar at all had anything on it. Real calendars are full of information, so that rule was the wrong way round.
+
+- A day brought in before is now offered for clearing when nothing in the calendars and kinds of event switched on has it (reverses R4-9). Switching off an information calendar is how its days come back off. The risk R4-9 guarded against (a trip in a calendar switched off being wiped) is handled by showing, under each day in the clear list, what's still on it and which calendar it's in, so it can be unticked.
+- "All-day, shown as free" now starts switched off (reverses R4-8's default). On a real phone these are mostly bank holidays, birthdays and fixtures; people whose trips show as free can switch it on. A choice saved before this version starts it off once (the saved switches carry a version number now); everything else saved is kept.
+- Bank holidays: the app already shows them as a layer, and holiday calendars start switched off, so importing one isn't needed. If someone switches a holiday calendar on, its days come in as busy like any other calendar's; that's their choice.
+

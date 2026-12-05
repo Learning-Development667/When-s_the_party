@@ -39,7 +39,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - Not built: signing, upload to TestFlight and Google Play, store listings and screenshots. These wait on the accounts in STORE.md.
 
 ## Decisions waiting for Mark
-- New colour scheme (2 Dec): Mark finds the purple heavy and too much like an AI-built app. Options shown on the real app: Ink, Cobalt (recommended, made flat) and Petrol: https://claude.ai/artifact/NCLmA8SfBBh7YvivSPAmwg . Once he picks, change the tokens, icon, loading screen, group backgrounds, store graphics and brand/BRAND.md.
+- Colour scheme and UI rethink: parked (4 Dec). Mark didn't like the options shown. He'd like a rethink away from long scrolling lists when he's ready; not to be restarted without him.
 - None right now. (Calendar limit: removed on 30 Nov at Mark's request; a hidden cap of 50 stays. Could come back as part of a free and paid version.)
 
 ## User group test (30 Nov, v1.12.56 to v1.12.58)
@@ -55,6 +55,7 @@ These could not be fixed or fully checked without the live site and real phones.
 - Beta round 1 (1 Dec): 22 problems confirmed, all fixed in v1.12.62 (one only partly: on the smallest iPhone, days are 42px, as 44px won't fit seven across).
 - Beta round 2 (1 Dec): 28 problems confirmed, all fixed in v1.12.65. One needs a real iPhone: declined calendar invitations are now left out on iPhone (Swift change, compiled only by the store build). Next: round 3.
 - Beta round 3 (1 Dec): 27 problems confirmed, all fixed in v1.12.67 (the Android camera needs a real phone check). Highlights: signing out offline now warns before unsent dates are lost; two devices can no longer undo each other's renames, switches or marking way; joining from a party link loads at once; friends abroad see the same best date; deleting an account now tells Apple. Next: rounds 4 and 5, then one combined fix.
+- Phone calendar import fixed (5 Dec, v1.12.72): information calendars (holidays, birthdays, fixtures, shared calendars) no longer leave you busy every day. Switch a calendar off and the days it brought in are offered for clearing; all-day events shown as free start switched off.
 - Beta rounds 4 and 5 (1 Dec): 52 problems confirmed, all fixed in v1.12.70. Highlights: a shift rota on all seven days now saves (it was refused by the server); invite names and party dates can't be faked; a deleted account can't come back on another device; replying to a party no longer counts as adding dates; Report and Hide a person (an Apple rule); no Apple sign in on Android; all-day trips shown as free come in from the phone calendar. Beta testing finished here (Mark, 2 Dec): no round 6.
 - New native code in v1.12.60 ("Add to my calendar" opens the phone's own screen): needs checking on a real iPhone and Android phone.
 
@@ -139,7 +140,11 @@ Claude builds next:
 - Check for safety reports once a day (Apple expects action within 24 hours of a report):
   1. Open https://console.firebase.google.com/project/the-get-together-74db2/firestore/databases/-default-/data/~2Ffeedback
   2. Look for new entries with topic **safety**. calId is the group, aboutUid is the person, partyId is the party. Tell me about any and I'll help you act on it.
-- Once the next test build is on your phone: add an all-day event to your phone calendar for next week, then in the app open My dates, tap **Add**, **From my phone calendar**, **Read my calendar**. Check it's listed under **All-day, shown as free**.
+- Once TestFlight shows version 1.12.72 (after the daily release, around 6pm), clear the information days off your calendar:
+  1. Open the app, tap **My dates**, tap **Add**, then **From my phone calendar**, then **Read my calendar**.
+  2. Under **Which calendars count?**, switch off every calendar that's just information (holidays, birthdays, football, F1, the shared one). Leave on the ones with your real plans.
+  3. Open **Nothing to bring in now: clear these?** and untick any day you really are busy (what's on it is shown under the date).
+  4. Tap the button at the bottom (it says **Clear** and a number). Your calendar should now only show the days you're really busy.
 - Apple account deletion (Apple's rule that deleting an account must tell Apple). Check the Apple key in Firebase:
   1. Open https://console.firebase.google.com/project/the-get-together-74db2/authentication/providers
   2. Click **Apple**.
